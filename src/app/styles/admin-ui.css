@@ -23,8 +23,9 @@
 
   --color-destructive: #dc2626;
   --color-destructive-foreground: #ffffff;
-  --color-border: #e2e8f0;
-  --color-input: #e2e8f0;
+  /* Bordes marcados del diseño anterior: línea divisoria bien visible. */
+  --color-border: #111111;
+  --color-input: #111111;
   --color-ring: #a3e635;
   --ts-ring-focus: rgba(163, 230, 53, 0.55);
 
@@ -38,7 +39,7 @@
   --color-sidebar-primary-foreground: #ffffff;
   --color-sidebar-accent: #a3e635;
   --color-sidebar-accent-foreground: #0f1e5a;
-  --color-sidebar-border: #e2e8f0;
+  --color-sidebar-border: #111111;
   --color-sidebar-ring: #a3e635;
 
   /* Densidad de herramienta: más compacto que la Home. */
@@ -87,8 +88,9 @@ html.dark .ts-ui.admin-ui {
 
   --color-destructive: #f87171;
   --color-destructive-foreground: #0b1020;
-  --color-border: #2a3350;
-  --color-input: #2a3350;
+  /* En oscuro la línea divisoria se invierte a claro para que se lea. */
+  --color-border: #e2e8f0;
+  --color-input: #e2e8f0;
   --color-ring: #a3e635;
   --ts-ring-focus: rgba(163, 230, 53, 0.5);
 
@@ -102,7 +104,7 @@ html.dark .ts-ui.admin-ui {
   --color-sidebar-primary-foreground: #0b1020;
   --color-sidebar-accent: #a3e635;
   --color-sidebar-accent-foreground: #0b1020;
-  --color-sidebar-border: #2a3350;
+  --color-sidebar-border: #e2e8f0;
   --color-sidebar-ring: #a3e635;
 
   --ts-shadow-card: 0 4px 20px rgba(0, 0, 0, 0.35);

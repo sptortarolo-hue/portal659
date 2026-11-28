@@ -250,7 +250,8 @@ const ADMIN_LIGHT = {
   "--color-foreground": "#312e81",
   "--color-card": "#ffffff",
   "--color-primary": "#4f46e5",
-  "--color-border": "#e2e8f0",
+  "--color-border": "#111111",
+  "--color-sidebar-border": "#111111",
   "--color-accent": "#a3e635",
   "--color-accent-foreground": "#0f1e5a",
   "--color-sidebar-accent": "#a3e635",
@@ -260,7 +261,8 @@ const ADMIN_DARK = {
   "--color-background": "#0b1020",
   "--color-card": "#151b2e",
   "--color-primary": "#a5b4fc",
-  "--color-border": "#2a3350",
+  "--color-border": "#e2e8f0",
+  "--color-sidebar-border": "#e2e8f0",
   "--color-accent": "#a3e635",
 };
 const adminBlock = (selector) => {

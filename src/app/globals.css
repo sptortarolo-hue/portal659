@@ -6,6 +6,9 @@
 /* Diseño público v2 (Home + chrome público): tokens scoped bajo .pv2.
    No pisa el tema global ni el panel (.ts-ui). Ver src/app/styles/public-v2.css */
 @import "./styles/public-v2.css";
+/* Panel Admin alineado con la identidad pública: solo bajo .ts-ui.admin-ui.
+   El panel de comercios conserva su switch Clásico/Tasty. */
+@import "./styles/admin-ui.css";
 
 @theme {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;

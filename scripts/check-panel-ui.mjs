@@ -31,6 +31,9 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const css = readFileSync(join(root, "src/app/styles/tasty-station.css"), "utf8");
 const globals = readFileSync(join(root, "src/app/globals.css"), "utf8");
 const helper = readFileSync(join(root, "src/lib/panel-ui.ts"), "utf8");
+const adminCss = readFileSync(join(root, "src/app/styles/admin-ui.css"), "utf8");
+const adminLayout = readFileSync(join(root, "src/app/admin/layout.tsx"), "utf8");
+const adminSidebar = readFileSync(join(root, "src/components/admin/admin-sidebar.tsx"), "utf8");
 
 let failures = 0;
 const check = (name, cond, extra) => {
@@ -240,6 +243,45 @@ check(
 check("el default del panel sigue siendo clásico", helper.includes('PANEL_UI_DEFAULT: PanelUi = "classic"'));
 check("el switch es por cookie de navegador", helper.includes('PANEL_UI_COOKIE = "portal659-panel-ui"'));
 check("se puede probar con ?ui=tasty", helper.includes('get("ui")'));
+
+// 8. Panel Admin: paleta alineada con la Home, aislada en `.ts-ui.admin-ui`.
+const ADMIN_LIGHT = {
+  "--color-background": "#eef0ff",
+  "--color-foreground": "#312e81",
+  "--color-card": "#ffffff",
+  "--color-primary": "#4f46e5",
+  "--color-border": "#e2e8f0",
+  "--color-accent": "#a3e635",
+  "--color-accent-foreground": "#0f1e5a",
+  "--color-sidebar-accent": "#a3e635",
+  "--ts-font": "var(--font-inter), ui-sans-serif, system-ui, sans-serif",
+};
+const ADMIN_DARK = {
+  "--color-background": "#0b1020",
+  "--color-card": "#151b2e",
+  "--color-primary": "#a5b4fc",
+  "--color-border": "#2a3350",
+  "--color-accent": "#a3e635",
+};
+const adminBlock = (selector) => {
+  const i = adminCss.indexOf(selector + " {");
+  if (i === -1) return "";
+  const end = adminCss.indexOf("\n}", i);
+  return strip(adminCss.slice(i, end === -1 ? undefined : end));
+};
+const adminLight = adminBlock(".ts-ui.admin-ui");
+const adminDark = adminBlock("html.dark .ts-ui.admin-ui");
+console.log("panel-ui: verificación del panel Admin (identidad de la Home)");
+for (const [token, value] of Object.entries(ADMIN_LIGHT)) {
+  check(`admin claro ${token} = ${value}`, adminLight.includes(`${token}: ${value};`));
+}
+for (const [token, value] of Object.entries(ADMIN_DARK)) {
+  check(`admin oscuro ${token} = ${value}`, adminDark.includes(`${token}: ${value};`));
+}
+check("admin aísla sus tokens bajo .ts-ui.admin-ui", adminCss.includes(".ts-ui.admin-ui {") && !adminCss.includes(":root {"));
+check("admin importa su CSS desde globals", globals.includes('@import "./styles/admin-ui.css"'));
+check("el shell del admin lleva la clase admin-ui", /className="ts-ui admin-ui/.test(adminLayout));
+check("el admin ya no muestra el switch Clásico/Tasty", !adminSidebar.includes("PanelUiSwitch"));
 
 if (failures > 0) {
   console.log(`\npanel-ui: ${failures} chequeo(s) FALLARON`);

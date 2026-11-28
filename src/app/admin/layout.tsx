@@ -32,7 +32,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   return (
     <AdminGuard>
-      <div className="ts-ui min-h-screen bg-background flex">
+      <div className="ts-ui admin-ui min-h-screen bg-background flex">
         <AdminSidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} rail={rail} onToggleRail={toggleRail} />
 
         <div className={`flex-1 flex flex-col min-h-screen min-w-0 ${rail ? "lg:ml-[76px]" : "lg:ml-64"}`}>

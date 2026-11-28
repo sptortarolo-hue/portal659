@@ -431,8 +431,8 @@ export function MenuStudio({
   // Modo de cálculo de precios (migrate-price-auto.sql): default manual.
   useEffect(() => {
     if (!canEditCost) return;
-    getJson<{ vendor?: { price_auto_mode?: string } }>("/api/vendor/me")
-      .then((d) => setAutoMode(d?.vendor?.price_auto_mode === "auto"))
+    getJson<{ mode?: string }>("/api/vendor/pricing/auto-mode")
+      .then((d) => setAutoMode(d?.mode === "auto"))
       .catch(() => {});
   }, [canEditCost]);
 
@@ -1224,13 +1224,13 @@ export function MenuStudio({
     const prev = autoMode;
     setAutoMode(next);
     try {
-      const res = await fetch("/api/vendor/me", {
-        method: "PATCH",
+      const res = await fetch("/api/vendor/pricing/auto-mode", {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ price_auto_mode: next ? "auto" : "manual" }),
+        body: JSON.stringify({ mode: next ? "auto" : "manual" }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || data?.error) throw new Error(data?.error || "No se pudo guardar el modo");
+      if (!res.ok || data.ok === false) throw new Error(data?.error || "No se pudo guardar el modo");
       setMsg(next
         ? "Modo automático prendido: los precios se recalculan solos con costo + empaque + lista."
         : "Modo manual: los precios solo cambian cuando los recalculás.");

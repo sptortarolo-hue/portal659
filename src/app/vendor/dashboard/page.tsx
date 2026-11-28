@@ -1841,7 +1841,7 @@ function VendorDashboardInner() {
   });
 
   return (
-    <div className="ts-ui min-h-screen bg-background flex">
+    <div className="ts-ui app-ui min-h-screen bg-background flex">
       {/* Sidebar — desktop: always visible; mobile: slide-in.
           En modo cocina (sm+) se desmonta: pantalla pura para la Comanda. */}
       {!kitchenMode && (

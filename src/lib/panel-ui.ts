@@ -4,7 +4,8 @@
  * El rediseño se prueba sin tocar producción con un interruptor POR
  * NAVEGADOR: cookie `portal659-panel-ui` (source of truth, sobrevive al
  * F5 y se comparte entre pestañas) + `?ui=tasty|classic` en la URL para
- * mandar un link de prueba. Default: `classic` → nada cambia para nadie.
+ * mandar un link de prueba. Default: `tasty` (diseño nuevo alineado con la
+ * Home); `classic` conserva el look anterior del panel.
  *
  * El estado se materializa como `data-panel-ui` en <html> (script pre-paint
  * en src/app/layout.tsx → cero flash) y el CSS lo consume
@@ -17,7 +18,7 @@
 export const PANEL_UI_COOKIE = "portal659-panel-ui";
 export const PANEL_UI_ATTR = "data-panel-ui";
 export type PanelUi = "classic" | "tasty";
-export const PANEL_UI_DEFAULT: PanelUi = "classic";
+export const PANEL_UI_DEFAULT: PanelUi = "tasty";
 
 export function isPanelUi(v: unknown): v is PanelUi {
   return v === "classic" || v === "tasty";
@@ -51,12 +52,12 @@ var q=new URLSearchParams(location.search).get("ui");
 var v=q==="tasty"||q==="classic"?q:null;
 if(!v){var m=document.cookie.match(/(?:^|;\\s*)portal659-panel-ui=(tasty|classic)/);v=m?m[1]:null}
 if(!v){try{v=localStorage.getItem("portal659-panel-ui")}catch(e){}}
-if(v!=="tasty"&&v!=="classic")v="classic";
+if(v!=="tasty"&&v!=="classic")v="tasty";
 document.documentElement.setAttribute("data-panel-ui",v);
 if(q==="tasty"||q==="classic"){document.cookie="portal659-panel-ui="+v+"; Path=/; Max-Age=31536000; SameSite=Lax";
 try{localStorage.setItem("portal659-panel-ui",v)}catch(e){}
 var u=new URL(location.href);u.searchParams.delete("ui");history.replaceState(null,"",u.toString())}
-}catch(e){document.documentElement.setAttribute("data-panel-ui","classic")}})();`;
+}catch(e){document.documentElement.setAttribute("data-panel-ui","tasty")}})();`;
 
 /** Cambia el modo en caliente (cliente): attribute + cookie + evento. */
 export function applyPanelUi(value: PanelUi): void {

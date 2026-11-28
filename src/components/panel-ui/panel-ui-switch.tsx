@@ -4,9 +4,9 @@ import { Palette } from "lucide-react";
 import { usePanelUi } from "./panel-ui-provider";
 
 /**
- * Switch de diseño del panel: Clásico ↔ Tasty (nuevo). Persiste por
- * navegador (cookie `portal659-panel-ui`); en producción solo lo ve quien
- * lo prende. Se usa en el footer de la sidebar del comercio y del admin.
+ * Switch de diseño del panel: Nuevo (default) ↔ Clásico (look anterior).
+ * Persiste por navegador (cookie `portal659-panel-ui`). Se usa en el footer
+ * de la sidebar del comercio y del admin.
  */
 export function PanelUiSwitch({ compact = false }: { compact?: boolean }) {
   const { ui, toggle, ready } = usePanelUi();
@@ -18,8 +18,8 @@ export function PanelUiSwitch({ compact = false }: { compact?: boolean }) {
       onClick={toggle}
       title={
         tasty
-          ? "Volver al diseño clásico del panel"
-          : "Probar el diseño nuevo del panel (solo en esta navegadora)"
+          ? "Ver el diseño clásico anterior (solo en este navegador)"
+          : "Volver al diseño nuevo (solo en este navegador)"
       }
       aria-pressed={tasty}
       className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"

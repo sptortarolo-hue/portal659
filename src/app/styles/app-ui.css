@@ -1,8 +1,9 @@
-/* Portal 659 — Panel Admin alineado con el sistema visual público.
-   Scope: SOLO `.ts-ui.admin-ui`. No toca `:root`, el sitio público ni el
-   panel de los comercios (que conserva su switch Clásico/Tasty). */
+/* Portal 659 — Paneles (admin y comercios) alineados con el sistema visual
+   público. Scope: SOLO `.ts-ui.app-ui` y solo con el switch en "tasty".
+   En "classic" quedan los tokens `.ts-ui` de tasty-station.css (look anterior).
+   No toca `:root` ni el sitio público. */
 
-.ts-ui.admin-ui {
+html[data-panel-ui="tasty"] .ts-ui.app-ui {
   --color-background: #eef0ff;
   --color-foreground: #312e81;
   --color-card: #ffffff;
@@ -67,7 +68,7 @@
   color: var(--color-foreground);
 }
 
-html.dark .ts-ui.admin-ui {
+html.dark[data-panel-ui="tasty"] .ts-ui.app-ui {
   --color-background: #0b1020;
   --color-foreground: #eef2ff;
   --color-card: #151b2e;

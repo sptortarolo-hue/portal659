@@ -20,8 +20,10 @@
  *      (border-red-400…) siguen mandando (están en la capa components);
  *   5. el foco usa el aro del panel al 50%;
  *   6. la paleta de charts del theme existe (claro y oscuro);
- *   7. el switch de diseño sigue siendo POR NAVEGADORA y con default
- *      clásico (nadie cambia el look de producción sin apagarlo).
+ *   7. el switch de diseño es POR NAVEGADORA y con default "tasty"
+ *      (diseño nuevo); "classic" conserva el look anterior;
+ *   8. los paneles admin y de comercios comparten la paleta nueva bajo
+ *      `.ts-ui.app-ui`, activa solo con data-panel-ui="tasty".
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -31,9 +33,11 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const css = readFileSync(join(root, "src/app/styles/tasty-station.css"), "utf8");
 const globals = readFileSync(join(root, "src/app/globals.css"), "utf8");
 const helper = readFileSync(join(root, "src/lib/panel-ui.ts"), "utf8");
-const adminCss = readFileSync(join(root, "src/app/styles/admin-ui.css"), "utf8");
+const appCss = readFileSync(join(root, "src/app/styles/app-ui.css"), "utf8");
 const adminLayout = readFileSync(join(root, "src/app/admin/layout.tsx"), "utf8");
 const adminSidebar = readFileSync(join(root, "src/components/admin/admin-sidebar.tsx"), "utf8");
+const vendorPage = readFileSync(join(root, "src/app/vendor/dashboard/page.tsx"), "utf8");
+const vendorSidebar = readFileSync(join(root, "src/components/vendor/vendor-sidebar.tsx"), "utf8");
 
 let failures = 0;
 const check = (name, cond, extra) => {
@@ -239,12 +243,13 @@ check(
     .every((t) => light.includes(t) && dark.includes(t)),
 );
 
-// 7. Switch por navegador, default clásico.
-check("el default del panel sigue siendo clásico", helper.includes('PANEL_UI_DEFAULT: PanelUi = "classic"'));
+// 7. Switch por navegador, default = diseño nuevo ("tasty").
+check("el default del panel es el diseño nuevo", helper.includes('PANEL_UI_DEFAULT: PanelUi = "tasty"'));
 check("el switch es por cookie de navegador", helper.includes('PANEL_UI_COOKIE = "portal659-panel-ui"'));
 check("se puede probar con ?ui=tasty", helper.includes('get("ui")'));
 
-// 8. Panel Admin: paleta alineada con la Home, aislada en `.ts-ui.admin-ui`.
+// 8. Paneles admin y comercios: paleta alineada con la Home, aislada en
+//    `.ts-ui.app-ui` y activa solo con el switch en "tasty".
 const ADMIN_LIGHT = {
   "--color-background": "#eef0ff",
   "--color-foreground": "#312e81",
@@ -265,25 +270,28 @@ const ADMIN_DARK = {
   "--color-sidebar-border": "#e2e8f0",
   "--color-accent": "#a3e635",
 };
-const adminBlock = (selector) => {
-  const i = adminCss.indexOf(selector + " {");
+const appBlock = (selector) => {
+  const i = appCss.indexOf(selector + " {");
   if (i === -1) return "";
-  const end = adminCss.indexOf("\n}", i);
-  return strip(adminCss.slice(i, end === -1 ? undefined : end));
+  const end = appCss.indexOf("\n}", i);
+  return strip(appCss.slice(i, end === -1 ? undefined : end));
 };
-const adminLight = adminBlock(".ts-ui.admin-ui");
-const adminDark = adminBlock("html.dark .ts-ui.admin-ui");
-console.log("panel-ui: verificación del panel Admin (identidad de la Home)");
+const appLight = appBlock('html[data-panel-ui="tasty"] .ts-ui.app-ui');
+const appDark = appBlock('html.dark[data-panel-ui="tasty"] .ts-ui.app-ui');
+console.log("panel-ui: verificación de los paneles (identidad de la Home)");
 for (const [token, value] of Object.entries(ADMIN_LIGHT)) {
-  check(`admin claro ${token} = ${value}`, adminLight.includes(`${token}: ${value};`));
+  check(`panel claro ${token} = ${value}`, appLight.includes(`${token}: ${value};`));
 }
 for (const [token, value] of Object.entries(ADMIN_DARK)) {
-  check(`admin oscuro ${token} = ${value}`, adminDark.includes(`${token}: ${value};`));
+  check(`panel oscuro ${token} = ${value}`, appDark.includes(`${token}: ${value};`));
 }
-check("admin aísla sus tokens bajo .ts-ui.admin-ui", adminCss.includes(".ts-ui.admin-ui {") && !adminCss.includes(":root {"));
-check("admin importa su CSS desde globals", globals.includes('@import "./styles/admin-ui.css"'));
-check("el shell del admin lleva la clase admin-ui", /className="ts-ui admin-ui/.test(adminLayout));
-check("el admin ya no muestra el switch Clásico/Tasty", !adminSidebar.includes("PanelUiSwitch"));
+check("los tokens se aíslan bajo .ts-ui.app-ui", appCss.includes(".ts-ui.app-ui") && !appCss.includes(":root {"));
+check("los tokens nuevos solo aplican con el switch en tasty", appCss.includes('html[data-panel-ui="tasty"] .ts-ui.app-ui {') && appCss.includes('html.dark[data-panel-ui="tasty"] .ts-ui.app-ui {'));
+check("el CSS se importa desde globals", globals.includes('@import "./styles/app-ui.css"'));
+check("el shell del admin lleva la clase app-ui", /className="ts-ui app-ui/.test(adminLayout));
+check("el shell del comercio lleva la clase app-ui", /className="ts-ui app-ui/.test(vendorPage));
+check("el admin muestra el switch Clásico/Nuevo", adminSidebar.includes("PanelUiSwitch"));
+check("el comercio muestra el switch Clásico/Nuevo", vendorSidebar.includes("PanelUiSwitch"));
 
 if (failures > 0) {
   console.log(`\npanel-ui: ${failures} chequeo(s) FALLARON`);

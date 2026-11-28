@@ -26,6 +26,7 @@ import {
   Coins,
   MessageCircleQuestion,
 } from "lucide-react";
+import { PanelUiSwitch } from "@/components/panel-ui/panel-ui-switch";
 
 const NAV_ITEMS = [
   { href: "/admin", label: "Dashboard", short: "Inicio", icon: LayoutDashboard },
@@ -136,6 +137,7 @@ export default function AdminSidebar({
           ))}
         </nav>
         <div className="border-t border-border px-2 py-2">
+          <PanelUiSwitch compact />
           <Link
             href="/"
             title="Volver al sitio"
@@ -201,6 +203,7 @@ export default function AdminSidebar({
         </nav>
 
         <div className="space-y-1 border-t border-border px-3 py-4">
+          <PanelUiSwitch />
           <Link
             href="/"
             className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"

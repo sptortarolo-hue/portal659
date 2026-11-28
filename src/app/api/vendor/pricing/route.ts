@@ -49,7 +49,7 @@ export async function POST(request: Request) {
   const cols = await queryMany<{ table_name: string; column_name: string }>(
     `SELECT table_name, column_name FROM information_schema.columns
       WHERE table_schema='public'
-        AND ((table_name='products' AND column_name IN ('cost_last','packaging_cost','sku','is_combo','price_source','pricing_skipped','margin_list_id','promo_price'))
+        AND ((table_name='products' AND column_name IN ('cost_last','packaging_cost','sku','is_combo','price_source','pricing_skipped','margin_list_id','promo_price','online_available'))
           OR (table_name='vendors' AND column_name IN ('price_round_step','price_round_mode','price_round_tail')))`
   ).catch(() => []);
   const has = (t: string, c: string) => cols.some((x) => x.table_name === t && x.column_name === c);
@@ -140,7 +140,12 @@ export async function POST(request: Request) {
   await withTransaction(async (tx) => {
     for (const r of rows) {
       if (r.newPrice == null) continue;
-      await tx.queryVoid(`UPDATE products SET price=$2::numeric WHERE id=$1 AND vendor_id=$3`, [r.id, r.newPrice, gate.vendor.id]);
+      // El producto con precio 0 estaba pausado: al calcularle el precio se publica.
+      const publishExtra = has("products", "online_available") ? ", online_available=true" : "";
+      await tx.queryVoid(
+        `UPDATE products SET price=$2::numeric, available=true${publishExtra} WHERE id=$1 AND vendor_id=$3`,
+        [r.id, r.newPrice, gate.vendor.id]
+      );
       if (r.newPromo != null && has("products", "promo_price")) {
         await tx.queryVoid(`UPDATE products SET promo_price=$2::numeric WHERE id=$1 AND vendor_id=$3`, [r.id, r.newPromo, gate.vendor.id]);
       }

@@ -6,7 +6,7 @@ import { resolveVendorPlan } from "@/lib/plans";
 import { isValidDateOnly, toDateOnly } from "@/lib/expiry";
 import { normalizePlu } from "@/lib/scale-barcode";
 import { attachPackagingToRows } from "@/lib/product-packaging-server";
-import { parsePriceInput } from "@/lib/price-input";
+import { priceForProduct } from "@/lib/price-input";
 import { NextResponse } from "next/server";
 import type { Plan, Vendor } from "@/types/database";
 
@@ -119,11 +119,14 @@ export async function POST(request: Request) {
   // cargado en 0 —o escrito con coma "1500,50" que parseaba NaN— llegaba al
   // servidor como null y daba "El nombre y el precio son obligatorios" aunque
   // los campos estuvieran completos. Cliente y servidor comparten el helper.
-  const parsedPrice = parsePriceInput(price as string | number | null | undefined);
-  if (!name || (parsedPrice == null && body?.from_invoice !== true)) {
+  // Sin precio = producto en borrador: se guarda con price 0 pero NO se
+  // publica (available=false) hasta que se calcule con costo + lista.
+  if (!name) {
     return NextResponse.json({ error: "El nombre y el precio son obligatorios" }, { status: 400 });
   }
-  const effectivePrice = parsedPrice ?? 0;
+  const { price: effectivePrice, draft: noPrice } = priceForProduct(
+    price as string | number | null | undefined
+  );
 
   // Tolerante a migración de packs sin aplicar: sin la columna, se ignora.
   const hasPack = await queryOne<{ exists: boolean }>(
@@ -513,7 +516,8 @@ export async function POST(request: Request) {
       }
     }
   }
-  const extraPlaceholders = extraVals.map((_, i) => `$${15 + i}`).join(", ");
+  // $15 = available (false mientras no tenga precio); las columnas extra arrancan en $16.
+  const extraPlaceholders = extraVals.map((_, i) => `$${16 + i}`).join(", ");
   // Foto remota sugerida por lookup (Open Food Facts): se descarga a uploads
   // para no hotlinkear. Si falla, se guarda la URL tal cual (no rompe el alta).
   let finalImageUrl: string | null = (image_url as string) || null;
@@ -532,7 +536,7 @@ export async function POST(request: Request) {
   try {
     offer = await queryOne<Record<string, unknown>>(
       `INSERT INTO products (vendor_id, name, description, price, currency, category, neighborhood, type, available, featured_today, image_url, stock, stock_low_threshold, stock_control, requires_prep, has_variants, cash_discount_excluded${extraCols.length ? ", " + extraCols.join(", ") : ""})
-       VALUES ($1, $2, $3, $4, 'ARS', $5, $6, 'food', true, $7, $8, $9, $10, $11, $12, $13, $14${extraPlaceholders ? ", " + extraPlaceholders : ""}) RETURNING *`,
+       VALUES ($1, $2, $3, $4, 'ARS', $5, $6, 'food', $15, $7, $8, $9, $10, $11, $12, $13, $14${extraPlaceholders ? ", " + extraPlaceholders : ""}) RETURNING *`,
       [
         vendor.id,
         name,
@@ -548,6 +552,7 @@ export async function POST(request: Request) {
         requires_prep,
         has_variants,
         cash_discount_excluded,
+        !noPrice,
         ...extraVals,
       ]
     );

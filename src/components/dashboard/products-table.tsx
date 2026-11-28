@@ -333,7 +333,17 @@ export function ProductsTable({
                   )}
                 </td>
                 <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
-                  <Switch checked={offer.available} onCheckedChange={() => onToggleAvailable(offer)} />
+                  {Number(offer.price) === 0 ? (
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] px-1.5 py-0 whitespace-nowrap"
+                      title="Calculá el precio con costo + lista para publicar"
+                    >
+                      ⏸️ Sin precio
+                    </Badge>
+                  ) : (
+                    <Switch checked={offer.available} onCheckedChange={() => onToggleAvailable(offer)} />
+                  )}
                 </td>
                 <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
                   <DropdownMenu

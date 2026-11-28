@@ -246,6 +246,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         await tx.queryVoid(
           `UPDATE products p
               SET price = data.new_price,
+                  available = true,
                   promo_price = CASE WHEN data.has_promo THEN data.new_promo ELSE p.promo_price END
              FROM (
                SELECT * FROM unnest($2::uuid[], $3::numeric[], $4::numeric[], $5::boolean[])

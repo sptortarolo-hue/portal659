@@ -20,3 +20,16 @@ export function parsePriceInput(raw: string | number | null | undefined): number
   if (!Number.isFinite(n) || n < 0) return null;
   return Math.round(n * 100) / 100;
 }
+
+/**
+ * Regla de alta de producto: precio vacío (o 0) se guarda como 0 y queda
+ * pausado hasta que se calcule con costo + lista. Un solo lugar para que
+ * servidor y formularios no se contradigan.
+ */
+export function priceForProduct(raw: string | number | null | undefined): {
+  price: number;
+  draft: boolean;
+} {
+  const parsed = parsePriceInput(raw);
+  return { price: parsed ?? 0, draft: parsed == null || parsed === 0 };
+}

@@ -32,6 +32,8 @@ export function ProductPickCard({
   isCombo = false,
   comboMembers,
   vertical,
+  disabled = false,
+  disabledLabel = "Sin precio",
 }: {
   product: PickProduct;
   hasModifiers: boolean;
@@ -42,14 +44,24 @@ export function ProductPickCard({
   comboMembers?: { name: string; qty: number }[];
   /** Vertical del comercio (para el placeholder branded fuera de gastro). */
   vertical?: string | null;
+  /** Producto en borrador (precio 0): se ve grisado pero no se puede agregar. */
+  disabled?: boolean;
+  /** Texto del badge cuando está deshabilitado. */
+  disabledLabel?: string;
 }) {
   const p = product;
   const isGift = isGiftProductRow(p);
   return (
     <button
       type="button"
-      onClick={onAdd}
-      className="group text-left rounded-xl border border-border bg-card overflow-hidden hover:border-primary/50 hover:shadow-sm transition-all active:scale-[0.98] min-w-0"
+      onClick={disabled ? undefined : onAdd}
+      disabled={disabled}
+      aria-disabled={disabled}
+      className={`group text-left rounded-xl border border-border bg-card overflow-hidden transition-all min-w-0 ${
+        disabled
+          ? "opacity-55 grayscale cursor-not-allowed"
+          : "hover:border-primary/50 hover:shadow-sm active:scale-[0.98]"
+      }`}
     >
       <div className="relative aspect-square">
         <ProductImage
@@ -76,11 +88,15 @@ export function ProductPickCard({
             {(comboMembers.map((c) => (c.qty > 1 ? `${c.qty}× ${c.name}` : c.name)).join(" + ")).slice(0, 90)}
           </span>
         )}
-        {p.available === false && (
+        {disabled ? (
+          <span className="absolute top-2 left-2 rounded-full bg-amber-600 text-white text-[9px] font-bold px-2 py-0.5">
+            ⏸️ {disabledLabel}
+          </span>
+        ) : p.available === false ? (
           <span className="absolute top-2 left-2 rounded-full bg-red-500 text-white text-[9px] font-bold px-2 py-0.5">
             Agotado
           </span>
-        )}
+        ) : null}
         {Number(p.pack_size) >= 2 && (
           <span className="absolute top-2 right-2 rounded-full bg-emerald-600 text-white text-[9px] font-bold px-2 py-0.5">
             pack x{Math.floor(Number(p.pack_size))}
@@ -100,8 +116,10 @@ export function ProductPickCard({
       <div className="p-2 min-w-0">
         <p className="text-xs font-medium line-clamp-2 break-words">{p.name}</p>
         <div className="flex items-baseline gap-1 mt-0.5 flex-wrap min-w-0">
-          <span className="text-sm font-semibold text-primary tabular-nums">
-            ${Number(p.promo_price ?? p.price).toLocaleString("es-AR")}{(p as any).unit === "kg" ? "/kg" : ""}
+          <span className={`text-sm font-semibold tabular-nums ${disabled ? "text-muted-foreground" : "text-primary"}`}>
+            {disabled
+              ? "Sin precio"
+              : `$${Number(p.promo_price ?? p.price).toLocaleString("es-AR")}${(p as any).unit === "kg" ? "/kg" : ""}`}
           </span>
           {p.promo_price != null && (
             <span className="text-[10px] text-muted-foreground line-through">

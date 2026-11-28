@@ -25,7 +25,7 @@ import { SuggestionsManager } from "@/components/dashboard/suggestions-manager";
 import { SupplierSelect } from "@/components/dashboard/supplier-select";
 import { clearDraft } from "@/lib/draft";
 import { toDateOnly } from "@/lib/expiry";
-import { parsePriceInput } from "@/lib/price-input";
+import { priceForProduct } from "@/lib/price-input";
 import { isGiftProductRow } from "@/lib/gift-card-share";
 import { ProductModifiersBlock } from "@/components/dashboard/modifier-editor";
 import { ProductOptionsEditor } from "@/components/dashboard/product-options-editor";
@@ -533,11 +533,12 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
   }
 
   async function handleSubmit() {
-    const parsedPrice = parsePriceInput(offPrice);
-    if (!offName.trim() || parsedPrice == null) {
-      setMsg("Completá nombre y un precio válido (0 permitido)");
+    if (!offName.trim()) {
+      setMsg("Completá el nombre");
       return;
     }
+    // Precio vacío = 0 = producto pausado hasta calcular con costo + lista.
+    const { price: parsedPrice } = priceForProduct(offPrice);
     if (isModa && offHasVariants && variantRows.length > 0) {
       // Una sola dimensión OK (solo colores, o solo talles) pero con valor.
       const emptyAll = variantRows.filter((r) => !r.color.trim() && !r.talle.trim());

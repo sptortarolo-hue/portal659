@@ -33,7 +33,7 @@ import {
 } from "@/components/dashboard/product-packaging-section";
 import { CategoryPackagingManager } from "@/components/dashboard/category-packaging-manager";
 import { categoryKey } from "@/lib/product-packaging";
-import { parsePriceInput } from "@/lib/price-input";
+import { priceForProduct } from "@/lib/price-input";
 import {
   applyRounding,
   describeRounding,
@@ -825,11 +825,12 @@ export function MenuStudio({
   }
 
   async function handleOfferSubmit() {
-    const parsedPrice = parsePriceInput(offPrice);
-    if (!offName.trim() || parsedPrice == null) {
-      setMsg("Completá nombre y un precio válido (0 permitido)");
+    if (!offName.trim()) {
+      setMsg("Completá el nombre");
       return;
     }
+    // Precio vacío = 0 = producto pausado hasta que se calcule con costo + lista.
+    const { price: parsedPrice } = priceForProduct(offPrice);
     setSaving(true);
     setMsg("");
 

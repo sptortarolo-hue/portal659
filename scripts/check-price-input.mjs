@@ -8,7 +8,7 @@
  *   3. Coma y punto decimal → mismo número.
  *   4. Negativos / basura → sin precio.
  */
-import { parsePriceInput } from "../src/lib/price-input.ts";
+import { parsePriceInput, priceForProduct } from "../src/lib/price-input.ts";
 
 let failures = 0;
 const check = (name, cond, extra) => {
@@ -31,6 +31,14 @@ check('" 12,5 " → 12.5', parsePriceInput(" 12,5 ") === 12.5);
 check("negativo → null", parsePriceInput("-1") === null);
 check("basura → null", parsePriceInput("abc") === null);
 check("NaN → null", parsePriceInput(Number.NaN) === null);
+
+// Alta de producto: vacío/0 → precio 0 + pausado; con precio → publicable.
+const empty = priceForProduct("");
+check("vacío → price 0 + pausado", empty.price === 0 && empty.draft === true, empty);
+const zero = priceForProduct("0");
+check('"0" → price 0 + pausado', zero.price === 0 && zero.draft === true, zero);
+const priced = priceForProduct("1500,50");
+check("con precio → publicable", priced.price === 1500.5 && priced.draft === false, priced);
 
 console.log(failures === 0 ? "\n✓ check-price-input: todo OK" : `\n✗ ${failures} falla(s)`);
 process.exit(failures === 0 ? 0 : 1);

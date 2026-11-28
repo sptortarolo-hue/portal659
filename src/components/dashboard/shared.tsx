@@ -551,7 +551,13 @@ export function OfferForm({
       <div className="space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><Label>Nombre</Label><Input value={offName} onChange={(e) => setOffName(e.target.value)} required onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} /></div>
-          <div><Label>Precio ($)</Label><Input type="number" step="0.01" value={offPrice} onChange={(e) => setOffPrice(e.target.value)} required onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} /></div>
+          <div>
+            <Label>Precio ($)</Label>
+            <Input type="number" step="0.01" value={offPrice} onChange={(e) => setOffPrice(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              Vacío = pausado hasta que lo calcules con costo + lista.
+            </p>
+          </div>
         </div>
         {offIsCombo !== undefined && setOffIsCombo && (
           <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2">
@@ -995,6 +1001,9 @@ export function OfferList({ offers, onEdit, onToggleFeatured, onToggleAvailable,
                       <Badge variant="destructive" className="text-[10px] px-1.5 py-0">
                         {offer.stock === 0 ? "Sin stock" : `Stock: ${offer.stock}`}
                       </Badge>
+                    )}
+                    {Number(offer.price) === 0 && (
+                      <Badge variant="outline" className="text-[10px] px-1.5 py-0">⏸️ Sin precio</Badge>
                     )}
                     {showBuyCost && offer.cost_last != null && (
                       <Badge variant="outline" className="text-[10px] px-1.5 py-0">

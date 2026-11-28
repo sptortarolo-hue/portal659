@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { gateRequest, gateError } from "@/lib/subscription-gate";
 import { queryMany, queryOne } from "@/lib/db";
+import { autoRepriceAll } from "@/lib/price-auto-server";
 
 export const dynamic = "force-dynamic";
 
@@ -65,5 +66,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     );
     updated = { count: rows.length };
   }
+  await autoRepriceAll(gate.vendor.id);
   return NextResponse.json({ ok: true, updated: updated.count });
 }

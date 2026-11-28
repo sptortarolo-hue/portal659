@@ -2,6 +2,7 @@ import { getVendorByRequest, resolveCategoryName } from "@/lib/vendor-utils";
 import { queryOne, withTransaction } from "@/lib/db";
 import { isValidDateOnly, toDateOnly } from "@/lib/expiry";
 import { normalizePlu } from "@/lib/scale-barcode";
+import { autoRepriceAll } from "@/lib/price-auto-server";
 import { NextResponse } from "next/server";
 
 export async function PATCH(
@@ -468,6 +469,7 @@ export async function PATCH(
   // El catálogo cambió: mover el versionado de la tarjeta promo (?v=).
   const { touchPromoVersion } = await import("@/lib/promo-server");
   await touchPromoVersion(vendor.id);
+  await autoRepriceAll(vendor.id);
 
   return NextResponse.json({
     offer: offer && "expires_at" in offer ? { ...offer, expires_at: toDateOnly(offer.expires_at) } : offer,

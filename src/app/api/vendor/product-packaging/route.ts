@@ -8,6 +8,7 @@ import {
   packagingReady,
 } from "@/lib/product-packaging-server";
 import { normalizePackagingLines, readPackagingMode, type PackagingLineInput } from "@/lib/product-packaging";
+import { autoRepriceAll } from "@/lib/price-auto-server";
 
 export const dynamic = "force-dynamic";
 const GATE_MSG = "El empaque por producto forma parte del plan Gestión integral";
@@ -177,6 +178,7 @@ export async function POST(request: Request) {
       return { written, mode: requestedMode, lines: lines.length };
     });
 
+    await autoRepriceAll(gate.vendor.id);
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "No se pudo guardar el empaque";

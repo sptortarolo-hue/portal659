@@ -61,6 +61,7 @@ export function ProductsTable({
   onDelete,
   onTogglePromoOnly,
   onToggleSuggestible,
+  autoMode = false,
 }: {
   offers: Offer[];
   costByProduct?: Record<string, CostInfo>;
@@ -77,6 +78,8 @@ export function ProductsTable({
   onTogglePromoOnly?: (offer: Offer) => void;
   /** Toggle producto sugerible en el carrito. */
   onToggleSuggestible?: (offer: Offer) => void;
+  /** Modo auto del comercio: chip 🤖 Auto en precios calculados por lista. */
+  autoMode?: boolean;
 }) {
   const [sortCol, setSortCol] = useState<"name" | "category" | "stock" | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
@@ -333,6 +336,11 @@ export function ProductsTable({
                   )}
                 </td>
                 <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+                  {autoMode && offer.price_source === "lista" && Number(offer.price) > 0 && (
+                    <span className="mr-1 text-[10px] rounded-full border border-border px-1.5 py-0.5 whitespace-nowrap" title="Precio calculado con costo + empaque + lista">
+                      🤖 Auto
+                    </span>
+                  )}
                   {Number(offer.price) === 0 ? (
                     <Badge
                       variant="outline"

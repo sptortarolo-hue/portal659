@@ -231,12 +231,21 @@ export function MarginListsManager({
   error,
   onRefresh,
   onChanged,
+  autoMode = false,
+  autoBusy = false,
+  onAutoModeChange,
+  onCalculateAll,
 }: {
   offers: OfferLike[];
   lists: MarginList[] | null;
   error: string | null;
   onRefresh: () => void;
   onChanged?: () => void;
+  /** Modo de cálculo del comercio (migrate-price-auto.sql). */
+  autoMode?: boolean;
+  autoBusy?: boolean;
+  onAutoModeChange?: (next: boolean) => void;
+  onCalculateAll?: () => void;
 }) {
   const [createName, setCreateName] = useState("");
   const [createRule, setCreateRule] = useState<"markup" | "margin">("markup");
@@ -460,6 +469,50 @@ export function MarginListsManager({
     <div className="space-y-4">
       {/* Regla global del comercio */}
       <VendorRoundingCard />
+
+      {/* Modo de cálculo: automático construye el precio con costo + empaque + lista */}
+      <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">🤖 Cálculo de precios</p>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {autoMode
+                ? "Automático: el precio se reconstruye solo cuando cambia el costo, el empaque o la lista."
+                : "Manual: el precio solo cambia cuando apretás Recalcular o lo editás a mano."}
+            </p>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Fórmula: <strong>costo + empaque</strong> → recargo % sobre costo o margen % sobre precio → redondeo.
+              La equivalencia de ganancia se muestra en cada lista.
+            </p>
+          </div>
+          <div className="flex rounded-lg bg-muted p-1 shrink-0">
+            {([
+              { v: false, label: "Manual" },
+              { v: true, label: "Automático" },
+            ] as const).map((opt) => (
+              <button
+                key={String(opt.v)}
+                type="button"
+                disabled={autoBusy || !onAutoModeChange}
+                onClick={() => onAutoModeChange?.(opt.v)}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${
+                  autoMode === opt.v ? "bg-background shadow-sm" : "text-muted-foreground"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="outline" disabled={autoBusy || !onCalculateAll} onClick={onCalculateAll}>
+            {autoBusy ? "Calculando…" : "⚡ Calcular todos ahora"}
+          </Button>
+          <span className="text-xs text-muted-foreground self-center">
+            Recalcula los productos con costo y lista asignada.
+          </span>
+        </div>
+      </div>
 
       <div className="flex justify-end">
         <button

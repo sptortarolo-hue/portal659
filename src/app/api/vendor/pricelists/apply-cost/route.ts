@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { gateRequest, gateError } from "@/lib/subscription-gate";
 import { queryMany, queryOne, withTransaction } from "@/lib/db";
+import { autoRepriceAll } from "@/lib/price-auto-server";
 
 export const dynamic = "force-dynamic";
 
@@ -170,6 +171,7 @@ export async function POST(request: Request) {
       return { applied, skippedNoPrice, affectedLists };
     });
 
+    await autoRepriceAll(gate.vendor.id);
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
     console.error("[pricelists] apply-cost error:", e);

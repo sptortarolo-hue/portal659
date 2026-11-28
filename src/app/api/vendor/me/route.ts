@@ -193,6 +193,7 @@ export async function POST(request: Request) {
     price_round_step,
     price_round_mode,
     price_round_tail,
+    price_auto_mode,
     iva_recuperable,
   } = body;
 
@@ -591,6 +592,11 @@ export async function POST(request: Request) {
     payload.price_round_mode = r.mode;
     payload.price_round_tail = r.tail;
   }
+  // Modo de cálculo de precios (migrate-price-auto.sql). Valor inválido se
+  // ignora para no pisar el modo con basura; migración ausente es droppable.
+  if (price_auto_mode === "auto" || price_auto_mode === "manual") {
+    payload.price_auto_mode = price_auto_mode;
+  }
   if (iva_recuperable !== undefined) payload.iva_recuperable = !!iva_recuperable;
   // Etiquetas de balanza: formato con el que imprime la balanza (jsonb). Se
   // sanea acá para que un valor basura nunca rompa el Mostrador; apagar el
@@ -678,6 +684,7 @@ export async function POST(request: Request) {
         "price_round_step",
         "price_round_mode",
         "price_round_tail",
+        "price_auto_mode",
         "iva_recuperable",
       ].filter((k) => k in payload && msg.includes(k));
       if (droppable.length > 0) {

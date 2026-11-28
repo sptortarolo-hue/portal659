@@ -428,6 +428,14 @@ export function MenuStudio({
     if (isComercio && canEditCost) loadPackaging();
   }, [isComercio, canEditCost, loadPackaging]);
 
+  // Modo de cálculo de precios (migrate-price-auto.sql): default manual.
+  useEffect(() => {
+    if (!canEditCost) return;
+    getJson<{ vendor?: { price_auto_mode?: string } }>("/api/vendor/me")
+      .then((d) => setAutoMode(d?.vendor?.price_auto_mode === "auto"))
+      .catch(() => {});
+  }, [canEditCost]);
+
   // Producto NUEVO: hereda el empaque por defecto de la categoría elegida
   // (si tiene uno). Cambiar de categoría re-evalúa el default.
   useEffect(() => {
@@ -474,6 +482,8 @@ export function MenuStudio({
   // Listas de margen: estado del select del editor + solapa Listas.
   const [marginLists, setMarginLists] = useState<MarginList[] | null>(null);
   const [marginListsError, setMarginListsError] = useState<string | null>(null);
+  const [autoMode, setAutoMode] = useState(false);
+  const [autoBusy, setAutoBusy] = useState(false);
   const [offMarginListId, setOffMarginListId] = useState("");
   const refreshMarginLists = useCallback(async () => {
     if (!canEditCost) return;
@@ -1209,6 +1219,56 @@ export function MenuStudio({
     }
   }
 
+  async function changeAutoMode(next: boolean) {
+    setAutoBusy(true);
+    const prev = autoMode;
+    setAutoMode(next);
+    try {
+      const res = await fetch("/api/vendor/me", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ price_auto_mode: next ? "auto" : "manual" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.error) throw new Error(data?.error || "No se pudo guardar el modo");
+      setMsg(next
+        ? "Modo automático prendido: los precios se recalculan solos con costo + empaque + lista."
+        : "Modo manual: los precios solo cambian cuando los recalculás.");
+    } catch (e) {
+      setAutoMode(prev);
+      setMsg(e instanceof Error ? e.message : "No se pudo cambiar el modo");
+    } finally {
+      setAutoBusy(false);
+    }
+  }
+
+  async function calculateAllPrices() {
+    const ids = offers
+      .filter((o) => (o as any).margin_list_id && (o as any).cost_last != null &&
+        !(o as any).is_combo && !(o.sku || "").startsWith("GC-"))
+      .map((o) => o.id);
+    if (ids.length === 0) {
+      setMsg("No hay productos con costo y lista asignada para calcular");
+      return;
+    }
+    setAutoBusy(true);
+    try {
+      const res = await fetch("/api/vendor/pricing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productIds: ids, apply: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) throw new Error(data?.error || "No se pudieron calcular los precios");
+      setMsg(`Precios calculados: ${data.applied ?? 0} productos con costo + empaque + lista.`);
+      reload();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "No se pudieron calcular los precios");
+    } finally {
+      setAutoBusy(false);
+    }
+  }
+
   async function applyBulkPrice() {
     const value = Number(bulkValue);
     if (!bulkValue || !isFinite(value) || value < 0) {
@@ -1711,6 +1771,7 @@ export function MenuStudio({
               onEditModifiers={(offer) => startEdit(offer)}
               costByProduct={showCosts ? costByProduct : undefined}
               showBuyCost={canEditCost}
+              autoMode={autoMode}
               emptyText={
                 offers.length === 0
                   ? isComercio ? "Todavía no cargaste productos." : undefined
@@ -1731,6 +1792,7 @@ export function MenuStudio({
                 offers={filteredOffers}
                 costByProduct={showCosts ? costByProduct : undefined}
                 showBuyCost={canEditCost}
+                autoMode={autoMode}
                 selected={selected}
                 onToggleSelect={toggleSelect}
                 onToggleAll={toggleSelectAll}
@@ -1876,6 +1938,10 @@ export function MenuStudio({
           error={marginListsError}
           onRefresh={refreshMarginLists}
           onChanged={reload}
+          autoMode={autoMode}
+          autoBusy={autoBusy}
+          onAutoModeChange={changeAutoMode}
+          onCalculateAll={calculateAllPrices}
         />
       )}
 

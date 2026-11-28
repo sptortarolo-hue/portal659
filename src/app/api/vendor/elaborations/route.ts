@@ -2,6 +2,7 @@ import { gateRequest, gateError } from "@/lib/subscription-gate";
 import { queryMany, queryOne, withTransaction, hasColumn } from "@/lib/db";
 import { NextResponse } from "next/server";
 import { computeBatch, type RecipeLineForBatch } from "@/lib/packing-math";
+import { autoRepriceAll } from "@/lib/price-auto-server";
 
 export const dynamic = "force-dynamic";
 
@@ -344,6 +345,7 @@ export async function POST(request: Request) {
       });
       return b!.id;
     });
+    await autoRepriceAll(gate.vendor.id);
     return NextResponse.json({
       batch: {
         id: result,

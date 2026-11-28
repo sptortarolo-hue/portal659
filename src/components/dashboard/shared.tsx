@@ -853,7 +853,7 @@ export function OfferForm({
   );
 }
 
-export function OfferList({ offers, onEdit, onToggleFeatured, onToggleAvailable, onDelete, editingId, editForm, onEditModifiers, costByProduct, showBuyCost = false, emptyText = "Todavía no cargaste platos.", onTogglePromoOnly, onToggleOnline, onToggleSuggestible }: {
+export function OfferList({ offers, onEdit, onToggleFeatured, onToggleAvailable, onDelete, editingId, editForm, onEditModifiers, costByProduct, showBuyCost = false, emptyText = "Todavía no cargaste platos.", onTogglePromoOnly, onToggleOnline, onToggleSuggestible, autoMode = false }: {
   offers: Offer[];
   onEdit: (o: Offer) => void;
   onToggleFeatured: (o: Offer) => void;
@@ -874,6 +874,8 @@ export function OfferList({ offers, onEdit, onToggleFeatured, onToggleAvailable,
   onToggleOnline?: (o: Offer) => void;
   /** Toggle producto sugerible en el carrito. */
   onToggleSuggestible?: (o: Offer) => void;
+  /** Modo auto del comercio: chip 🤖 Auto. */
+  autoMode?: boolean;
 }) {
   const editAnchorRef = useRef<HTMLDivElement>(null);
 
@@ -1001,6 +1003,9 @@ export function OfferList({ offers, onEdit, onToggleFeatured, onToggleAvailable,
                       <Badge variant="destructive" className="text-[10px] px-1.5 py-0">
                         {offer.stock === 0 ? "Sin stock" : `Stock: ${offer.stock}`}
                       </Badge>
+                    )}
+                    {autoMode && (offer as any).price_source === "lista" && Number(offer.price) > 0 && (
+                      <Badge variant="outline" className="text-[10px] px-1.5 py-0">🤖 Auto</Badge>
                     )}
                     {Number(offer.price) === 0 && (
                       <Badge variant="outline" className="text-[10px] px-1.5 py-0">⏸️ Sin precio</Badge>

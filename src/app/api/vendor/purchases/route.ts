@@ -3,6 +3,7 @@ import { queryMany, queryOne, withTransaction } from "@/lib/db";
 import { unitFactor } from "@/lib/costing";
 import { isValidDateOnly, toDateOnly } from "@/lib/expiry";
 import { findDuplicatePurchase } from "@/lib/purchase-dedupe";
+import { autoRepriceAll } from "@/lib/price-auto-server";
 import { NextResponse } from "next/server";
 import type { Ingredient, ReceiptType } from "@/types/database";
 
@@ -636,6 +637,8 @@ export async function POST(request: Request) {
     costChangedLists = null;
   }
 
+  // La compra pudo cambiar costos de mercadería y de insumos de empaque.
+  await autoRepriceAll(gate.vendor.id);
   return NextResponse.json({
     purchase_id: purchaseId,
     total,

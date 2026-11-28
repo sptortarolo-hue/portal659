@@ -1004,9 +1004,6 @@ export function OfferList({ offers, onEdit, onToggleFeatured, onToggleAvailable,
                         {offer.stock === 0 ? "Sin stock" : `Stock: ${offer.stock}`}
                       </Badge>
                     )}
-                    {autoMode && (offer as any).price_source === "lista" && Number(offer.price) > 0 && (
-                      <Badge variant="outline" className="text-[10px] px-1.5 py-0">🤖 Auto</Badge>
-                    )}
                     {Number(offer.price) === 0 && (
                       <Badge variant="outline" className="text-[10px] px-1.5 py-0">⏸️ Sin precio</Badge>
                     )}
@@ -1020,6 +1017,9 @@ export function OfferList({ offers, onEdit, onToggleFeatured, onToggleAvailable,
                     )}
                   </div>
                   <p className="text-xs text-muted-foreground">
+                    {autoMode && (offer as any).price_source === "lista" && Number(offer.price) > 0 && (
+                      <span className="mr-1 text-[10px] rounded-full border border-border px-1.5 py-0.5" title="Precio calculado con costo + empaque + lista">🤖 Auto</span>
+                    )}
                     {offer.promo_price ? (
                       <><span className="line-through">${Number(offer.price).toLocaleString("es-AR")}</span> <span className="text-primary font-medium">${Number(offer.promo_price).toLocaleString("es-AR")}</span></>
                     ) : (

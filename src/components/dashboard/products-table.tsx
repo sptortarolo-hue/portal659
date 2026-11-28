@@ -262,6 +262,14 @@ export function ProductsTable({
                 </td>
                 <td className="px-3 py-2 text-muted-foreground truncate">{offer.category || "—"}</td>
                 <td className="px-3 py-2 tabular-nums whitespace-nowrap">
+                  {autoMode && offer.price_source === "lista" && Number(offer.price) > 0 && (
+                    <span
+                      className="mr-1 text-[10px] rounded-full border border-border px-1.5 py-0.5 whitespace-nowrap align-middle"
+                      title="Precio calculado con costo + empaque + lista"
+                    >
+                      🤖 Auto
+                    </span>
+                  )}
                   {offer.promo_price ? (
                     <>
                       <span className="line-through text-muted-foreground">
@@ -336,11 +344,6 @@ export function ProductsTable({
                   )}
                 </td>
                 <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
-                  {autoMode && offer.price_source === "lista" && Number(offer.price) > 0 && (
-                    <span className="mr-1 text-[10px] rounded-full border border-border px-1.5 py-0.5 whitespace-nowrap" title="Precio calculado con costo + empaque + lista">
-                      🤖 Auto
-                    </span>
-                  )}
                   {Number(offer.price) === 0 ? (
                     <Badge
                       variant="outline"

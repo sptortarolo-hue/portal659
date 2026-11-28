@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/admin-utils";
 import { getAuthUser } from "@/lib/auth";
-import { getPool, hasTable, queryMany } from "@/lib/db";
+import { queryMany } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 
 export const runtime = "nodejs";
@@ -21,12 +21,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!(await isAdmin(request))) {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
-  if (!(await hasTable(getPool(), "support_messages"))) {
-    return NextResponse.json(
-      { error: "Falta aplicar supabase/self-host/migrate-support-inbox.sql" },
-      { status: 503 }
-    );
-  }
   const { id } = await params;
   const body = await request.json().catch(() => ({}));
   const reply = String(body.reply || "").trim();
@@ -36,23 +30,31 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const status = body.status === "closed" ? "closed" : "replied";
   const admin = await getAuthUser(request).catch(() => null);
 
-  const rows = await queryMany<{
+  let rows: Array<{
     id: string;
     subject: string;
     message: string;
     author_email: string | null;
     author_name: string | null;
     vendor_name: string | null;
-  }>(
-    `UPDATE support_messages
-        SET reply = $2, replied_at = now(), replied_by = $3, status = $4
-      WHERE id = $1
-      RETURNING id, subject, message,
-        (SELECT email FROM profiles WHERE id = support_messages.author_profile_id) AS author_email,
-        (SELECT full_name FROM profiles WHERE id = support_messages.author_profile_id) AS author_name,
-        (SELECT store_name FROM vendors WHERE id = support_messages.vendor_id) AS vendor_name`
-  ,[id, reply, admin?.id ?? null, status]
-  );
+  }> = [];
+  try {
+    rows = await queryMany(
+      `UPDATE support_messages
+          SET reply = $2, replied_at = now(), replied_by = $3, status = $4
+        WHERE id = $1
+        RETURNING id, subject, message,
+          (SELECT email FROM profiles WHERE id = support_messages.author_profile_id) AS author_email,
+          (SELECT full_name FROM profiles WHERE id = support_messages.author_profile_id) AS author_name,
+          (SELECT store_name FROM vendors WHERE id = support_messages.vendor_id) AS vendor_name`,
+      [id, reply, admin?.id ?? null, status]
+    );
+  } catch {
+    return NextResponse.json(
+      { error: "No se pudo responder. ¿Falta aplicar supabase/self-host/migrate-support-inbox.sql?" },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
+    );
+  }
   const row = rows[0];
   if (!row) return NextResponse.json({ error: "Consulta no encontrada" }, { status: 404 });
 

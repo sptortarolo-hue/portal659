@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAuthUser } from "@/lib/auth";
 import { getVendorByRequest } from "@/lib/vendor-utils";
-import { getPool, hasTable, queryMany } from "@/lib/db";
+import { queryMany } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 
 export const runtime = "nodejs";
@@ -63,34 +63,28 @@ async function who(request: Request) {
 export async function GET(request: Request) {
   const me = await who(request);
   if (!me) return NextResponse.json({ ok: false, error: "No autenticado" }, { status: 401 });
-  if (!(await hasTable(getPool(), "support_messages"))) {
+  try {
+    const rows = await queryMany(
+      `SELECT id, subject, message, status, reply, replied_at, created_at
+         FROM support_messages
+        WHERE ($1::uuid IS NULL AND $2::uuid IS NULL)
+           OR vendor_id = $1
+           OR author_profile_id = $2
+        ORDER BY created_at DESC LIMIT 100`,
+      [me.vendorId, me.profileId]
+    );
+    return NextResponse.json({ ok: true, messages: rows }, { headers: { "Cache-Control": "no-store" } });
+  } catch {
     return NextResponse.json(
-      { ok: false, error: "Falta aplicar supabase/self-host/migrate-support-inbox.sql" },
-      { status: 503 }
+      { ok: false, error: "No se pudo leer la bandeja. ¿Falta aplicar supabase/self-host/migrate-support-inbox.sql?" },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
     );
   }
-  const rows = await queryMany(
-    `SELECT id, subject, message, status, reply, replied_at, created_at
-       FROM support_messages
-      WHERE ($1::uuid IS NULL AND $2::uuid IS NULL)
-         OR vendor_id = $1
-         OR author_profile_id = $2
-      ORDER BY created_at DESC LIMIT 100`,
-    [me.vendorId, me.profileId]
-  );
-  return NextResponse.json({ ok: true, messages: rows });
 }
 
 export async function POST(request: Request) {
   const me = await who(request);
   if (!me) return NextResponse.json({ ok: false, error: "Ingresá para escribir a soporte" }, { status: 401 });
-
-  if (!(await hasTable(getPool(), "support_messages"))) {
-    return NextResponse.json(
-      { ok: false, error: "Falta aplicar supabase/self-host/migrate-support-inbox.sql" },
-      { status: 503 }
-    );
-  }
 
   const body = await request.json().catch(() => ({}));
   const subject = String(body.subject || "Consulta desde el panel").trim().slice(0, 120);
@@ -121,12 +115,20 @@ export async function POST(request: Request) {
     vendorId = row[0]?.id ?? null;
   }
 
-  const inserted = await queryMany<{ id: string }>(
-    `INSERT INTO support_messages (vendor_id, author_profile_id, area, subject, message)
-     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-    [vendorId, me.profileId, me.area, subject, message]
-  );
-  const id = inserted[0]?.id ?? null;
+  let id: string | null = null;
+  try {
+    const inserted = await queryMany<{ id: string }>(
+      `INSERT INTO support_messages (vendor_id, author_profile_id, area, subject, message)
+       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+      [vendorId, me.profileId, me.area, subject, message]
+    );
+    id = inserted[0]?.id ?? null;
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "No se pudo guardar. ¿Falta aplicar supabase/self-host/migrate-support-inbox.sql?" },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
+    );
+  }
 
   const emailed = await sendEmail({
     to: SUPPORT_TO,

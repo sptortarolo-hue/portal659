@@ -1,17 +1,18 @@
 import { NextResponse } from "next/server";
 import { getAuthUser } from "@/lib/auth";
 import { getVendorByRequest } from "@/lib/vendor-utils";
+import { getPool, hasTable, queryMany } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * Chat de soporte liviano (v1, sin tabla nueva): el mensaje llega por mail a
- * soporte@portal659.com.ar con el contexto del comercio / admin.
+ * Consultas de soporte del panel (comercio / admin).
  *
- * Ruta NUEVA. Si no existe o falla el mail, el panel sigue igual y la UI
- * muestra el fallback de WhatsApp / mail.
+ * POST guarda el mensaje en `support_messages` (migración
+ * `migrate-support-inbox.sql`) y además lo manda por mail a soporte@portal659.com.ar.
+ * Si el mail falla, el mensaje NO se pierde: queda en la bandeja del admin.
  */
 
 const SUPPORT_TO = process.env.SUPPORT_EMAIL || "soporte@portal659.com.ar";
@@ -28,47 +29,77 @@ function escapeHtml(s: string): string {
     .replace(/'/g, "&#39;");
 }
 
-export async function POST(request: Request) {
-  let who: { email: string; name: string; area: string; vendorName?: string } | null = null;
-
+async function who(request: Request) {
   const user = await getAuthUser(request).catch(() => null);
   if (user) {
-    who = {
+    return {
+      profileId: user.id as string | null,
       email: user.email,
       name: user.full_name || user.email,
       area: user.is_admin ? "admin" : "vendor",
+      vendorId: null as string | null,
+      isAdmin: !!user.is_admin,
     };
-  } else {
-    try {
-      const { vendor } = await getVendorByRequest(request);
-      if (vendor) {
-        who = {
-          email: String((vendor as any).contact_email || ""),
-          name: String((vendor as any).store_name || "Comercio"),
-          area: "vendor",
-          vendorName: String((vendor as any).store_name || ""),
-        };
-      }
-    } catch {
-      /* sin sesión: 401 abajo */
-    }
   }
+  try {
+    const { vendor } = await getVendorByRequest(request);
+    if (vendor) {
+      return {
+        profileId: null,
+        email: String((vendor as any).contact_email || ""),
+        name: String((vendor as any).store_name || "Comercio"),
+        area: "vendor",
+        vendorId: String(vendor.id),
+        vendorName: String((vendor as any).store_name || ""),
+        isAdmin: false,
+      };
+    }
+  } catch {
+    /* sin sesión */
+  }
+  return null;
+}
 
-  if (!who) {
-    return NextResponse.json({ ok: false, error: "Ingresá para escribir a soporte" }, { status: 401 });
+export async function GET(request: Request) {
+  const me = await who(request);
+  if (!me) return NextResponse.json({ ok: false, error: "No autenticado" }, { status: 401 });
+  if (!(await hasTable(getPool(), "support_messages"))) {
+    return NextResponse.json(
+      { ok: false, error: "Falta aplicar supabase/self-host/migrate-support-inbox.sql" },
+      { status: 503 }
+    );
+  }
+  const rows = await queryMany(
+    `SELECT id, subject, message, status, reply, replied_at, created_at
+       FROM support_messages
+      WHERE ($1::uuid IS NULL AND $2::uuid IS NULL)
+         OR vendor_id = $1
+         OR author_profile_id = $2
+      ORDER BY created_at DESC LIMIT 100`,
+    [me.vendorId, me.profileId]
+  );
+  return NextResponse.json({ ok: true, messages: rows });
+}
+
+export async function POST(request: Request) {
+  const me = await who(request);
+  if (!me) return NextResponse.json({ ok: false, error: "Ingresá para escribir a soporte" }, { status: 401 });
+
+  if (!(await hasTable(getPool(), "support_messages"))) {
+    return NextResponse.json(
+      { ok: false, error: "Falta aplicar supabase/self-host/migrate-support-inbox.sql" },
+      { status: 503 }
+    );
   }
 
   const body = await request.json().catch(() => ({}));
   const subject = String(body.subject || "Consulta desde el panel").trim().slice(0, 120);
   const message = String(body.message || "").trim();
   if (message.length < 10 || message.length > 2000) {
-    return NextResponse.json(
-      { ok: false, error: "Escribí entre 10 y 2000 caracteres" },
-      { status: 400 }
-    );
+    return NextResponse.json({ ok: false, error: "Escribí entre 10 y 2000 caracteres" }, { status: 400 });
   }
 
-  const key = who.email || who.name;
+  const key = me.email || me.name;
   const now = Date.now();
   const recent = (hits.get(key) || []).filter((t) => now - t < LIMIT_WINDOW_MS);
   if (recent.length >= LIMIT_MAX) {
@@ -80,20 +111,52 @@ export async function POST(request: Request) {
   recent.push(now);
   hits.set(key, recent);
 
+  // Resuelve el vendor aunque el login sea por perfil (dueño con comercio).
+  let vendorId = me.vendorId;
+  if (!vendorId && me.profileId && !me.isAdmin) {
+    const row = await queryMany<{ id: string }>(
+      `SELECT id FROM vendors WHERE user_id = $1 ORDER BY created_at LIMIT 1`,
+      [me.profileId]
+    ).catch(() => []);
+    vendorId = row[0]?.id ?? null;
+  }
+
+  const inserted = await queryMany<{ id: string }>(
+    `INSERT INTO support_messages (vendor_id, author_profile_id, area, subject, message)
+     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    [vendorId, me.profileId, me.area, subject, message]
+  );
+  const id = inserted[0]?.id ?? null;
+
   const emailed = await sendEmail({
     to: SUPPORT_TO,
-    subject: `[Portal 659][${who.area}] ${subject}`,
+    subject: `[Portal 659][${me.area}] ${subject}`,
     html: [
-      `<p><strong>De:</strong> ${escapeHtml(who.name)} &lt;${escapeHtml(who.email || "sin email")}&gt;</p>`,
-      who.vendorName ? `<p><strong>Comercio:</strong> ${escapeHtml(who.vendorName)}</p>` : "",
+      `<p><strong>De:</strong> ${escapeHtml(me.name)} &lt;${escapeHtml(me.email || "sin email")}&gt;</p>`,
+      (me as any).vendorName ? `<p><strong>Comercio:</strong> ${escapeHtml((me as any).vendorName)}</p>` : "",
       `<p><strong>Asunto:</strong> ${escapeHtml(subject)}</p>`,
       `<p><strong>Mensaje:</strong></p><p>${escapeHtml(message).replace(/\n/g, "<br/>")}</p>`,
       `<hr/><p style="color:#888;font-size:12px">Enviado desde el panel · ${new Date().toISOString()}</p>`,
     ].join(""),
   });
 
+  // Campana para los admins (best-effort: el mail y la DB ya están hechos).
+  try {
+    const admins = await queryMany<{ id: string }>(`SELECT id FROM profiles WHERE is_admin = true`);
+    for (const a of admins) {
+      await queryMany(
+        `INSERT INTO notifications (user_id, title, body, type, link)
+         VALUES ($1, $2, $3, 'support_new', $4)`,
+        [a.id, "Nueva consulta de soporte", `${me.name}: ${subject.slice(0, 60)}`, "/admin/soporte"]
+      );
+    }
+  } catch {
+    /* sin tabla notifications: no bloquea el soporte */
+  }
+
   return NextResponse.json({
     ok: true,
+    id,
     emailed,
     fallback: emailed ? null : "https://wa.me/549112010898",
   });

@@ -14,28 +14,32 @@
 
 import { useEffect, useState } from "react";
 import { MessageCircleQuestion } from "lucide-react";
+import { useSupportVisible } from "@/lib/use-support-visible";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
 export function SupportButton({ area }: { area: "vendor" | "admin" }) {
-  const [enabled, setEnabled] = useState(false);
+  const enabled = useSupportVisible();
   const [open, setOpen] = useState(false);
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [history, setHistory] = useState<
+    { id: string; subject: string; status: string; reply: string | null; created_at: string }[]
+  >([]);
 
   useEffect(() => {
-    try {
-      const url = new URLSearchParams(window.location.search);
-      const offByUrl = url.get("support") === "0";
-      const offByStorage = window.localStorage.getItem("portal659-support-ui") === "0";
-      setEnabled(!offByUrl && !offByStorage);
-    } catch {
-      setEnabled(true);
-    }
+    if (!open) return;
+    fetch("/api/vendor/support", { cache: "no-store" })
+      .then((r) => r.json().catch(() => ({})))
+      .then((d) => { if (d.ok) setHistory(d.messages || []); })
+      .catch(() => {});
+  }, [open]);
+
+  useEffect(() => {
     const onOpen = () => setOpen(true);
     window.addEventListener("portal:open-support", onOpen);
     return () => window.removeEventListener("portal:open-support", onOpen);
@@ -53,15 +57,25 @@ export function SupportButton({ area }: { area: "vendor" | "admin" }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
         setResult({ ok: false, text: data.error || "No se pudo enviar. Reintentá." });
-      } else if (!data.emailed) {
+      } else {
         setResult({
           ok: true,
-          text: "El mail no está configurado en este servidor. Escribinos por WhatsApp: https://wa.me/549112010898",
+          text: data.emailed
+            ? "¡Listo! Quedó guardado y te respondemos por email."
+            : "Quedó guardado, pero el mail no salió. Si es urgente, escribinos por WhatsApp: https://wa.me/549112010898",
         });
-      } else {
-        setResult({ ok: true, text: "¡Listo! Te respondemos por email." });
         setMessage("");
         setSubject("");
+        setHistory((prev) => [
+          {
+            id: String(data.id || Date.now()),
+            subject,
+            status: "open",
+            reply: null,
+            created_at: new Date().toISOString(),
+          },
+          ...prev,
+        ]);
       }
     } catch {
       setResult({ ok: false, text: "Sin conexión. Escribinos a soporte@portal659.com.ar" });
@@ -130,6 +144,22 @@ export function SupportButton({ area }: { area: "vendor" | "admin" }) {
               maxLength={2000}
             />
           </div>
+          {history.length > 0 && (
+            <div className="border-t border-border pt-3">
+              <p className="text-xs font-semibold text-muted-foreground">Mis consultas</p>
+              <div className="mt-2 max-h-40 space-y-2 overflow-y-auto">
+                {history.slice(0, 10).map((m) => (
+                  <div key={m.id} className="rounded-md bg-muted/40 px-3 py-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-medium">{m.subject}</span>
+                      <span className="flex-shrink-0 text-muted-foreground">{m.status}</span>
+                    </div>
+                    {m.reply && <p className="mt-1 text-muted-foreground">↳ {m.reply.slice(0, 160)}</p>}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {result && (
             <p
               className={`rounded-md px-3 py-2 text-sm ${

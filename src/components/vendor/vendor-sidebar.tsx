@@ -31,7 +31,9 @@ import {
   Monitor,
   ChevronLeft,
   Wrench,
+  MessageCircleQuestion,
 } from "lucide-react";
+import { useSupportVisible } from "@/lib/use-support-visible";
 import type { ConfigSectionStatus } from "@/components/dashboard/config-nav";
 import { useState, useEffect, useCallback } from "react";
 
@@ -412,6 +414,17 @@ export default function VendorSidebar({
   ) : null;
 
   const manualesLink = <NavLink href="/manuales" icon={BookOpen} label="Manuales" external />;
+  const supportVisible = useSupportVisible();
+  const supportLink = supportVisible ? (
+    <button
+      type="button"
+      onClick={() => window.dispatchEvent(new CustomEvent("portal:open-support"))}
+      className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+    >
+      <MessageCircleQuestion className="h-5 w-5 flex-shrink-0" />
+      <span className="flex-1 truncate">Hablar con soporte</span>
+    </button>
+  ) : null;
   const volverLink = !isStaffMember ? <NavLink href="/" icon={LogOut} label="Volver al sitio" /> : null;
 
   // ---- Modo riel (desktop) ----
@@ -458,6 +471,14 @@ export default function VendorSidebar({
               onClick={() => handleTab(item.tab)}
             />
           ))}
+          {supportVisible && (
+            <RailItem
+              icon={MessageCircleQuestion}
+              label="Soporte"
+              title="Hablar con soporte"
+              onClick={() => window.dispatchEvent(new CustomEvent("portal:open-support"))}
+            />
+          )}
             </nav>
         </aside>
       </>
@@ -664,6 +685,7 @@ export default function VendorSidebar({
               {!isEmployee && (
                 <NavButton active={currentTab === "config"} onClick={() => handleTab("config")} icon={Settings} label="Configuración" />
               )}
+              {supportLink}
               {manualesLink}
               {volverLink}
             </>
@@ -871,6 +893,7 @@ export default function VendorSidebar({
                   label={item.label}
                 />
               ))}
+              {supportLink}
               {manualesLink}
               {volverLink}
             </>

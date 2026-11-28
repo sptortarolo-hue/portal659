@@ -100,10 +100,10 @@ export function SplitOffersSection({ items, zoneName }: { items: FeaturedOfferIt
         description={`Los productos y servicios que los comercios de ${zoneName} destacan hoy`}
       />
 
-      <div className="grid items-stretch gap-5 lg:grid-cols-[minmax(0,0.42fr)_minmax(0,1fr)]">
-        {/* Spotlight rotativo: se estira a la altura del carrusel de al lado */}
+      <div className="pv2-split grid items-start gap-5 lg:grid-cols-[minmax(0,0.42fr)_minmax(0,1fr)]">
+        {/* Spotlight: en desktop arranca a la altura de las tarjetas, debajo del rótulo */}
         <div
-          className="pv2-card relative h-full min-h-[300px] overflow-hidden"
+          className="pv2-card relative min-h-[300px] overflow-hidden lg:mt-7 lg:h-[var(--pv2-deal-card-h)] lg:min-h-0"
           onMouseEnter={() => setPaused(true)}
           onMouseLeave={() => setPaused(false)}
           onFocusCapture={() => setPaused(true)}
@@ -201,14 +201,16 @@ export function SplitOffersSection({ items, zoneName }: { items: FeaturedOfferIt
 
         {/* Carrusel de todas las ofertas */}
         <div className="min-w-0">
-          <p className="pv2-subtitle mb-3 text-xs font-semibold uppercase tracking-wider">
-            Todas las ofertas de hoy · {items.length}
-          </p>
-          <HorizontalCarousel className="pv2-split-carousel flex h-full">
+          <div className="flex h-7 items-end">
+            <p className="pv2-subtitle text-xs font-semibold uppercase tracking-wider">
+              Todas las ofertas de hoy · {items.length}
+            </p>
+          </div>
+          <HorizontalCarousel className="pv2-split-carousel">
             {items.map((it, i) => (
               <div
                 key={`${it.kind}-${it.id}`}
-                className="flex min-w-[220px] max-w-[270px] snap-start animate-fade-in-up rounded-[18px]"
+                className="flex min-w-[220px] max-w-[270px] snap-start animate-fade-in-up rounded-[18px] lg:h-[var(--pv2-deal-card-h)]"
                 style={{
                   animationDelay: `${(i % 8) * 0.06}s`,
                   boxShadow: i === active % items.length ? "0 0 0 2px var(--pv2-accent)" : undefined,

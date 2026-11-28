@@ -412,7 +412,9 @@ html.dark .pv2-badge-closed { background: #25304a; color: #cbd5e1; }
 html.dark .pv2-bottom-nav { background: rgba(21, 27, 46, 0.9); }
 html.dark .pv2-search input::placeholder { color: #64748b; }
 
-/* En el Split, la pista del carrusel no Agrega padding inferior: el spotlight
-   y las tarjetas deben medir exactamente lo mismo. */
+/* Split de ofertas: altura fija compartida entre spotlight y tarjetas. */
+.pv2-split { --pv2-deal-card-h: 390px; }
+
+/* La pista no agrega padding inferior: no desalinea el carrusel. */
 .pv2-split-carousel .snap-x { padding-bottom: 0; }
 

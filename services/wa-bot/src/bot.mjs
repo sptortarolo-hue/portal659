@@ -82,6 +82,56 @@ function acceptsTransfer(vendor) {
   return !!(vendor.transfer_alias || vendor.transfer_cbu);
 }
 
+/** Atajo determinista: retiro/domicilio/efectivo/transferencia SON respuestas
+ *  válidas, nunca "no entendí". Antes contaban como miss, derivaban a una
+ *  persona y el bot callaba 30 min (silencio ante Juan/efectivo/sí). */
+function applyFlowFastPath(state, vendor, text, replies) {
+  const t = String(text || "").trim();
+  let changed = false;
+  if (RE_PICKUP.test(t)) { state.method = "pickup"; changed = true; }
+  else if (RE_DELIVERY.test(t)) { state.method = "delivery"; changed = true; }
+  if (/^(efectivo|cash)$/i.test(t)) { state.payment = "efectivo"; changed = true; }
+  else if (/^(transferencia|transferir|cbu|alias|mercadopago|mp)$/i.test(t)) { state.payment = "transferencia"; changed = true; }
+  if (!changed) return false;
+  state.handoffCount = 0;
+  // Si el bot estaba en pausa por un handoff involuntario, estas palabras lo
+  // devuelven al flujo: el cliente sigue queriendo pedir.
+  state.pausedUntil = 0;
+
+  // Cerrado sin el toggle: se anota la respuesta pero NO se toma pedido
+  // (espejo de order-service y del gate del flujo normal).
+  if (closedForOrder(state, vendor)) {
+    state.step = "idle";
+    const how = state.method === "delivery" ? "envío a domicilio" : "retiro en el local";
+    replies.push(`👌 Anotado: ${how}${state.payment ? ` · ${state.payment}` : ""}.`);
+    replies.push(`⚠️ *${state.currentVendorName || vendor?.store_name || "El comercio"}* está cerrado ahora y no recibe pedidos hasta que abra.`);
+    const link = storeLink(state, vendor);
+    if (link) replies.push(`🔗 Mirá la vidriera: ${link}`);
+    return true;
+  }
+
+  if (state.step === "idle") {
+    if ((state.items || []).length) {
+      state.step = "flow";
+      advanceAndAsk(state, vendor, replies);
+    } else {
+      const how = state.method === "delivery" ? "envío a domicilio" : "retiro en el local";
+      replies.push(`👌 Anotado: ${how}${state.payment ? ` · ${state.payment}` : ""}. ¿Qué querés pedir?`);
+    }
+  } else {
+    const missing = missingFields(state, vendor);
+    if (missing.length) {
+      state.step = "flow";
+      state.pendingFields = missing;
+      replies.push(pendingQuestions(state));
+    } else {
+      state.step = "confirm";
+      replies.push(summaryText(state, vendor));
+    }
+  }
+  return true;
+}
+
 /** Espejo del gate de order-service: cerrado y sin el toggle => no tomar pedido.
  *  En el bot central el vendor que llega es el portal: por eso se consulta
  *  también el comercio elegido guardado en el state. */
@@ -322,6 +372,11 @@ export async function handleInbound({ vendor, waId, body, waPhone, timestamp, ag
       state._cleared = true;
       await clearState(vendor.id, waId);
       return { replies: ["Ok, cancelé todo. Cuando quieras retomamos. 👍"] };
+    }
+
+    // Palabras de flujo: se aplican antes del NLU y nunca cuentan como miss.
+    if (applyFlowFastPath(state, vendor, text, replies)) {
+      return await persist(state, vendor.id, waId, replies);
     }
 
     // Handoff explícito (disponible incluso durante la pausa).
@@ -3431,6 +3486,12 @@ async function handlePortalInbound({ vendor, waId, body, waPhone, timestamp, age
         return await persist(state, vendor.id, waId, replies);
       }
       return await retrocederPortal(state, vendor, replies, waId);
+    }
+
+    // Fast-path de flujo (antes del pause/handoff): "retirar", "efectivo",
+    // etc. son respuestas válidas, no misses. Vale también en el bot central.
+    if (applyFlowFastPath(state, vendor, text, replies)) {
+      return await persist(state, vendor.id, waId, replies);
     }
 
     if (state.pausedUntil && state.pausedUntil > Date.now()) {

@@ -1231,9 +1231,14 @@ export function MenuStudio({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.ok === false) throw new Error(data?.error || "No se pudo guardar el modo");
-      setMsg(next
-        ? "Modo automático prendido: los precios se recalculan solos con costo + empaque + lista."
-        : "Modo manual: los precios solo cambian cuando los recalculás.");
+      if (next && !prev && typeof window !== "undefined" &&
+          window.confirm("¿Calcular todos los precios ahora con costo + empaque + lista?")) {
+        await calculateAllPrices();
+      } else {
+        setMsg(next
+          ? "Modo automático prendido: los precios se recalculan solos con costo + empaque + lista."
+          : "Modo manual: los precios solo cambian cuando los recalculás.");
+      }
     } catch (e) {
       setAutoMode(prev);
       setMsg(e instanceof Error ? e.message : "No se pudo cambiar el modo");

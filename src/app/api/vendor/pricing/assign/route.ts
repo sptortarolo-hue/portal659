@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { gateRequest, gateError } from "@/lib/subscription-gate";
 import { queryMany, queryOne, withTransaction } from "@/lib/db";
+import { autoRepriceAll } from "@/lib/price-auto-server";
 
 export const dynamic = "force-dynamic";
 const GATE_MSG = "La administración de precios forma parte del plan Gestión integral";
@@ -81,5 +82,6 @@ export async function POST(request: Request) {
     }
   });
 
+  await autoRepriceAll(gate.vendor.id);
   return NextResponse.json({ ok: true, updated: assignments.size, groups: rawGroups.length });
 }

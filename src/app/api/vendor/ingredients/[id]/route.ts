@@ -1,5 +1,6 @@
 import { gateRequest, gateError } from "@/lib/subscription-gate";
 import { queryOne, query } from "@/lib/db";
+import { autoRepriceAll } from "@/lib/price-auto-server";
 import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -164,6 +165,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           ? [name, base_unit, cost_per_unit, waste_pct, is_elaborated, notes, active, id, gate.vendor.id, expiryDirty ? expiryVal : (current as any).expires_at]
           : [name, base_unit, cost_per_unit, waste_pct, is_elaborated, notes, active, id, gate.vendor.id]
       );
+  // El insumo puede ser empaque: su costo cambia products.packaging_cost.
+  await autoRepriceAll(gate.vendor.id);
   return NextResponse.json({ ingredient: row });
 }
 

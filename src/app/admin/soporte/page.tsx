@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 
+type Reply = { id: string; author_role: string; body: string; created_at: string };
+
 type Msg = {
   id: string;
   area: string;
@@ -38,6 +40,20 @@ export default function AdminSoportePage() {
   const [reply, setReply] = useState("");
   const [sending, setSending] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  const [thread, setThread] = useState<Reply[]>([]);
+
+  const loadThread = useCallback(async (id: string) => {
+    try {
+      const res = await fetch(`/api/admin/support/${id}`, { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) setThread(data.replies || []);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    if (!selected) { setThread([]); return; }
+    loadThread(selected);
+  }, [selected, loadThread]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -78,6 +94,7 @@ export default function AdminSoportePage() {
         setDone(data.emailed ? "Respuesta enviada por mail." : "Respuesta guardada (mail no disponible).");
         setReply("");
         await load();
+        await loadThread(current.id);
       }
     } catch {
       setError("Sin conexión");
@@ -151,12 +168,21 @@ export default function AdminSoportePage() {
               </div>
               <div className="whitespace-pre-wrap rounded-lg bg-muted/40 p-3 text-sm">{current.message}</div>
 
-              {current.reply && (
-                <div className="rounded-lg border border-border p-3">
-                  <p className="text-xs font-semibold text-muted-foreground">
-                    Respuesta · {current.replied_at ? when(current.replied_at) : ""}
-                  </p>
-                  <p className="mt-1 whitespace-pre-wrap text-sm">{current.reply}</p>
+              {thread.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-muted-foreground">Hilo</p>
+                  {thread.map((r) => (
+                    <div
+                      key={r.id}
+                      className={`rounded-lg border p-3 ${r.author_role === "admin" ? "border-primary/40 bg-primary-light/40" : "border-border"}`}
+                    >
+                      <p className="text-xs font-semibold text-muted-foreground">
+                        {r.author_role === "admin" ? "Soporte" : "Comercio"}
+                        {r.created_at ? ` · ${when(r.created_at)}` : ""}
+                      </p>
+                      <p className="mt-1 whitespace-pre-wrap text-sm">{r.body}</p>
+                    </div>
+                  ))}
                 </div>
               )}
 

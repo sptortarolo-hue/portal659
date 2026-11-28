@@ -100,10 +100,10 @@ export function SplitOffersSection({ items, zoneName }: { items: FeaturedOfferIt
         description={`Los productos y servicios que los comercios de ${zoneName} destacan hoy`}
       />
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,0.42fr)_minmax(0,1fr)]">
-        {/* Spotlight rotativo */}
+      <div className="grid items-stretch gap-5 lg:grid-cols-[minmax(0,0.42fr)_minmax(0,1fr)]">
+        {/* Spotlight rotativo: se estira a la altura del carrusel de al lado */}
         <div
-          className="pv2-card relative h-[280px] overflow-hidden sm:h-[300px]"
+          className="pv2-card relative h-full min-h-[300px] overflow-hidden"
           onMouseEnter={() => setPaused(true)}
           onMouseLeave={() => setPaused(false)}
           onFocusCapture={() => setPaused(true)}
@@ -204,7 +204,7 @@ export function SplitOffersSection({ items, zoneName }: { items: FeaturedOfferIt
           <p className="pv2-subtitle mb-3 text-xs font-semibold uppercase tracking-wider">
             Todas las ofertas de hoy · {items.length}
           </p>
-          <HorizontalCarousel>
+          <HorizontalCarousel className="pv2-split-carousel flex h-full">
             {items.map((it, i) => (
               <div
                 key={`${it.kind}-${it.id}`}

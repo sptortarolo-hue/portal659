@@ -3,6 +3,7 @@ import { activePromo, formatPrice } from "@/lib/plans";
 import type { Plan } from "@/types/database";
 import { PlanesCta } from "@/components/subscription/planes-cta";
 import { Badge } from "@/components/ui/badge";
+import { Check } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
@@ -200,20 +201,20 @@ export default async function PlanesPage() {
   const list = (plans || []).filter((p) => String(p.slug) !== "gratuito_legacy");
 
   return (
-    <main className="min-h-screen bg-background">
+    <main className="pv2 min-h-screen bg-background">
       <div className="container mx-auto px-4 py-10 sm:py-16 max-w-5xl">
         <div className="text-center mb-10">
           <Badge variant="secondary" className="rounded-full mb-3 text-[11px]">
             0% de comisión por venta
           </Badge>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold mb-3">
+          <h1 className="pv2-title text-3xl sm:text-4xl mb-3">
             Planes para tu comercio
           </h1>
-          <p className="text-muted-foreground text-sm sm:text-base max-w-xl mx-auto">
+          <p className="pv2-subtitle text-sm sm:text-base max-w-xl mx-auto">
             Empezás con tu vidriera y contacto por WhatsApp, gratis. La venta online
             (carrito, pedidos, turnos) arranca en el plan Básico.
           </p>
-          <p className="text-xs text-muted-foreground mt-2">
+          <p className="pv2-subtitle text-xs mt-2">
             Los planes pagos están disponibles para <b>gastronomía</b>, <b>comercios de barrio</b>, <b>moda</b>, <b>peluquería y estética</b>, <b>salud y bienestar</b>, <b>talleres y reparaciones</b> y <b>servicios</b> (plan <b>Oficios</b>). Peluquería y estética y salud y bienestar usan <b>Básico</b> (Turnera) y Gestión integral; talleres usa <b>Básico</b> (Taller) y Gestión integral; servicios usa <b>Oficios</b>.
           </p>
         </div>
@@ -253,7 +254,7 @@ export default async function PlanesPage() {
             return (
               <div
                 key={plan.id}
-                className={`relative flex flex-col rounded-2xl border bg-card p-6 ${
+                className={`relative flex flex-col pv2-card p-6 ${
                   plan.popular
                     ? "border-primary shadow-lg shadow-primary/10"
                     : "border-border"
@@ -263,27 +264,27 @@ export default async function PlanesPage() {
                     ni pisarse entre sí; el espaciador alinea los nombres. */}
                 <div className="flex flex-wrap gap-1.5 mb-3 min-h-6">
                   {plan.popular && (
-                    <span className="rounded-full bg-primary text-primary-foreground text-[10px] font-bold px-3 py-1">
+                    <span className="pv2-pill pv2-active text-[10px] font-bold px-3 py-1">
                       MÁS ELEGIDO
                     </span>
                   )}
                   {plan.badge && plan.badge !== "Gratuito" && (
-                    <span className="rounded-full bg-sun text-ink text-[10px] font-bold px-3 py-1">
+                    <span className="pv2-chip text-[10px] font-bold px-3 py-1">
                       {plan.badge}
                     </span>
                   )}
                 </div>
 
-                <h2 className="font-display text-lg font-semibold">{plan.name}</h2>
-                <p className="text-xs text-muted-foreground mt-0.5 min-h-8">{plan.description}</p>
+                <h2 className="pv2-title text-lg">{plan.name}</h2>
+                <p className="pv2-subtitle text-xs mt-0.5 min-h-8">{plan.description}</p>
 
                 <div className="mt-3 mb-4">
                   {promo ? (
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-display text-2xl font-bold">
+                      <span className="pv2-title text-2xl">
                         {formatPrice(promo.price)}
                       </span>
-                      <span className="font-display text-lg font-semibold text-muted-foreground line-through">
+                      <span className="pv2-price-old text-lg">
                         {formatPrice(promo.listPrice)}
                       </span>
                       <span className="inline-flex items-center rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300 text-[11px] font-bold px-2 py-0.5">
@@ -291,12 +292,12 @@ export default async function PlanesPage() {
                       </span>
                     </div>
                   ) : (
-                    <span className="font-display text-2xl font-bold">
+                    <span className="pv2-title text-2xl">
                       {plan.price_monthly === 0 ? "Gratis" : formatPrice(plan.price_monthly)}
                     </span>
                   )}
                   {paid && (
-                    <span className="text-xs text-muted-foreground">
+                    <span className="pv2-subtitle text-xs">
                       {" "}
                       {promo
                         ? `por mes · ${promo.months} ${promo.months === 1 ? "mes" : "meses"} por adelantado`
@@ -309,26 +310,26 @@ export default async function PlanesPage() {
                     </span>
                   )}
                   {promo?.endsAt && (
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                    <p className="pv2-subtitle text-[11px] mt-0.5">
                       Válido hasta {new Date(promo.endsAt).toLocaleDateString("es-AR")} para nuevos suscriptores
                     </p>
                   )}
-                  <p className="text-xs text-muted-foreground mt-0.5">{products}</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">{orderLimit}</p>
-                  {quoteLimit && <p className="text-xs text-muted-foreground mt-0.5">{quoteLimit}</p>}
+                  <p className="pv2-subtitle text-xs mt-0.5">{products}</p>
+                  <p className="pv2-subtitle text-xs mt-0.5">{orderLimit}</p>
+                  {quoteLimit && <p className="pv2-subtitle text-xs mt-0.5">{quoteLimit}</p>}
                 </div>
 
                 <ul className="space-y-2 mb-6 flex-1">
                   {features.map((f) => (
                     <li key={f} className="flex items-start gap-2 text-sm">
-                      <span className="mt-0.5 flex-shrink-0 text-primary">✓</span>
+                      <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" />
                       <span>{f}</span>
                     </li>
                   ))}
                 </ul>
 
                 <div className="border-t border-border pt-4">
-                  <div className="mb-3 text-center text-[11px] text-muted-foreground">
+                  <div className="pv2-subtitle mb-3 text-center text-[11px]">
                     {paid ? "30 días de prueba gratis" : "Sin tarjeta, sin contrato"}
                   </div>
                   <PlanesCta slug={plan.slug} planName={plan.name} trial={paid} />
@@ -340,53 +341,53 @@ export default async function PlanesPage() {
 
         {/* Detalle por vertical */}
         <section className="mt-14">
-          <h2 className="font-display text-xl sm:text-2xl font-semibold mb-2 text-center">
+          <h2 className="pv2-title text-xl sm:text-2xl mb-2 text-center">
             Qué incluye cada plan en tu rubro
           </h2>
-          <p className="text-sm text-muted-foreground text-center mb-8 max-w-2xl mx-auto">
+          <p className="pv2-subtitle text-sm text-center mb-8 max-w-2xl mx-auto">
             El plan del medio es <b>Básico</b> en todos los rubros que venden, y{" "}
             <b>Oficios</b> en servicios. Funciones que no aplican a tu vertical
             (cocina, mesas, mostrador) nunca se activan.
           </p>
           <div className="space-y-6">
             {VERTICAL_DETAIL.map((v) => (
-              <div key={v.key} className="rounded-2xl border border-border bg-card p-5">
-                <h3 className="font-display font-semibold mb-4">{v.name}</h3>
+              <div key={v.key} className="pv2-card p-5">
+                <h3 className="pv2-title mb-4">{v.name}</h3>
                 <div className="grid sm:grid-cols-3 gap-4 text-sm">
                   <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-2">
+                    <p className="pv2-eyebrow mb-2">
                       Gratuito
                     </p>
                     <ul className="space-y-1.5">
                       {v.gratuito.map((i) => (
                         <li key={i} className="flex items-start gap-2">
-                          <span className="mt-0.5 flex-shrink-0 text-primary">✓</span>
+                          <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" />
                           <span>{i}</span>
                         </li>
                       ))}
                     </ul>
                   </div>
                   <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-2">
+                    <p className="pv2-eyebrow mb-2">
                       {v.key === "servicio" ? "Oficios" : "Básico"}
                     </p>
                     <ul className="space-y-1.5">
                       {v.medio.map((i) => (
                         <li key={i} className="flex items-start gap-2">
-                          <span className="mt-0.5 flex-shrink-0 text-primary">✓</span>
+                          <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" />
                           <span>{i}</span>
                         </li>
                       ))}
                     </ul>
                   </div>
                   <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-2">
+                    <p className="pv2-eyebrow mb-2">
                       Gestión integral
                     </p>
                     <ul className="space-y-1.5">
                       {v.gestion.map((i) => (
                         <li key={i} className="flex items-start gap-2">
-                          <span className="mt-0.5 flex-shrink-0 text-primary">✓</span>
+                          <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" />
                           <span>{i}</span>
                         </li>
                       ))}
@@ -398,16 +399,16 @@ export default async function PlanesPage() {
           </div>
         </section>
 
-        <div className="mt-10 rounded-2xl border border-border bg-card p-6 text-center">
-          <h3 className="font-display text-lg font-semibold mb-1">
+        <div className="mt-10 pv2-card p-6 text-center">
+          <h3 className="pv2-title text-lg mb-1">
             Topes del plan gratuito
           </h3>
-          <p className="text-sm text-muted-foreground max-w-md mx-auto">
+          <p className="pv2-subtitle text-sm max-w-md mx-auto">
             El plan gratuito es tu vidriera: hasta 10 productos o servicios y contacto
             directo por WhatsApp, sin carrito, sin pedidos online y sin turnos online.
             Farmacias, dietéticas y perfumerías usan los planes de comercio.
           </p>
-          <p className="text-xs text-muted-foreground max-w-md mx-auto mt-2">
+          <p className="pv2-subtitle text-xs max-w-md mx-auto mt-2">
             Si ya tenías un comercio gratuito con carrito y pedidos funcionando, se
             conserva como estaba: no se te cambia el plan.
           </p>

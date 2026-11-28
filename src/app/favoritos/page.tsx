@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { VendorCard } from "@/components/store/vendor-card";
 import { Button } from "@/components/ui/button";
+import { Bookmark } from "lucide-react";
 
 type FavoriteRow = {
   vendor_id: string;
@@ -57,7 +58,7 @@ export default function FavoritosPage() {
 
   if (loading) {
     return (
-      <main className="container mx-auto px-4 py-10">
+      <main className="pv2 container mx-auto px-4 py-10">
         <div className="bg-skeleton h-56 rounded-2xl" />
       </main>
     );
@@ -65,17 +66,17 @@ export default function FavoritosPage() {
 
   if (favorites.length === 0) {
     return (
-      <main className="container mx-auto px-4 py-16 text-center max-w-md">
-        <span className="text-4xl">🔖</span>
-        <h1 className="font-display text-2xl font-semibold mt-3">
+      <main className="pv2 container mx-auto px-4 py-16 text-center max-w-md">
+        <Bookmark className="h-10 w-10 mx-auto text-primary" />
+        <h1 className="pv2-title text-2xl mt-3">
           Todavía no tenés favoritos
         </h1>
-        <p className="text-sm text-muted-foreground mt-2">
+        <p className="pv2-subtitle mt-2 text-sm">
           {loggedIn === false
             ? "Tocá el corazón en cualquier comercio para guardarlo en este dispositivo, sin necesidad de cuenta."
             : "Tocá el corazón en cualquier comercio para guardarlo acá."}
         </p>
-        <Button asChild className="mt-5">
+        <Button asChild className="pv2-btn pv2-btn-primary mt-5">
           <Link href="/buscar">Explorar comercios</Link>
         </Button>
       </main>
@@ -83,13 +84,13 @@ export default function FavoritosPage() {
   }
 
   return (
-    <main className="container mx-auto px-4 py-8 sm:py-12 max-w-6xl">
-      <h1 className="font-display text-3xl font-semibold mb-6">
+    <main className="pv2 container mx-auto px-4 py-8 sm:py-12 max-w-6xl">
+      <h1 className="pv2-title text-3xl mb-6">
         {loggedIn === false ? "Tus favoritos" : "Mis favoritos"}
       </h1>
 
       {loggedIn === false && (
-        <div className="mb-6 rounded-2xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm text-muted-foreground">
+        <div className="pv2-subtitle mb-6 rounded-2xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm">
           Se guardan en <b>este dispositivo</b>.{" "}
           <Link href="/login" className="text-primary underline hover:text-primary/80">
             Iniciá sesión

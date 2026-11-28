@@ -82,19 +82,19 @@ export default function PerfilPage() {
 
   if (loading) {
     return (
-      <main className="container mx-auto px-4 py-10 max-w-lg">
+      <main className="pv2 container mx-auto px-4 py-10 max-w-lg">
         <div className="bg-skeleton h-72 rounded-2xl" />
       </main>
     );
   }
 
   return (
-    <main className="container mx-auto px-4 py-8 sm:py-12 max-w-lg">
-      <h1 className="font-display text-3xl font-semibold mb-1">Mi perfil</h1>
-      <p className="text-sm text-muted-foreground mb-6">Tus datos de cuenta, separados de los datos de tu comercio.</p>
+    <main className="pv2 container mx-auto px-4 py-8 sm:py-12 max-w-lg">
+      <h1 className="pv2-title text-3xl mb-1">Mi perfil</h1>
+      <p className="pv2-subtitle mb-6 text-sm">Tus datos de cuenta, separados de los datos de tu comercio.</p>
 
-      <form onSubmit={handleSubmit} className="bg-card border border-border rounded-2xl p-6 space-y-4">
-        <div className="rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground">
+      <form onSubmit={handleSubmit} className="pv2-card p-6 space-y-4">
+        <div className="pv2-subtitle rounded-xl bg-muted px-4 py-3 text-sm">
           <span className="block text-xs font-medium text-foreground mb-0.5">Email</span>
           <span>{email}</span>
         </div>
@@ -145,23 +145,24 @@ export default function PerfilPage() {
         {error && <p className="text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">{error}</p>}
 
         <div className="flex gap-3 pt-1">
-          <Button type="submit" className="flex-1" disabled={saving}>
+          <Button type="submit" className="pv2-btn pv2-btn-primary flex-1" disabled={saving}>
             {saving ? "Guardando…" : "Guardar cambios"}
           </Button>
-          <Button type="button" variant="outline" asChild>
+          <Button type="button" variant="outline" asChild className="pv2-btn pv2-btn-outline">
             <Link href="/">Volver</Link>
           </Button>
         </div>
       </form>
 
-      <div className="bg-card border border-red-200 rounded-2xl p-6 mt-4">
-        <h2 className="font-semibold text-sm mb-1">Sesiones</h2>
-        <p className="text-sm text-muted-foreground mb-4">
+      <div className="pv2-card p-6 mt-4 border-red-200">
+        <h2 className="pv2-title text-sm mb-1">Sesiones</h2>
+        <p className="pv2-subtitle mb-4 text-sm">
           Si perdiste un dispositivo o ves actividad rara, cerrá la sesión en todos lados de una vez.
         </p>
         <Button
           type="button"
           variant="destructive"
+          className="pv2-btn"
           disabled={loggingOutAll}
           onClick={async () => {
             if (!window.confirm("¿Cerrar sesión en todos los dispositivos? Vas a tener que volver a entrar en cada uno.")) return;

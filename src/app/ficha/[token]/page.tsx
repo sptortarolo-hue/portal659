@@ -1,3 +1,4 @@
+import { ClipboardList } from "lucide-react";
 import { queryOne } from "@/lib/db";
 import { notFound } from "next/navigation";
 import { FichaPublicForm } from "./ficha-form";
@@ -39,13 +40,13 @@ export default async function FichaPage({ params }: { params: Promise<{ token: s
   if (!entry) notFound();
 
   return (
-    <main className="min-h-screen bg-background">
+    <main className="min-h-screen bg-background pv2">
       <div className="container mx-auto px-4 py-8 max-w-lg">
-        <div className="rounded-2xl border border-border bg-card p-5 space-y-4">
+        <div className="pv2-card p-5 space-y-4">
           <div className="text-center">
-            <p className="text-2xl">📋</p>
-            <h1 className="font-display text-xl font-semibold mt-1">{entry.templateName}</h1>
-            <p className="text-sm text-muted-foreground">
+            <ClipboardList className="mx-auto h-8 w-8" />
+            <h1 className="pv2-title font-display text-xl font-semibold mt-1">{entry.templateName}</h1>
+            <p className="pv2-subtitle text-sm text-muted-foreground">
               {entry.storeName} · Sesión {entry.sessionNo}
             </p>
           </div>
@@ -56,7 +57,7 @@ export default async function FichaPage({ params }: { params: Promise<{ token: s
             initialAnswers={entry.answers}
             initialStatus={entry.status}
           />
-          <p className="text-[11px] text-muted-foreground text-center">
+          <p className="pv2-subtitle text-[11px] text-muted-foreground text-center">
             Registro interno del local. Al enviar aceptás que estos datos queden en tu ficha.
           </p>
         </div>

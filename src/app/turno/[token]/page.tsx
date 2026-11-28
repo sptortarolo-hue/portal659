@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { TurnoConfirmButtons } from "./confirm-buttons";
 import { TurnoFichaBanner } from "./ficha-banner";
 import { templatesForBooking } from "@/lib/customer-forms";
+import { CalendarDays, ClipboardList, MapPin, Scissors, Sparkles } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
@@ -92,23 +93,23 @@ export default async function TurnoPage({ params }: { params: Promise<{ token: s
   const fichaTemplates = terminal ? [] : await templatesForBooking(token);
 
   return (
-    <main className="min-h-screen bg-background">
+    <main className="pv2 min-h-screen bg-background">
       <div className="container mx-auto px-4 py-10 max-w-md">
-        <div className="rounded-2xl border border-border bg-card p-6 space-y-4 text-center">
-          <p className="text-3xl">📅</p>
+        <div className="pv2-card p-6 space-y-4 text-center">
+          <div className="pv2-section-icon mx-auto"><CalendarDays className="h-7 w-7" /></div>
           <div>
-            <h1 className="font-display text-2xl font-semibold">{booking.store_name}</h1>
-            <p className="text-sm text-muted-foreground mt-1">Tu turno</p>
+            <h1 className="pv2-title font-display text-2xl">{booking.store_name}</h1>
+            <p className="pv2-subtitle text-sm mt-1">Tu turno</p>
           </div>
           <div className="rounded-xl bg-muted px-4 py-3 text-sm space-y-1">
-            <p className="font-semibold text-base capitalize">{fmtDate(booking.booking_date)} · {booking.booking_time}</p>
+            <p className="pv2-title font-semibold text-base capitalize">{fmtDate(booking.booking_date)} · {booking.booking_time}</p>
             {booking.customer_name && <p className="text-muted-foreground">para {booking.customer_name}</p>}
-            {booking.service_label && <p>💅 {booking.service_label}</p>}
-            {booking.staff_label && <p>💇 Con {booking.staff_label}</p>}
-            {booking.location_label && <p className="text-muted-foreground">📍 {booking.location_label}</p>}
+            {booking.service_label && <p><Sparkles className="mr-1 inline h-4 w-4 align-[-0.15em] pv2-icon-accent" /> {booking.service_label}</p>}
+            {booking.staff_label && <p><Scissors className="mr-1 inline h-4 w-4 align-[-0.15em] pv2-icon-accent" /> Con {booking.staff_label}</p>}
+            {booking.location_label && <p className="text-muted-foreground"><MapPin className="mr-1 inline h-4 w-4 align-[-0.15em] pv2-icon-accent" /> {booking.location_label}</p>}
           </div>
           {terminal ? (
-            <p className="text-sm font-medium text-muted-foreground">
+            <p className="pv2-chip pv2-chip-muted text-sm">
               {booking.status === "cancelled" ? "Este turno está cancelado." : "Este turno ya pasó."}
             </p>
           ) : (
@@ -125,7 +126,7 @@ export default async function TurnoPage({ params }: { params: Promise<{ token: s
             </>
           )}
           {booking.cancel_policy_text && !terminal && booking.cancel_refunds_deposit !== false && (
-            <p className="text-xs text-muted-foreground">📝 {booking.cancel_policy_text}</p>
+            <p className="pv2-subtitle text-xs"><ClipboardList className="mr-1 inline h-3.5 w-3.5 align-[-0.15em] pv2-icon-accent" /> {booking.cancel_policy_text}</p>
           )}
           {waNumber && (
             <a

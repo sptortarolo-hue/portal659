@@ -19,6 +19,7 @@ import {
   orderReadyLabel,
 } from "@/lib/order-utils";
 import type { Order, OrderStatus } from "@/types/database";
+import { Ban, ClipboardList, Clock, Gift, NotebookPen, RotateCcw, Search } from "lucide-react";
 
 function Timeline({ status, method, isRetail }: { status: OrderStatus; method: "delivery" | "pickup"; isRetail?: boolean }) {
   const stepOrder = flowSteps(!!isRetail);
@@ -78,7 +79,7 @@ function OrderCard({ order, onReorder }: { order: Order & { track_token?: string
   const phone = vendor?.whatsapp || vendor?.phone || "";
 
   return (
-    <div className={`rounded-2xl border border-border bg-card p-4 transition-all ${isDone ? "opacity-70" : ""}`}>
+    <div className={`pv2-card p-4 transition-all ${isDone ? "opacity-70" : ""}`}>
       <div className="flex items-start justify-between mb-2">
         <div>
           <p className="font-medium text-sm">{vendor?.store_name || "Local"}</p>
@@ -91,7 +92,7 @@ function OrderCard({ order, onReorder }: { order: Order & { track_token?: string
 
       {countdown !== null && countdown > 0 && (
         <div className="flex items-center gap-1.5 mb-2 bg-primary/5 rounded-lg px-3 py-1.5">
-          <span className="text-xs">⏱</span>
+          <Clock className="h-3.5 w-3.5 flex-shrink-0" />
           <span className="text-xs font-medium text-primary">
             ~{countdown} min restantes
           </span>
@@ -142,13 +143,17 @@ function OrderCard({ order, onReorder }: { order: Order & { track_token?: string
 
       {order.notes && (
         <div className="mt-2 bg-warm/30 rounded-lg px-3 py-1.5">
-          <p className="text-[10px] text-muted-foreground/70">📝 {order.notes}</p>
+          <p className="flex items-center gap-1 text-[10px] text-muted-foreground/70">
+            <NotebookPen className="h-3 w-3 flex-shrink-0" /> {order.notes}
+          </p>
         </div>
       )}
 
       {order.status === "cancelled" && (order as any).cancel_reason && (
         <div className="mt-2 bg-red-50 border border-red-100 rounded-lg px-3 py-1.5">
-          <p className="text-[10px] text-red-600">🚫 Motivo de la cancelación: {(order as any).cancel_reason}</p>
+          <p className="flex items-center gap-1 text-[10px] text-red-600">
+            <Ban className="h-3 w-3 flex-shrink-0" /> Motivo de la cancelación: {(order as any).cancel_reason}
+          </p>
         </div>
       )}
 
@@ -159,7 +164,7 @@ function OrderCard({ order, onReorder }: { order: Order & { track_token?: string
           className="w-full mt-2 text-xs"
           onClick={() => onReorder(order, vendor.slug, vendor.whatsapp)}
         >
-          🔄 Volver a pedir
+          <RotateCcw className="h-3.5 w-3.5" /> Volver a pedir
         </Button>
       )}
     </div>
@@ -302,9 +307,9 @@ export default function MisPedidosPage() {
   }
 
   return (
-    <main className="container mx-auto px-4 py-8 max-w-md">
-      <h1 className="font-display text-3xl font-semibold mb-1">Mis pedidos</h1>
-      <p className="text-muted-foreground text-sm mb-6">
+    <main className="pv2 container mx-auto px-4 py-8 max-w-md">
+      <h1 className="pv2-title text-3xl mb-1">Mis pedidos</h1>
+      <p className="pv2-subtitle text-sm mb-6">
         {authed
           ? "Mostrando los pedidos asociados a tu cuenta."
           : "Ingresá tu número de WhatsApp para ver el estado de tus pedidos."}
@@ -312,12 +317,14 @@ export default function MisPedidosPage() {
 
       {authed === false && (
         <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 mb-6">
-          <p className="font-semibold text-sm mb-1">📋 Creá tu cuenta gratis</p>
-          <p className="text-xs text-muted-foreground leading-relaxed mb-3">
+          <p className="flex items-center gap-1.5 font-semibold text-sm mb-1">
+            <ClipboardList className="h-4 w-4 flex-shrink-0" /> Creá tu cuenta gratis
+          </p>
+          <p className="pv2-subtitle leading-relaxed mb-3 text-xs">
             Guardá tus favoritos, tus datos de contacto, tu historial de pedidos
             y dejá reseñas en los comercios del barrio.
           </p>
-          <Button size="sm" className="w-full" onClick={() => router.push("/registro?next=/mis-pedidos")}>
+          <Button size="sm" className="pv2-btn pv2-btn-primary w-full" onClick={() => router.push("/registro?next=/mis-pedidos")}>
             Crear mi cuenta
           </Button>
         </div>
@@ -341,7 +348,7 @@ export default function MisPedidosPage() {
                     : ""
               }`}
             />
-            <Button type="submit" disabled={loading || !!phoneCheck?.invalid}>
+            <Button type="submit" className="pv2-btn pv2-btn-primary" disabled={loading || !!phoneCheck?.invalid}>
               {loading ? "..." : "Buscar"}
             </Button>
           </div>
@@ -374,8 +381,8 @@ export default function MisPedidosPage() {
 
       {searched && !loading && orders.length === 0 && !error && (
         <div className="text-center py-12">
-          <div className="text-4xl mb-3">🔍</div>
-          <p className="text-muted-foreground text-sm">
+          <div className="mb-3"><Search className="h-10 w-10 text-primary mx-auto" /></div>
+          <p className="pv2-subtitle text-sm">
             No se encontraron pedidos para este número en los últimos 7 días.
           </p>
         </div>
@@ -389,13 +396,13 @@ export default function MisPedidosPage() {
           <>
             <button
               onClick={() => setReorderConfirm(null)}
-              className="flex-1 rounded-xl border border-border py-3 text-sm font-medium hover:bg-muted transition-colors"
+              className="pv2-btn pv2-btn-outline flex-1 py-3 text-sm font-medium"
             >
               Cancelar
             </button>
             <button
               onClick={confirmReorder}
-              className="flex-1 rounded-xl bg-primary text-primary-foreground py-3 text-sm font-semibold hover:bg-primary/90 transition-colors"
+              className="pv2-btn pv2-btn-primary flex-1 py-3 text-sm"
             >
               Agregar al carrito
             </button>
@@ -403,7 +410,7 @@ export default function MisPedidosPage() {
         }
       >
       <div className="space-y-3">
-        <p className="text-sm text-muted-foreground">
+        <p className="pv2-subtitle text-sm">
           Se reemplazará tu carrito actual con los items de este pedido.
         </p>
         {reorderConfirm && (
@@ -422,7 +429,7 @@ export default function MisPedidosPage() {
             ))}
             {Number((reorderConfirm.order as any)?.giftcard_discount) > 0 && (
               <div className="flex justify-between text-xs text-muted-foreground">
-                <span>🎁 Giftcard</span>
+                <span className="flex items-center gap-1"><Gift className="h-3.5 w-3.5 flex-shrink-0" /> Giftcard</span>
                 <span>−${Number((reorderConfirm.order as any).giftcard_discount).toLocaleString("es-AR")}</span>
               </div>
             )}

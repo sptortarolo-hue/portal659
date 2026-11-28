@@ -12,6 +12,7 @@ import { PromoSection } from "@/components/store/promo-section";
 import { WeeklyHours } from "@/components/store/weekly-hours";
 import { neighborhoodLabel, verticalSeoName } from "@/lib/json-ld";
 import { servicePriceLabel } from "@/lib/service-price";
+import { Clock } from "lucide-react";
 import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
@@ -119,7 +120,7 @@ export default async function CartaPage({ params }: { params: Promise<{ slug: st
   const useCards = isModa || (wantVidriera && !hasComplexCatalog);
 
   return (
-    <main className="min-h-screen bg-background pb-16">
+    <main className="pv2 min-h-screen bg-background pb-16">
       <div className="max-w-2xl mx-auto px-4">
         {/* Encabezado mínimo: logo + nombre + estado + WhatsApp */}
         <header className="flex items-center gap-3 pt-6 pb-4 border-b border-border">
@@ -132,8 +133,8 @@ export default async function CartaPage({ params }: { params: Promise<{ slug: st
             eager
           />
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">{isCatalog ? "Catálogo" : "Carta"}</p>
-            <h1 className="font-display text-xl font-bold leading-tight truncate">{v.store_name}</h1>
+            <p className="pv2-eyebrow">{isCatalog ? "Catálogo" : "Carta"}</p>
+            <h1 className="pv2-title text-xl leading-tight truncate">{v.store_name}</h1>
             <div className="mt-1 flex items-center gap-2 flex-wrap">
               {open === true && <Badge className="bg-green-600 text-white hover:bg-green-600">Abierto ahora</Badge>}
               {open === false && <Badge variant="secondary">Cerrado ahora</Badge>}
@@ -165,18 +166,20 @@ export default async function CartaPage({ params }: { params: Promise<{ slug: st
         {/* Servicios (verticales servicio/estética): lista simple de lectura */}
         {isService && services.length > 0 && (
           <section className="mt-6">
-            <h2 className="font-display text-2xl font-semibold mb-4">Servicios</h2>
+            <h2 className="pv2-title text-2xl mb-4">Servicios</h2>
             <ul className="space-y-3">
               {services.map((s) => (
-                <li key={s.id} className="rounded-xl border border-border bg-card p-4">
+                <li key={s.id} className="pv2-card p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="font-semibold leading-tight">{s.name}</p>
                       {s.duration_min != null && (
-                        <p className="text-xs text-muted-foreground mt-0.5">⏱ {s.duration_min} min</p>
+                        <p className="pv2-subtitle mt-0.5 flex items-center gap-1 text-xs">
+                          <Clock className="h-3 w-3 flex-shrink-0" /> {s.duration_min} min
+                        </p>
                       )}
                       {s.description && (
-                        <p className="text-sm text-muted-foreground mt-1 line-clamp-2">{s.description}</p>
+                        <p className="pv2-subtitle mt-1 line-clamp-2 text-sm">{s.description}</p>
                       )}
                     </div>
                     {servicePriceLabel(s) && (
@@ -193,7 +196,7 @@ export default async function CartaPage({ params }: { params: Promise<{ slug: st
         )}
 
         {/* Carta / catálogo (solo lectura: acceptsCart siempre false) */}
-        <h2 id="menu" className="font-display text-2xl font-semibold mt-6 mb-4 scroll-mt-16">
+        <h2 id="menu" className="pv2-title text-2xl mt-6 mb-4 scroll-mt-16">
           {isCatalog ? "Catálogo" : "Menú"}
         </h2>
         {promos.length > 0 && (
@@ -206,7 +209,7 @@ export default async function CartaPage({ params }: { params: Promise<{ slug: st
           />
         )}
         {sections.length === 0 && services.length === 0 ? (
-          <p className="text-muted-foreground text-center py-12">
+          <p className="pv2-subtitle text-center py-12">
             Este local todavía no cargó {isCatalog ? "su catálogo" : "su menú"}.
           </p>
         ) : (
@@ -214,21 +217,21 @@ export default async function CartaPage({ params }: { params: Promise<{ slug: st
             {sections.length > 0 && <CategoryNav sections={sections} catalog={isCatalog} />}
             {sections.map((s, i) => (
               <section key={s.name} id={`seccion-${i}`} className="mb-10 scroll-mt-24">
-                <h3 className="font-display text-xl font-semibold mb-4 border-b border-border pb-2">{s.name}</h3>
+                <h3 className="pv2-title text-xl mb-4 border-b border-border pb-2">{s.name}</h3>
                 <div className={useCards ? "grid grid-cols-2 sm:grid-cols-3 gap-3" : "space-y-3"}>
                   {s.items.map((o: any) => {
                     if (useCards) {
                       if (Array.isArray((o as any).presentations) && (o as any).presentations.length > 0) {
                         return (
                           <div key={o.id} id={`product-${o.id}`} className="scroll-mt-24 col-span-2 sm:col-span-3">
-                            <div className="rounded-xl border border-border bg-card p-3 space-y-2">
+                            <div className="pv2-card p-3 space-y-2">
                               <div className="flex items-start gap-3">
                                 {o.image_url ? (
                                   <ProductImage src={o.image_url} name={o.name} alt={o.name} className="h-16 w-16 rounded-lg object-cover flex-shrink-0" />
                                 ) : null}
                                 <div className="min-w-0 flex-1">
                                   <p className="font-semibold leading-tight">{o.name}</p>
-                                  {o.description && <p className="text-xs text-muted-foreground line-clamp-2 mt-0.5">{o.description}</p>}
+                                  {o.description && <p className="pv2-subtitle line-clamp-2 mt-0.5 text-xs">{o.description}</p>}
                                 </div>
                               </div>
                               <PresentationPicker
@@ -276,7 +279,7 @@ export default async function CartaPage({ params }: { params: Promise<{ slug: st
                         <div
                           key={o.id}
                           id={`product-${o.id}`}
-                          className="border border-border rounded-xl p-4 bg-card space-y-3 scroll-mt-24"
+                          className="pv2-card p-4 space-y-3 scroll-mt-24"
                         >
                           <div className="flex items-start gap-3">
                             {oAllImages.length > 0 ? (
@@ -301,7 +304,7 @@ export default async function CartaPage({ params }: { params: Promise<{ slug: st
                                   : `$${range.min.toLocaleString("es-AR")} – $${range.max.toLocaleString("es-AR")}`}
                               </p>
                               {o.description && (
-                                <p className="text-sm text-muted-foreground mt-1 line-clamp-2">{o.description}</p>
+                                <p className="pv2-subtitle mt-1 line-clamp-2 text-sm">{o.description}</p>
                               )}
                             </div>
                           </div>
@@ -313,7 +316,7 @@ export default async function CartaPage({ params }: { params: Promise<{ slug: st
                                 href={waUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="block rounded-md px-3 py-2 text-sm font-medium text-center bg-primary text-primary-foreground hover:bg-primary/90"
+                                className="pv2-btn pv2-btn-primary w-full px-3 py-2 text-sm"
                               >
                                 Consultar por WhatsApp
                               </a>
@@ -342,8 +345,8 @@ export default async function CartaPage({ params }: { params: Promise<{ slug: st
         )}
 
         <footer className="mt-8 border-t border-border pt-4 text-center">
-          <p className="text-xs text-muted-foreground">{isCatalog ? "Catálogo digital" : "Carta digital · el mesero te toma el pedido"}</p>
-          <p className="text-[10px] text-muted-foreground mt-1">Portal 659 — El centro comercial de tu barrio</p>
+          <p className="pv2-subtitle text-xs">{isCatalog ? "Catálogo digital" : "Carta digital · el mesero te toma el pedido"}</p>
+          <p className="pv2-subtitle text-[10px] mt-1">Portal 659 — El centro comercial de tu barrio</p>
         </footer>
       </div>
     </main>

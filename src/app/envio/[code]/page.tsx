@@ -1,6 +1,10 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, type ReactNode } from "react";
+import {
+  AlertTriangle, Car, Check, ClipboardList, Mail, Map, MessageCircle,
+  Package, PartyPopper, Store, Truck, Undo2, X,
+} from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -34,14 +38,14 @@ type TimelineEvent = {
   createdAt: string;
 };
 
-const STATUS_ICON: Record<string, string> = {
-  requested: "📋",
-  picked_up: "📦",
-  in_transit: "🚚",
-  delivered: "✅",
-  failed_attempt: "⚠️",
-  returned: "↩️",
-  cancelled: "❌",
+const STATUS_ICON: Record<string, ReactNode> = {
+  requested: <ClipboardList className="h-4 w-4" />,
+  picked_up: <Package className="h-4 w-4" />,
+  in_transit: <Truck className="h-4 w-4" />,
+  delivered: <Check className="h-4 w-4" />,
+  failed_attempt: <AlertTriangle className="h-4 w-4" />,
+  returned: <Undo2 className="h-4 w-4" />,
+  cancelled: <X className="h-4 w-4" />,
 };
 
 const STATUS_TONE: Record<string, string> = {
@@ -59,19 +63,19 @@ const STATUS_TONE: Record<string, string> = {
  * de la oblea con el paquete en la mano avanza la entrega. Regla dura: para
  * entregar hay que marcar antes "En camino".
  */
-const COURIER_STEPS: Record<string, { to: string; label: string; primary?: boolean; needsNote?: boolean }[]> = {
+const COURIER_STEPS: Record<string, { to: string; label: ReactNode; primary?: boolean; needsNote?: boolean }[]> = {
   picked_up: [
-    { to: "in_transit", label: "🚚 En camino", primary: true },
-    { to: "failed_attempt", label: "⚠️ No entregado", needsNote: true },
-    { to: "returned", label: "↩️ Devolver al local", needsNote: true },
+    { to: "in_transit", label: <><Truck className="mr-1 inline h-4 w-4 align-[-0.15em]" /> En camino</>, primary: true },
+    { to: "failed_attempt", label: <><AlertTriangle className="mr-1 inline h-4 w-4 align-[-0.15em]" /> No entregado</>, needsNote: true },
+    { to: "returned", label: <><Undo2 className="mr-1 inline h-4 w-4 align-[-0.15em]" /> Devolver al local</>, needsNote: true },
   ],
   in_transit: [
-    { to: "delivered", label: "✅ Entregar", primary: true },
-    { to: "failed_attempt", label: "⚠️ No entregado", needsNote: true },
+    { to: "delivered", label: <><Check className="mr-1 inline h-4 w-4 align-[-0.15em]" /> Entregar</>, primary: true },
+    { to: "failed_attempt", label: <><AlertTriangle className="mr-1 inline h-4 w-4 align-[-0.15em]" /> No entregado</>, needsNote: true },
   ],
   failed_attempt: [
-    { to: "in_transit", label: "🚚 Reintentar", primary: true },
-    { to: "returned", label: "↩️ Devolver al local", needsNote: true },
+    { to: "in_transit", label: <><Truck className="mr-1 inline h-4 w-4 align-[-0.15em]" /> Reintentar</>, primary: true },
+    { to: "returned", label: <><Undo2 className="mr-1 inline h-4 w-4 align-[-0.15em]" /> Devolver al local</>, needsNote: true },
   ],
 };
 
@@ -205,7 +209,7 @@ export default function EnvioTrackingPage() {
 
   if (loading) {
     return (
-      <main className="min-h-screen flex items-center justify-center p-4 bg-background">
+      <main className="min-h-screen flex items-center justify-center p-4 bg-background pv2">
         <p className="text-sm text-muted-foreground">Cargando...</p>
       </main>
     );
@@ -213,10 +217,10 @@ export default function EnvioTrackingPage() {
 
   if (error || !shipment) {
     return (
-      <main className="min-h-screen flex flex-col items-center justify-center gap-3 p-4 bg-background text-center">
-        <p className="text-sm text-muted-foreground">{error || "Envío no encontrado"}</p>
+      <main className="min-h-screen flex flex-col items-center justify-center gap-3 p-4 bg-background text-center pv2">
+        <p className="pv2-subtitle text-sm text-muted-foreground">{error || "Envío no encontrado"}</p>
         <Link href="/">
-          <Button size="sm" variant="outline">← Ir a Portal 659</Button>
+          <Button size="sm" variant="outline" className="pv2-btn pv2-btn-outline">← Ir a Portal 659</Button>
         </Link>
       </main>
     );
@@ -230,18 +234,18 @@ export default function EnvioTrackingPage() {
     : null;
 
   return (
-    <main className="min-h-screen bg-muted/40">
+    <main className="min-h-screen bg-muted/40 pv2">
       <div className="max-w-lg mx-auto px-4 py-5 space-y-4">
         {/* Encabezado */}
-        <div className="rounded-xl border border-border bg-background p-4">
-          <p className="text-xs text-muted-foreground">Seguimiento de envío</p>
+        <div className="pv2-card p-4">
+          <p className="pv2-subtitle text-xs text-muted-foreground">Seguimiento de envío</p>
           <div className="flex items-center justify-between gap-2 mt-1">
-            <h1 className="text-xl font-bold tracking-wide">{shipment.code}</h1>
-            <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${STATUS_TONE[shipment.status] || "bg-muted text-foreground"}`}>
-              {STATUS_ICON[shipment.status] || "✉️"} {shipment.statusLabel}
+            <h1 className="pv2-title text-xl font-bold tracking-wide">{shipment.code}</h1>
+            <span className={`pv2-chip text-xs font-semibold ${STATUS_TONE[shipment.status] || "bg-muted text-foreground"}`}>
+              {STATUS_ICON[shipment.status] || <Mail className="h-4 w-4" />} {shipment.statusLabel}
             </span>
           </div>
-          <p className="text-sm text-muted-foreground mt-1">
+          <p className="pv2-subtitle text-sm text-muted-foreground mt-1">
             Hacia <span className="font-medium text-foreground">{shipment.zoneName || "zona extendida"}</span>
           </p>
         </div>
@@ -250,8 +254,8 @@ export default function EnvioTrackingPage() {
         {courierSteps.length > 0 && (
           <div className="rounded-2xl border-2 border-violet-300 bg-background p-4 space-y-3">
             <div>
-              <p className="text-sm font-bold">📦 ¿Vas a entregar este paquete?</p>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="pv2-title text-sm font-bold"><Package className="mr-1 inline h-4 w-4 align-[-0.15em]" /> ¿Vas a entregar este paquete?</p>
+              <p className="pv2-subtitle text-[11px] text-muted-foreground">
                 No hace falta cuenta: avanzá el envío desde acá. El traspaso queda registrado con tu nombre.
               </p>
             </div>
@@ -271,12 +275,12 @@ export default function EnvioTrackingPage() {
                 <div className="flex flex-wrap gap-1.5 mt-2">
                   {destUrl && (
                     <a href={destUrl} target="_blank" rel="noopener noreferrer">
-                      <Button size="sm" className="h-8 text-xs px-3">🗺️ Mapa</Button>
+                      <Button size="sm" className="pv2-btn pv2-btn-primary h-8 text-xs px-3"><Map className="mr-1 inline h-3.5 w-3.5 align-[-0.15em]" /> Mapa</Button>
                     </a>
                   )}
                   {destUrl && (
                     <a href={destUrl} target="_blank" rel="noopener noreferrer">
-                      <Button size="sm" variant="outline" className="h-8 text-xs px-3">🚗 Cómo llegar</Button>
+                      <Button size="sm" variant="outline" className="pv2-btn pv2-btn-outline h-8 text-xs px-3"><Car className="mr-1 inline h-3.5 w-3.5 align-[-0.15em]" /> Cómo llegar</Button>
                     </a>
                   )}
                   {(() => {
@@ -285,7 +289,7 @@ export default function EnvioTrackingPage() {
                       : null;
                     return wa ? (
                       <a href={wa} target="_blank" rel="noopener noreferrer">
-                        <Button size="sm" variant="outline" className="h-8 text-xs px-3">💬 WhatsApp</Button>
+                        <Button size="sm" variant="outline" className="pv2-btn pv2-btn-outline h-8 text-xs px-3"><MessageCircle className="mr-1 inline h-3.5 w-3.5 align-[-0.15em]" /> WhatsApp</Button>
                       </a>
                     ) : null;
                   })()}
@@ -302,7 +306,7 @@ export default function EnvioTrackingPage() {
                   key={step.to}
                   size="sm"
                   variant={step.primary ? "default" : "outline"}
-                  className="w-full h-10 text-sm"
+                  className={`pv2-btn w-full h-10 text-sm ${step.primary ? "pv2-btn-primary" : "pv2-btn-outline"}`}
                   disabled={busy}
                   onClick={() => {
                     if (step.to === "delivered") {
@@ -334,7 +338,7 @@ export default function EnvioTrackingPage() {
                 />
                 <div className="flex gap-2 justify-end">
                   <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setStepConfirm(null)}>Cancelar</Button>
-                  <Button size="sm" className="h-7 text-xs" disabled={busy} onClick={() => handMove(stepConfirm, noteText.trim())}>
+                  <Button size="sm" className="pv2-btn pv2-btn-primary h-7 text-xs" disabled={busy} onClick={() => handMove(stepConfirm, noteText.trim())}>
                     Confirmar
                   </Button>
                 </div>
@@ -345,22 +349,22 @@ export default function EnvioTrackingPage() {
         )}
 
         {/* Tienda origen */}
-        <div className="rounded-xl border border-border bg-background p-4 flex items-center gap-3">
+        <div className="pv2-card p-4 flex items-center gap-3">
           {shipment.storeSlug && (
             <Link href={storeHref} className="text-sm font-medium text-primary hover:underline">
-              🏪 {shipment.storeName || "Comercio"}
+              <Store className="mr-1 inline h-4 w-4 align-[-0.15em]" /> {shipment.storeName || "Comercio"}
             </Link>
           )}
           {(!shipment.storeSlug || shipment.storeAddress) && (
-            <p className="text-xs text-muted-foreground truncate">{shipment.storeAddress || ""}</p>
+            <p className="pv2-subtitle text-xs text-muted-foreground truncate">{shipment.storeAddress || ""}</p>
           )}
         </div>
 
         {/* Timeline */}
-        <div className="rounded-xl border border-border bg-background p-4">
-          <p className="text-sm font-semibold mb-3">Recorrido del paquete</p>
+        <div className="pv2-card p-4">
+          <p className="pv2-title text-sm font-semibold mb-3">Recorrido del paquete</p>
           {timeline.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Todavía no hay novedades del envío.</p>
+            <p className="pv2-subtitle text-sm text-muted-foreground">Todavía no hay novedades del envío.</p>
           ) : (
             <ol className="space-y-3">
               {[...timeline].reverse().map((ev, i) => (
@@ -371,7 +375,7 @@ export default function EnvioTrackingPage() {
                   </div>
                   <div className="pb-1 min-w-0">
                     <p className="text-sm font-medium">{ev.label}</p>
-                    {ev.note && <p className="text-xs text-muted-foreground whitespace-pre-wrap">{ev.note}</p>}
+                    {ev.note && <p className="pv2-subtitle text-xs text-muted-foreground whitespace-pre-wrap">{ev.note}</p>}
                     <p className="text-[11px] text-muted-foreground">{timeAgo(ev.createdAt)}</p>
                     {ev.photoUrl && (
                       <a href={ev.photoUrl} target="_blank" rel="noreferrer" className="block mt-1">
@@ -385,7 +389,7 @@ export default function EnvioTrackingPage() {
             </ol>
           )}
           {terminal && timeline.length > 0 && (
-            <p className="text-xs text-muted-foreground mt-2">Paquete entregado 🎉</p>
+            <p className="pv2-subtitle text-xs text-muted-foreground mt-2">Paquete entregado <PartyPopper className="ml-1 inline h-3.5 w-3.5 align-[-0.15em]" /></p>
           )}
         </div>
 

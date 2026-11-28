@@ -1,3 +1,4 @@
+import { Gift } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { queryOne } from "@/lib/db";
@@ -53,7 +54,7 @@ export async function generateMetadata({
   const storeName = data?.vendor?.store_name || "el comercio";
   const expRaw = String(data?.card.expires_at || "").slice(0, 10);
   const vence = /^(\d{4})-(\d{2})-(\d{2})$/.test(expRaw) ? fmtVence(expRaw) : null;
-  const title = `🎁 Tarjeta de regalo de ${storeName} — $${amount.toLocaleString("es-AR")}`;
+  const title = `Tarjeta de regalo de ${storeName} — $${amount.toLocaleString("es-AR")}`;
   const description = data?.card
     ? `Código ${clean} · ${vence ? `Válida hasta el ${vence}` : "Sin vencimiento"}`
     : `Código ${clean}`;
@@ -96,8 +97,9 @@ export default async function GiftcardPage({ params }: { params: Promise<{ code:
   const waNumber = String(vendor?.whatsapp || "").replace(/[^0-9]/g, "");
 
   return (
-    <main className="min-h-screen flex flex-col items-center px-4 py-10 bg-background">
+    <main className="min-h-screen flex flex-col items-center px-4 py-10 bg-background pv2">
       <div className="w-full max-w-sm space-y-4">
+        <div className="flex justify-center -mb-2"><Gift className="h-6 w-6" /></div>
         <TarjetaRegalo
           storeName={vendor?.store_name || "Tu comercio"}
           logoUrl={vendor?.logo_url}
@@ -106,13 +108,13 @@ export default async function GiftcardPage({ params }: { params: Promise<{ code:
           expiresAt={card.expires_at}
           vertical={vendor?.vertical}
         />
-        <div className="rounded-2xl border border-border bg-card p-4 text-center space-y-1.5">
+        <div className="pv2-card p-4 text-center space-y-1.5">
           {usable ? (
             <>
               <p className="text-sm">
                 Saldo disponible: <strong className="tabular-nums">${balance.toLocaleString("es-AR")}</strong>
               </p>
-              <p className="text-xs text-muted-foreground">
+              <p className="pv2-subtitle text-xs text-muted-foreground">
                 {card.expires_at
                   ? `Válida hasta el ${fmtVence(card.expires_at)}`
                   : "Sin vencimiento"}
@@ -122,7 +124,7 @@ export default async function GiftcardPage({ params }: { params: Promise<{ code:
               </p>
             </>
           ) : (
-            <p className="text-sm text-muted-foreground">
+            <p className="pv2-subtitle text-sm text-muted-foreground">
               {card.status === "void"
                 ? "Esta tarjeta fue anulada."
                 : expired
@@ -135,7 +137,7 @@ export default async function GiftcardPage({ params }: { params: Promise<{ code:
           {vendor?.slug && (
             <a
               href={`${siteUrl}/tienda/${vendor.slug}`}
-              className="block w-full rounded-lg bg-primary text-primary-foreground text-center text-sm font-medium py-2.5 hover:bg-primary/90"
+              className="pv2-btn pv2-btn-primary w-full text-sm py-2.5"
             >
               Ver la tienda de {vendor.store_name}
             </a>
@@ -145,7 +147,7 @@ export default async function GiftcardPage({ params }: { params: Promise<{ code:
               href={`https://wa.me/${waNumber}?text=${encodeURIComponent(`Hola ${vendor?.store_name || ""}! Tengo una tarjeta de regalo ${card.code}.`)}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="block w-full rounded-lg border border-border text-center text-sm font-medium py-2.5 hover:bg-muted"
+              className="pv2-btn pv2-btn-outline w-full text-sm py-2.5"
             >
               Consultar por WhatsApp
             </a>

@@ -9,13 +9,20 @@ import { SectionHeading } from "@/components/home/section-heading";
 import {
   ArrowRight,
   BarChart3,
+  Bike,
+  Check,
   LayoutGrid,
   MessageCircleQuestion,
   Package,
+  Scissors,
+  Shirt,
+  ShoppingBag,
   Sparkles,
   Store,
   Tag,
   Users,
+  UtensilsCrossed,
+  Wrench,
 } from "lucide-react";
 import type { Plan, Vendor } from "@/types/database";
 
@@ -44,7 +51,7 @@ export const metadata = {
 const VERTICAL_OFFERS = [
   {
     id: "gastro",
-    icon: "🍔",
+    icon: UtensilsCrossed,
     title: "Gastronomía",
     desc: "Rotiserías, hamburgueserías, cafeterías y más.",
     benefits: [
@@ -56,7 +63,7 @@ const VERTICAL_OFFERS = [
   },
   {
     id: "comercio",
-    icon: "🛍️",
+    icon: ShoppingBag,
     title: "Comercio de Barrio",
     desc: "Kioscos, fiambrerías, ferreterías, bazar.",
     benefits: [
@@ -68,7 +75,7 @@ const VERTICAL_OFFERS = [
   },
   {
     id: "moda",
-    icon: "👗",
+    icon: Shirt,
     title: "Moda y Accesorios",
     desc: "Indumentaria, calzado, joyería y diseño.",
     benefits: [
@@ -80,7 +87,7 @@ const VERTICAL_OFFERS = [
   },
   {
     id: "servicio",
-    icon: "🛠️",
+    icon: Wrench,
     title: "Oficios y Servicios",
     desc: "Plomeros, electricistas y todo servicio a domicilio.",
     benefits: [
@@ -92,7 +99,7 @@ const VERTICAL_OFFERS = [
   },
   {
     id: "estetica",
-    icon: "💇",
+    icon: Scissors,
     title: "Peluquería y Estética",
     desc: "Peluquerías, barberías, uñas, pestañas y masajes.",
     benefits: [
@@ -104,7 +111,7 @@ const VERTICAL_OFFERS = [
   },
   {
     id: "taller",
-    icon: "🚲",
+    icon: Bike,
     title: "Talleres y Reparaciones",
     desc: "Bicicleterías, servicio técnico, gomerías y reparación de calzado.",
     benefits: [
@@ -254,21 +261,26 @@ export default async function ComerciosLanding() {
           description="La misma herramienta se adapta a cómo trabajás, con lo que tu comercio necesita."
         />
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {VERTICAL_OFFERS.map((v) => (
+          {VERTICAL_OFFERS.map((v) => {
+            const Icon = v.icon;
+            return (
             <div key={v.id} className="pv2-card flex flex-col p-5">
-              <span className="pv2-section-icon mb-3">{v.icon}</span>
+              <span className="pv2-section-icon mb-3">
+                <Icon className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />
+              </span>
               <h3 className="pv2-title text-lg">{v.title}</h3>
               <p className="pv2-subtitle text-xs mt-1 mb-4">{v.desc}</p>
               <ul className="space-y-2 flex-1">
                 {v.benefits.map((b, i) => (
                   <li key={i} className="flex items-start gap-2 text-[11px] text-[var(--pv2-muted)]">
-                    <span className="text-[var(--pv2-ink)] font-bold flex-shrink-0">✓</span>
+                    <Check className="h-3.5 w-3.5 flex-shrink-0 text-[var(--pv2-ink)]" strokeWidth={2.4} aria-hidden="true" />
                     {b}
                   </li>
                 ))}
               </ul>
             </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 

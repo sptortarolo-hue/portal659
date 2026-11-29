@@ -49,6 +49,7 @@ export function summaryTextTone(state, vendor, exactTotal = null) {
     `${method} · ${payment}`,
     state.customerName ? `A nombre de ${state.customerName}` : "",
     totalLine,
+    state.currentVendorName ? `¿Sumo algo más de *${state.currentVendorName}*? Escribí *ver menú*.` : "",
     "",
     "¿Está todo bien?",
     "1️⃣ Sí, confirmar",

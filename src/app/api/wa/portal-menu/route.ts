@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { queryMany, queryOne } from "@/lib/db";
 import { authWaBot } from "@/lib/wa-bot";
 import { isStoreOpen, openStatusText, nextOpeningText } from "@/lib/open-hours";
+import { rubroLabel, verticalDisplayName } from "@/lib/config";
 
 /** Menú agregado del portal: todas las tiendas visibles con sus productos.
  *  Lo consume el bot del portal (conserje del barrio) para responder
@@ -18,13 +19,13 @@ export async function GET(request: Request) {
     `SELECT column_name FROM information_schema.columns
      WHERE table_schema = 'public' AND table_name = 'vendors'
        AND column_name = ANY($1)`,
-    [["accept_orders_when_closed", "prep_time_min", "delivery_prep_min"]]
+    [["accept_orders_when_closed", "prep_time_min", "delivery_prep_min", "category"]]
   ).catch(() => []);
   const has = new Set(extraCols.map((c) => c.column_name));
   const col = (name: string) => has.has(name) ? name : `NULL AS ${name}`;
 
   const stores = await queryMany<any>(
-    `SELECT id, store_name, slug, vertical, hours, open_override, address, neighborhood,
+    `SELECT id, store_name, slug, vertical, ${col("category")}, hours, open_override, address, neighborhood,
             transfer_alias, transfer_cbu, transfer_holder, delivery_options, cash_discount_pct,
             payment_methods, delivery_fee, free_delivery_min, delivery_mode, delivery_area_text,
             ${col("accept_orders_when_closed")}, ${col("prep_time_min")}, ${col("delivery_prep_min")},
@@ -135,6 +136,10 @@ export async function GET(request: Request) {
       store_name: s.store_name,
       slug: s.slug,
       vertical: s.vertical,
+      // Rubro visible del comercio ("Vivero", "Pizzería"). Si no lo cargó,
+      // cae al nombre del vertical para que el bot pueda agrupar igual.
+      rubro: s.category || null,
+      rubro_label: rubroLabel(s.category) || verticalDisplayName(s.vertical),
       address: s.address,
       neighborhood: s.neighborhood,
       store_open: storeOpen,

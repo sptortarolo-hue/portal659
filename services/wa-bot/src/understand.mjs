@@ -23,6 +23,18 @@ export const RE_AYUDA = /\bayuda\b/i;
 const FLOW_WORDS = /\b(retiro|retirar|envío|envio|delivery|domicilio|despachen|efectivo|cash|transferencia|transferir|cbu|alias|mercadopago|tarjeta|hola|buenas|chau|gracias|volver|atr[aá]s|inicio|menú|menu|comercios|tiendas|cat[aá]logo|opci[oó]n|detalles|confirmo|dale|listo|ok|bueno|perfecto)\b/i;
 const NAME_STOP = /^(sí|si|no|dale|ok|okey|bueno|perfecto|cancelar|no gracias|basta|listo|confirmo|confirmar|hola|buenas|hi|hey|buen|chau|gracias|volver|atras|atrás|inicio|menú|menu|comercios|tiendas|ayuda)$/i;
 
+/** ¿El cliente quiere navegar el catálogo / volver a las categorías?
+ *  Lenguaje natural, no sólo comandos literales: "quiero agregar otras
+ *  plantas" debe abrir el menú de secciones sin perder el carrito. */
+export function isBrowseIntent(text) {
+  const t = String(text || "").trim();
+  if (/^(ver men[uú]|ver cat[aá]logo|ver productos|cat[aá]logo|categor[ií]as|rubros|ver m[aá]s|men[uú] de |volver al men[uú])$/i.test(t)) return true;
+  if (/(?:ver|mirar|mostrar|abrir|volver a)\s+(?:el\s+)?(?:men[uú]|cat[aá]logo|productos|categor[ií]as|rubros|secciones)/i.test(t)) return true;
+  if (/(?:agregar|sumar|quiero|necesito)\s+(?:m[aá]s|otra|otras)\s+(?:plantas?|productos?|categor[ií]as?|rubros?|art[ií]culos?|cosas?)/i.test(t)) return true;
+  if (/(?:agregar|sumar)\s+(?:algo\s+m[aá]s|m[aá]s\s+productos?)/i.test(t)) return true;
+  return false;
+}
+
 /** Comandos globals: el flujo los maneja ANTES del parseo de ítems. */
 export function detectCommand(text) {
   const t = String(text || "").trim();

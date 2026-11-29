@@ -6,7 +6,7 @@ import { getMenu, getMenuSync, getMenuWithStatus, matchProduct, matchAllProducts
 import { normalizeDraftItem, isValidDraftItem } from "./draft.mjs";
 import { sanitizeParsed, upsertItems } from "./order-intent.mjs";
 import { resolveOfferIds, matchVariant } from "./catalog-match.mjs";
-import { understandMessage } from "./understand.mjs";
+import { understandMessage, isBrowseIntent } from "./understand.mjs";
 import { applyItems, replaceItems, itemKey } from "./order-cart.mjs";
 import { missingFields as flowMissingFields, advance as flowAdvance, applyParsed as flowApplyParsed, STEP } from "./order-flow.mjs";
 import { pendingQuestions, summaryText, orderTotalEstimate, itemDisplay, portalNavFooter, lowConfidenceTone } from "./replies.mjs";
@@ -45,6 +45,8 @@ const DEFAULT_STATE = {
   navStack: [],         // back-stack del portal
   portalListContext: null, // descriptor de la pantalla actual del portal
   pendingResume: null,  // { storeId, storeName, storeSlug, vertical, delivery, items, method, payment, customerName, customerAddress } — carrito abandonado al resetear sesión
+  browseMode: false,    // el cliente está explorando catálogo/categorías (carrito intacto)
+  catalogSection: null, // categoría activa dentro del catálogo del comercio
 };
 
 const AWAITING_RECEIPT_TTL = 15 * 60; // 15 min para acreditar el comprobante
@@ -519,12 +521,34 @@ function alternativesText(text, products) {
 // Idle: primer contacto / pedido de una
 // ———————————————————————————————————————————————————————————————————————————
 
+/** Navegar el catálogo SIN perder el carrito: "ver menú", "categorías",
+ *  "quiero agregar otras plantas". Los números de la lista vuelven a estar
+ *  activos porque se limpian los pendientes de desambiguación/variante. */
+async function handleBrowse({ state, vendor, waId, replies }) {
+  if (!state.currentVendorId) {
+    replies.push("Primero elegí una tienda. Escribí *comercios* para ver la lista. 🛒");
+    replies.push(portalNavFooter());
+    return await persist(state, vendor.id, waId, replies);
+  }
+  state.browseMode = true;
+  state.pendingProduct = null;
+  state.pendingVariant = null;
+  state.pendingMods = null;
+  state.pendingDetail = null;
+  state.step = state.items?.length ? "flow" : "idle";
+  await renderCatalogScreen(state, vendor, waId, replies);
+  if (state.items?.length) replies.push(`🛒 Tu pedido sigue acá (${state.items.length} líneas). Podés sumar más o seguir con el pedido.`);
+  return await persist(state, vendor.id, waId, replies);
+}
+
 async function handleIdle({ vendor, text, state, replies, waId }) {
   // `t` = texto recortado. El bloque pendingConfirm de acá abajo lo usa y NO
   // estaba definido en esta función → ReferenceError → el catch respondía
   // "Uy, hubo un error" EN LOOP: el cliente contestaba el "¿sí o no?" y el
   // bot se trababa para siempre (la causa del "no llego a hacer un pedido").
   const t = text.trim();
+  // — Explorar catálogo / volver a las categorías (carrito intacto) —
+  if (isBrowseIntent(text)) return await handleBrowse({ state, vendor, waId, replies });
   // — Ficha de producto pendiente: una respuesta inline (cantidad o "volver") —
   if (state.pendingDetail) {
     const pd = state.pendingDetail;
@@ -569,6 +593,7 @@ async function handleIdle({ vendor, text, state, replies, waId }) {
         const inSection = products.filter((p) => String(p.category || "Otros").trim() === section).slice(0, 20);
         state.catalogSeen = inSection.map((p) => String(p.id));
         state.catalogSeenAt = Date.now();
+        state.catalogSection = section;
         state.catalogSections = [];
         state.catalogFull = null;
         replies.push(`*${section}* — elegí:`);
@@ -744,24 +769,15 @@ async function handleIdle({ vendor, text, state, replies, waId }) {
     return await persist(state, vendor.id, waId, replies);
   }
 
-  // Ver menú / productos de la tienda elegida
-  if (/^(ver menú|ver menu|ver catálogo|ver catalogo|ver productos|ver productos de)/i.test(lower)) {
-    if (!state.currentVendorId) {
-      replies.push("Primero elegí una tienda. Escribí *comercios* para ver la lista.");
-      replies.push(portalNavFooter());
-      return await persist(state, vendor.id, waId, replies);
-    }
-    const products = await getMenu(state.currentVendorId || vendor.id);
-    if (products.length === 0) {
-      replies.push("Esta tienda no tiene productos cargados todavía.");
-      replies.push(portalNavFooter());
-      return await persist(state, vendor.id, waId, replies);
-    }
-    replies.push(`📋 Menú de *${state.currentVendorName || "el comercio"}*:`);
-    replies.push(products.slice(0, 10).map((p, i) => `${i + 1}) ${p.name} — $${p.price}`).join("\n"));
-    replies.push(`¿Qué querés pedir? Decime el nombre y la cantidad, ej: *"2 empanadas de carne"*`);
-    replies.push(portalNavFooter());
-    return await persist(state, vendor.id, waId, replies);
+  // Ver menú / categorías / "agregar otras plantas": mismo catálogo que al
+  // elegir tienda (con números activos), sin tocar el carrito.
+  if (/^(ver menú|ver menu|ver catálogo|ver catalogo|ver productos|ver productos de)/i.test(lower) || isBrowseIntent(text)) {
+    return await handleBrowse({ state, vendor, waId, replies });
+  }
+  // Explorando catálogo con el carrito cargado: los números de sección/producto
+  // se manejan igual que en idle (ficha → agregar), no como respuestas de flujo.
+  if (state.browseMode && state.currentVendorId && /^(\d{1,2}|0)$/.test(t)) {
+    return await handleIdle({ vendor, text, state, replies, waId });
   }
 
   // Saludo solo la PRIMERA vez (welcomed flag). Después se contesta con las
@@ -1159,24 +1175,15 @@ async function handleStep({ vendor, text, state, replies, waId }) {
     return await persist(state, vendor.id, waId, replies);
   }
 
-  // Ver menú / productos de la tienda elegida
-  if (/^(ver menú|ver menu|ver catálogo|ver catalogo|ver productos|ver productos de)/i.test(lower)) {
-    if (!state.currentVendorId) {
-      replies.push("Primero elegí una tienda. Escribí *comercios* para ver la lista.");
-      replies.push(portalNavFooter());
-      return await persist(state, vendor.id, waId, replies);
-    }
-    const products = await getMenu(state.currentVendorId || vendor.id);
-    if (products.length === 0) {
-      replies.push("Esta tienda no tiene productos cargados todavía.");
-      replies.push(portalNavFooter());
-      return await persist(state, vendor.id, waId, replies);
-    }
-    replies.push(`📋 Menú de *${state.currentVendorName || "el comercio"}*:`);
-    replies.push(products.slice(0, 10).map((p, i) => `${i + 1}) ${p.name} — $${p.price}`).join("\n"));
-    replies.push(`¿Qué querés pedir? Decime el nombre y la cantidad, ej: *"2 empanadas de carne"*`);
-    replies.push(portalNavFooter());
-    return await persist(state, vendor.id, waId, replies);
+  // Ver menú / categorías / "agregar otras plantas": mismo catálogo que al
+  // elegir tienda (con números activos), sin tocar el carrito.
+  if (/^(ver menú|ver menu|ver catálogo|ver catalogo|ver productos|ver productos de)/i.test(lower) || isBrowseIntent(text)) {
+    return await handleBrowse({ state, vendor, waId, replies });
+  }
+  // Explorando catálogo con el carrito cargado: los números de sección/producto
+  // se manejan igual que en idle (ficha → agregar), no como respuestas de flujo.
+  if (state.browseMode && state.currentVendorId && /^(\d{1,2}|0)$/.test(t)) {
+    return await handleIdle({ vendor, text, state, replies, waId });
   }
 
   // Cerrado sin el toggle "recibir pedidos estando cerrado": cortar el flujo
@@ -1257,7 +1264,7 @@ async function handleStep({ vendor, text, state, replies, waId }) {
     if (/^(2|2️⃣)$/.test(t)) t = "no";
     if (/^(3|3️⃣)$/.test(t)) {
       replies.push("¿Qué querés modificar?");
-      replies.push("Ejemplos: *sacá la coca*, *poné 3 empanadas*, *cambiá 2 por 3 empanadas*");
+      replies.push("Ejemplos: *sacá la coca*, *poné 3 empanadas*, *ver menú* / *agregar más productos*");
       replies.push("O escribí *cancelar* para empezar de nuevo.");
       replies.push(portalNavFooter());
       return;
@@ -1851,6 +1858,14 @@ async function handleStep({ vendor, text, state, replies, waId }) {
     // Opciones requeridas: si el item agregado exige opciones, preguntarlas ya.
     if (maybeAskRequiredMods(state, products, replies)) return;
     advanceAndAsk(state, vendor, replies);
+    return;
+  }
+
+  // Explorando catálogo: un texto raro NO es un miss — se re-muestra la
+  // lista numerada y se sigue en el mismo paso (sin derivar a una persona).
+  if (state.browseMode && state.currentVendorId) {
+    replies.push("Elegí el número de la lista o escribí el producto (ej: *2 ciruelos*). 👇");
+    await renderCatalogScreen(state, vendor, waId, replies);
     return;
   }
 
@@ -2476,22 +2491,24 @@ async function renderCatalogScreen(state, vendor, waId, replies) {
   const sections = [...byCat.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]), "es", { sensitivity: "base" }));
   if (products.length > 12 && sections.length >= 2) {
     state.catalogSections = sections.slice(0, 8).map(([c]) => c);
+    state.catalogSection = null;
     state.catalogSectionsAt = Date.now();
     state.catalogFull = products.slice(0, 20).map((p) => String(p.id));
     state.catalogSeen = [];
     replies.push(`🗂️ ¿Qué se te antoja en *${name}*?`);
     replies.push(sections.slice(0, 8).map(([c, n], i) => `${i + 1}) ${c} (${n})`).join("\n"));
     replies.push("0️⃣ Ver todo el menú");
-    replies.push("Respondé el número de la sección, o mandame tu pedido directo.");
+    replies.push("Respondé el número de la sección (o escribí tu pedido).");
   } else {
     state.catalogSeen = catalog.map((p) => String(p.id));
     state.catalogSeenAt = Date.now();
     state.catalogSections = [];
+    state.catalogSection = null;
+    replies.push(`📋 Menú de *${name}*:`);
     replies.push(portalCatalogText(catalog));
+    replies.push("Respondé el número del producto (o escribí tu pedido).");
   }
-  const link = slug ? `\nMirá el menú con fotos: ${storeLink}` : "";
-  replies.push(`¿Qué querés pedir? Mandame tu pedido como siempre lo hacés: ej: "2 empanadas de carne y una coca".${link}`);
-  replies.push(portalNavFooter());
+  if (slug) replies.push(`🔗 Menú con fotos: ${storeLink}`);
   state.portalListContext = { kind: "catalog" };
   return replies;
 }
@@ -2685,29 +2702,33 @@ function navPush(state, entry) {
   if (state.navStack.length > 8) state.navStack = state.navStack.slice(-8);
 }
 
-/** Muestra la grilla de rubros (opción 1). Reutilizable por "volver". */
-async function renderRubrosScreen(state, vendor, waId, replies) {
+/** Opción 1: buscar comercios por RUBRO (vendors.category), no sólo por
+ *  vertical. Si el comercio no cargó rubro, cae al nombre del vertical.
+ *  Reutilizable por "volver" y por el texto libre "vivero"/"pizzería". */
+async function renderRubrosScreen(state, vendor, waId, replies, all = false) {
   const pd = await fetchPortalMenu("");
-  const stores = (pd.vendors || pd.stores || []).filter((s) => s && s.slug !== "portal659-bot" && s.vertical);
-  const byVertical = new Map();
+  const stores = (pd.vendors || pd.stores || []).filter((s) => s && s.slug !== "portal659-bot");
+  const byRubro = new Map();
   for (const s of stores) {
-    const v = String(s.vertical).toLowerCase();
-    if (!byVertical.has(v)) byVertical.set(v, []);
-    byVertical.get(v).push(s);
+    const label = String(s.rubro_label || portalVerticalLabel(s.vertical) || "Otros").trim();
+    const v = String(s.vertical || "").toLowerCase();
+    const key = label.toLowerCase();
+    if (!byRubro.has(key)) byRubro.set(key, { label, vertical: v, list: [] });
+    byRubro.get(key).list.push(s);
   }
-  if (byVertical.size === 0) {
+  if (byRubro.size === 0) {
     replies.push("Todavía no veo tiendas en la zona. Escribí *comercios* para el listado completo. 🙌");
     return await persist(state, vendor.id, waId, replies);
   }
-  replies.push("📍 *¿Qué te hace falta hoy?*");
-  const ordered = [...byVertical.entries()]
-    .sort((a, b) => b[1].length - a[1].length || String(a[0]).localeCompare(String(b[0])))
-    .slice(0, 8);
-  replies.push(ordered.map(([v, list], i) => `${i + 1}) ${RUBRO_EMOJI[v] || "🏪"} ${portalVerticalLabel(v)} (${list.length} tienda${list.length > 1 ? "s" : ""})`).join("\n"));
-  replies.push("");
-  replies.push("Respondé el número del rubro que te interesa.");
-  replies.push(portalNavFooter());
-  state.rubroList = ordered.map(([v]) => v);
+  const ordered = [...byRubro.entries()]
+    .map(([key, x]) => ({ ...x, key }))
+    .sort((a, b) => b.list.length - a.list.length || a.label.localeCompare(b.label, "es", { sensitivity: "base" }))
+    .slice(0, all ? 50 : 8);
+  replies.push("🔎 *¿Qué te hace falta hoy?*");
+  replies.push(ordered.map((x, i) => `${i + 1}) ${RUBRO_EMOJI[x.vertical] || "🏪"} ${x.label} (${x.list.length} tienda${x.list.length > 1 ? "s" : ""})`).join("\n"));
+  replies.push("0️⃣ Ver todos los rubros");
+  replies.push("Respondé el número del rubro o escribí lo que buscás.");
+  state.rubroList = ordered.map((x) => ({ key: x.key, label: x.label, vertical: x.vertical }));
   state.rubroShownAt = Date.now();
   state.offerCats = [];
   state.portalListContext = { kind: "rubros" };
@@ -2809,6 +2830,8 @@ async function navRenderEntry(state, vendor, waId, replies, entry) {
   switch (entry.kind) {
     case "rubros":
       return await renderRubrosScreen(state, vendor, waId, replies);
+    case "rubro_stores":
+      return await renderStoredStores(state, vendor, waId, replies, entry);
     case "stores":
       return await renderStoredStores(state, vendor, waId, replies, entry);
     case "allstores":
@@ -2899,17 +2922,16 @@ async function retrocederPortal(state, vendor, replies, waId) {
       return await persist(state, vendor.id, waId, replies);
 
     default:
-      // Con el carrito cargado, "volver" reimprime el catálogo de la tienda.
-      if (state.currentVendorId && state.items && state.items.length > 0) {
-        const products = await getMenu(state.currentVendorId).catch(() => []);
+      // Con tienda elegida, "volver" SIEMPRE vuelve a su catálogo (con o sin
+      // carrito) y reactiva los números. Antes, sin ítems, saltaba al menú del
+      // portal y perdía la tienda.
+      if (state.currentVendorId && ((state.items && state.items.length > 0) || state.browseMode)) {
         state.portalStep = null;
-        replies.push(`Menú de *${state.currentVendorName || "el comercio"}*:`);
-        replies.push(products.length ? portalCatalogText(products.slice(0, 20)) : "(el catálogo no cargó ahora — mirá el link del local, o probá de nuevo)");
-        replies.push("Decime el número de un producto, o mandame tu pedido directo.");
-        replies.push(portalNavFooter());
+        state.browseMode = true;
+        state.catalogSection = null;
+        await renderCatalogScreen(state, vendor, waId, replies);
         return await persist(state, vendor.id, waId, replies);
       }
-      // Sin pedido armado, "volver" vuelve al menú principal (sin la tienda elegida).
       state.portalStep = null;
       state.currentVendorId = null;
       state.items = [];
@@ -2957,7 +2979,7 @@ function portalGreeting(greetName = "") {
 function portalMainMenuText() {
   return [
     "¿Qué querés hacer?",
-    "1️⃣ ¿Qué te hace falta hoy?",
+    "1️⃣ Buscar por rubro (pizzería, vivero, ferretería…)",
     "2️⃣ Ver tiendas abiertas",
     "3️⃣ 🔥 Ofertas del día",
     "4️⃣ ¿Cómo comprar / pagar?",
@@ -3318,28 +3340,71 @@ async function handlePortalInbound({ vendor, waId, body, waPhone, timestamp, age
         }
         return _portalStores;
       };
-      // 0.5) Número sobre la lista de RUBROS (mostrada por la opción 6️⃣): elige rubro.
-      const rubSel = _t.match(/^(\d+)$/);
+      // 0.5) Número sobre la lista de RUBROS (opción 1): elige rubro.
+      const rubSel = _t.match(/^(\d{1,2})$/);
       if (rubSel && Array.isArray(state.rubroList) && state.rubroList.length > 0 && Date.now() - Number(state.rubroShownAt || 0) < 10 * 60 * 1000) {
-        const idx = Number(rubSel[1]) - 1;
-        if (idx >= 0 && idx < state.rubroList.length) {
+        const n = Number(rubSel[1]);
+        if (n === 0) {
+          state.rubroList = [];
+          state.rubroShownAt = 0;
+          return await renderRubrosScreen(state, vendor, waId, replies, true);
+        }
+        const sel = state.rubroList[n - 1];
+        if (sel) {
           navPush(state, state.portalListContext);
-          const vertical = state.rubroList[idx];
-          const stores = (await portalStores()).filter((s) => String(s.vertical || "").toLowerCase() === vertical);
+          const stores = (await portalStores()).filter((s) =>
+            String(s.rubro_label || "").toLowerCase() === sel.key ||
+            String(s.vertical || "").toLowerCase() === sel.vertical
+          );
           greetIfNew();
-          const rubroHeader = `${RUBRO_EMOJI[vertical] || "🏪"} *${portalVerticalLabel(vertical)}* — elegí una tienda:`;
+          const rubroHeader = `${RUBRO_EMOJI[sel.vertical] || "🏪"} *${sel.label}* — elegí una tienda:`;
           replies.push(rubroHeader);
           if (stores.length > 0) {
             const slice = stores.slice(0, 8);
             replies.push(portalStoreListLines(slice));
             state.portalVendorList = slice.map((s) => ({ id: s.id, store_name: s.store_name, slug: s.slug || null }));
-            state.portalListContext = { kind: "stores", header: rubroHeader, list: slice };
+            state.portalListContext = { kind: "rubro_stores", header: rubroHeader, list: slice, rubro: sel.key };
           } else {
             replies.push("(no hay tiendas en este rubro ahora mismo)");
           }
           replies.push(portalNavFooter());
           state.rubroList = [];
-          try { trackEvent(vendor.id, "funnel_rubro_selected", waId, { vertical }); } catch {}
+          try { trackEvent(vendor.id, "funnel_rubro_selected", waId, { rubro: sel.key, vertical: sel.vertical }); } catch {}
+          return await persist(state, vendor.id, waId, replies);
+        }
+      }
+
+      // 0.55) Texto libre sobre el buscador de rubros ("vivero", "pizzería",
+      //       "ferretería"). Busca en rubro del comercio → vertical → nombre
+      //       → categorías de productos. Sólo mientras la grilla de rubros
+      //       esté vigente, para no pisar pedidos ni búsquedas de producto.
+      const rq = _t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]/g, " ").trim();
+      const STOP_R = new Set(["hola", "buenas", "quiero", "busco", "necesito", "ver", "el", "la", "los", "las", "un", "una", "de", "del", "por", "tiendas", "comercios", "rubro", "rubros", "categoria", "categorias"]);
+      const rTokens = rq.split(" ").filter((w) => w.length >= 3 && !STOP_R.has(w));
+      if (rTokens.length && !hasStoreList && !numOpt && !menuNum &&
+          Date.now() - Number(state.rubroShownAt || 0) < 10 * 60 * 1000) {
+        const allStores = await portalStores();
+        const scoreStore = (s) => {
+          const texts = [
+            String(s.rubro_label || ""),
+            portalVerticalLabel(s.vertical),
+            String(s.store_name || ""),
+            ...(s.products || []).map((p) => String(p.category || "")),
+          ].map((x) => x.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+          return rTokens.reduce((n, t) => n + (texts.some((x) => x === t || x.includes(t)) ? 1 : 0), 0);
+        };
+        const hits = allStores.map((s) => ({ s, score: scoreStore(s) })).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
+        if (hits.length) {
+          navPush(state, state.portalListContext);
+          const list = hits.slice(0, 5).map((x) => x.s);
+          const header = `🔎 *${rTokens.join(" ")}* — tiendas que encontré:`;
+          greetIfNew();
+          replies.push(header);
+          replies.push(portalStoreListLines(list));
+          state.portalVendorList = list.map((s) => ({ id: s.id, store_name: s.store_name, slug: s.slug || null }));
+          state.portalListContext = { kind: "rubro_stores", header, list, rubro: rTokens.join(" ") };
+          state.rubroList = [];
+          try { trackEvent(vendor.id, "funnel_rubro_selected", waId, { query: rTokens.join(" "), hits: hits.length }); } catch {}
           return await persist(state, vendor.id, waId, replies);
         }
       }

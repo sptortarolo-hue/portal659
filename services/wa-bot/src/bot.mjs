@@ -210,6 +210,34 @@ function isPortalVendor(vendor) {
   return ["portal659-bot", "portal-central", "admin-portal659"].includes(slug);
 }
 
+/** En el bot central, el vendor real de la conversación es el comercio ya
+ *  elegido (state.currentVendor*), no el vendor de infraestructura del relay
+ *  ("Portal 659 central"). Se usa en TODOS los puntos que necesitan datos del
+ *  comercio —incluido el fast-path— para que el resumen no diga el nombre del
+ *  portal. */
+function chosenVendorFromState(state, fallback) {
+  if (!state?.currentVendorId) return fallback;
+  return {
+    id: state.currentVendorId,
+    store_name: state.currentVendorName || "Comercio",
+    slug: state.currentVendorSlug || null,
+    enabled: true,
+    vertical: state.currentVendorVertical || "desconocida",
+    transfer_alias: state.currentVendorTransfer?.alias || null,
+    transfer_cbu: state.currentVendorTransfer?.cbu || null,
+    transfer_holder: state.currentVendorTransfer?.holder || null,
+    delivery_options: state.currentVendorDelivery || "ambos",
+    store_open: state.currentVendorOpen ?? null,
+    accept_orders_when_closed: state.currentVendorAcceptClosed === true,
+    prep_time_min: state.currentVendorPrepMin ?? null,
+    delivery_prep_min: state.currentVendorDeliveryPrepMin ?? null,
+    delivery_fee: state.currentVendorDeliveryFee ?? fallback?.delivery_fee ?? null,
+    free_delivery_min: state.currentVendorFreeDeliveryMin ?? fallback?.free_delivery_min ?? null,
+    cash_discount_pct: state.currentVendorCashDiscountPct ?? fallback?.cash_discount_pct ?? null,
+    hours: state.currentVendorHours ?? fallback?.hours ?? null,
+  };
+}
+
 export async function handleInbound({ vendor, waId, body, waPhone, timestamp, agentConfig }) {
   // Modo portal SOLO para el relay del número central de Portal 659: se
   // identifica por slug del vendor (infraestructura del bot), NO por env
@@ -3240,8 +3268,9 @@ async function handlePortalInbound({ vendor, waId, body, waPhone, timestamp, age
     }
 
     // Fast-path de flujo (antes del pause/handoff): "retirar", "efectivo",
-    // etc. son respuestas válidas, no misses. Vale también en el bot central.
-    if (applyFlowFastPath(state, vendor, text, replies)) {
+    // etc. son respuestas válidas, no misses. En el portal se resuelve con el
+    // COMERCIO elegido, no con el vendor de infraestructura del relay.
+    if (applyFlowFastPath(state, chosenVendorFromState(state, vendor), text, replies)) {
       return await persist(state, vendor.id, waId, replies);
     }
 
@@ -3889,11 +3918,7 @@ async function handlePortalInbound({ vendor, waId, body, waPhone, timestamp, age
 
     // En flujo de pedido con un comercio elegido: reusar el flow normal.
     if (state.currentVendorId && state.step !== "idle") {
-      const chosenVendor = { id: state.currentVendorId, store_name: state.currentVendorName || "Comercio", slug: state.currentVendorSlug || null, enabled: true, vertical: state.currentVendorVertical || "desconocida", transfer_alias: state.currentVendorTransfer?.alias || null, transfer_cbu: state.currentVendorTransfer?.cbu || null, transfer_holder: state.currentVendorTransfer?.holder || null, delivery_options: state.currentVendorDelivery || "ambos",
-        store_open: state.currentVendorOpen ?? null,
-        accept_orders_when_closed: state.currentVendorAcceptClosed === true,
-        prep_time_min: state.currentVendorPrepMin ?? null,
-        delivery_prep_min: state.currentVendorDeliveryPrepMin ?? null };
+      const chosenVendor = chosenVendorFromState(state, vendor);
       await handleStep({ vendor: chosenVendor, text, state, replies, waId });
       // Si el pedido se confirmó y se limpió, ofrecer otro comercio.
       if (state._cleared) {
@@ -3920,11 +3945,7 @@ async function handlePortalInbound({ vendor, waId, body, waPhone, timestamp, age
         state.portalVendorList = [];
         // cae al bloque de portal idle abajo
       } else {
-        const chosenVendor = { id: state.currentVendorId, store_name: state.currentVendorName || "Comercio", slug: state.currentVendorSlug || null, enabled: true, vertical: state.currentVendorVertical || "desconocida", transfer_alias: state.currentVendorTransfer?.alias || null, transfer_cbu: state.currentVendorTransfer?.cbu || null, transfer_holder: state.currentVendorTransfer?.holder || null, delivery_options: state.currentVendorDelivery || "ambos",
-        store_open: state.currentVendorOpen ?? null,
-        accept_orders_when_closed: state.currentVendorAcceptClosed === true,
-        prep_time_min: state.currentVendorPrepMin ?? null,
-        delivery_prep_min: state.currentVendorDeliveryPrepMin ?? null };
+        const chosenVendor = chosenVendorFromState(state, vendor);
         await handleIdle({ vendor: chosenVendor, text, state, replies, waId });
         return await persist(state, vendor.id, waId, replies);
       }
@@ -3950,6 +3971,10 @@ async function handlePortalInbound({ vendor, waId, body, waPhone, timestamp, age
         state.currentVendorAcceptClosed = storeInfo.accept_orders_when_closed === true;
         state.currentVendorPrepMin = storeInfo.prep_time_min ?? null;
         state.currentVendorDeliveryPrepMin = storeInfo.delivery_prep_min ?? null;
+        state.currentVendorDeliveryFee = storeInfo.delivery_fee ?? null;
+        state.currentVendorFreeDeliveryMin = storeInfo.free_delivery_min ?? null;
+        state.currentVendorCashDiscountPct = storeInfo.cash_discount_pct ?? null;
+        state.currentVendorHours = storeInfo.hours ?? null;
         // Funnel: tienda seleccionada
         try {
           trackEvent(vendor.id, "funnel_store_selected", waId, { storeId: chosen.id, storeName: chosen.store_name });
@@ -4011,14 +4036,19 @@ async function handlePortalInbound({ vendor, waId, body, waPhone, timestamp, age
       const candidates = (Array.isArray(state.portalVendorList) && state.portalVendorList.length > 0
         ? state.portalVendorList
         : vendorsWithProducts.map((v) => ({ id: v.id, store_name: v.store_name })));
-      const nameHit = candidates.find((v) => {
+      // Matching por puntaje: el nombre completo gana; si el cliente escribió
+      // sólo una palabra distintiva ("Vivero" de "Vivero Mburucuyá") también
+      // entra. Antes se exigían TODOS los tokens y caía a "no encontré producto".
+      const ranked = candidates.map((v) => {
         const vn = norm(v.store_name);
         const vTokens = searchTokens(v.store_name);
-        if (!vTokens.length) return false;
-        // Nombre completo (4+ letras) o TODOS los tokens del nombre por palabra.
-        if (vn.length >= 4 && (vn === tTokens.join(" ") || tTokens.join(" ").includes(vn))) return true;
-        return vTokens.every((vt) => tTokens.some((tt) => tokenHit(vt, tt)));
-      });
+        if (!vTokens.length || !tTokens.length) return { v, score: 0 };
+        const full = vn.length >= 4 && (vn === tTokens.join(" ") || tTokens.join(" ").includes(vn));
+        const hits = tTokens.filter((tt) => vTokens.some((vtk) => tokenHit(vtk, tt))).length;
+        const all = hits === tTokens.length;
+        return { v, score: full ? 100 : (all ? 20 : 0) + hits * 10 };
+      }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
+      const nameHit = ranked[0]?.v || null;
       if (nameHit) {
         const portalData2 = await fetchPortalMenu("");
         const storeInfo2 = (portalData2.vendors || portalData2.stores || []).find((s) => s.id === nameHit.id) || nameHit;
@@ -4032,6 +4062,10 @@ async function handlePortalInbound({ vendor, waId, body, waPhone, timestamp, age
         state.currentVendorAcceptClosed = storeInfo2.accept_orders_when_closed === true;
         state.currentVendorPrepMin = storeInfo2.prep_time_min ?? null;
         state.currentVendorDeliveryPrepMin = storeInfo2.delivery_prep_min ?? null;
+        state.currentVendorDeliveryFee = storeInfo2.delivery_fee ?? null;
+        state.currentVendorFreeDeliveryMin = storeInfo2.free_delivery_min ?? null;
+        state.currentVendorCashDiscountPct = storeInfo2.cash_discount_pct ?? null;
+        state.currentVendorHours = storeInfo2.hours ?? null;
         // Funnel: tienda seleccionada
         try { trackEvent(vendor.id, "funnel_store_selected", waId, { storeId: nameHit.id, storeName: nameHit.store_name }); } catch {}
         if (storeInfo2.store_open === false) {

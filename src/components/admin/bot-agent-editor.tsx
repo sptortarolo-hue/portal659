@@ -439,8 +439,11 @@ export function BotAgentEditor({ agentKey }: { agentKey: string }) {
                   body: JSON.stringify({ sessionId: chatSession, message: msg }),
                 });
                 const d = await r.json().catch(() => ({}));
+                if (!r.ok) throw new Error(d?.error || `HTTP ${r.status}`);
                 setChat((c) => [...c, { role: "bot", text: (d.replies || []).join("\n") || "(sin respuesta)" }]);
-              } catch { setChat((c) => [...c, { role: "bot", text: "Error al llamar al motor" }]); }
+              } catch (e) {
+                setChat((c) => [...c, { role: "bot", text: `Error al llamar al motor: ${String((e as any)?.message || e || "sin conexión")}` }]);
+              }
               finally { setSaving(false); }
             }}>
               <input className="flex-1 rounded-lg border border-border bg-background px-3 py-2 ts-body"

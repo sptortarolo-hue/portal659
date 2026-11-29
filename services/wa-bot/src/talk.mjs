@@ -43,7 +43,7 @@ export function summaryTextTone(state, vendor, exactTotal = null) {
     ? `💰 Total: $${Math.round(totalToShow).toLocaleString("es-AR")}${exactTotal != null ? "" : (estimate.aprox ? " (aprox.)" : "")}`
     : "";
   return [
-    `Tu pedido de *${vendor.store_name || "el comercio"}:`,
+    `Tu pedido de *${vendor.store_name || "el comercio"}*:`,
     lines,
     "",
     `${method} · ${payment}`,

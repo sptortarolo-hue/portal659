@@ -121,5 +121,26 @@ const text = (r) => (r.replies || []).join("\n");
   ok("5: pedido del portal creado en el comercio elegido", orderCalls === 1 && lastOrder?.vendorId === VENDOR.id);
 }
 
+// 6) Regresiones del transcript real: nombre parcial de tienda, vendor del
+//    fast-path y dirección con "a nombre de" en un solo mensaje.
+{
+  orderCalls = 0;
+  const portal = { ...VENDOR, id: "portal-v2b", slug: "portal659-bot" };
+  const wa = "5491100000006";
+  await clearState(portal.id, wa);
+  await handleInbound({ vendor: portal, waId: wa, body: "hola" });
+  await handleInbound({ vendor: portal, waId: wa, body: "2" });
+  let r = await handleInbound({ vendor: portal, waId: wa, body: "Tienda" });
+  ok("6: nombre parcial elige la tienda", /estás pidiendo de/i.test(text(r)) && /Tienda V2/.test(text(r)));
+  await handleInbound({ vendor: portal, waId: wa, body: "quiero 2 empanadas de carne" });
+  r = await handleInbound({ vendor: portal, waId: wa, body: "a domicilio" });
+  ok("6: fast-path no usa el vendor del portal", !/Portal 659 central/i.test(text(r)));
+  await handleInbound({ vendor: portal, waId: wa, body: "670 y 19 a nombre de Santiago" });
+  const st6 = await (await import("./src/state.mjs")).getState(portal.id, wa);
+  ok("6: dirección y nombre separados", st6.customerAddress === "670 y 19" && st6.customerName === "Santiago");
+  r = await handleInbound({ vendor: portal, waId: wa, body: "transferencia" });
+  ok("6: resumen con el nombre de la tienda elegida", /Tienda V2/.test(text(r)) && !/Portal 659 central/i.test(text(r)));
+}
+
 console.log(`\n=== ORDER V2: ${fails === 0 ? "TODO OK" : `${fails} FALLAS`} ===`);
 process.exit(fails ? 1 : 0);

@@ -63,6 +63,13 @@ export function extractContact(text, pending = []) {
     }
   }
 
+  // "670 y 19 a nombre de Santiago" → dirección + nombre en UN mensaje.
+  const named = t.match(/^(.{3,80}?)\s+a nombre de\s+(.{2,40})$/i);
+  if (named) {
+    out.customerAddress = named[1].trim().slice(0, 120);
+    out.customerName = named[2].trim();
+  }
+
   // Nombre suelto: sólo si el bot lo estaba preguntando y no parece producto
   // ni comando ni dirección.
   if (!out.customerName && pending.includes("name") && t.length <= 40 && !/\d/.test(t) && !NAME_STOP.test(t) && !FLOW_WORDS.test(t)) {

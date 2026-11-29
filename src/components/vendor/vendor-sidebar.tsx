@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import type { ConfigSectionStatus } from "@/components/dashboard/config-nav";
 import { PanelUiSwitch } from "@/components/panel-ui/panel-ui-switch";
+import { StoreSwitcher, type OwnerStore } from "@/components/vendor/store-switcher";
 import { useState, useEffect, useCallback } from "react";
 
 type Tab = "hoy" | "config" | "menu" | "orders" | "pedidos" | "mostrador" | "history" | "comanda" | "analytics" | "pos" | "mesas" | "caja" | "gastos" | "clientes" | "reviews" | "recetas" | "fiscal" | "inventario" | "galeria" | "promos" | "tarjetas" | "pantalla" | "servicios" | "taller";
@@ -50,6 +51,10 @@ interface VendorSidebarProps {
   storeName: string;
   storeLogo: string | null;
   storeSlug: string | null;
+  /** Multi-comercio: el switcher vive acá, no en la barra superior. */
+  ownerStores?: OwnerStore[];
+  activeVendorId?: string | null;
+  impersonating?: boolean;
   isGastro: boolean;
   isModa: boolean;
   isComercio?: boolean;
@@ -272,6 +277,9 @@ export default function VendorSidebar({
   storeName,
   storeLogo,
   storeSlug,
+  ownerStores = [],
+  activeVendorId = null,
+  impersonating = false,
   isGastro,
   isModa,
   isComercio = false,
@@ -512,6 +520,21 @@ export default function VendorSidebar({
             <X className="h-5 w-5" />
           </button>
         </div>
+
+        {/* Multi-comercio: el switcher sale de la barra superior (ahí
+            recortaba "Abrir caja") y vive acá, al alcance en la sidebar. */}
+        {ownerStores.length > 0 && (
+          <div className="border-b border-border px-3 py-2.5">
+            <p className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Mi comercio
+            </p>
+            <StoreSwitcher
+              stores={ownerStores}
+              activeId={activeVendorId}
+              impersonating={impersonating}
+            />
+          </div>
+        )}
 
         {/* Nav principal. Vista "new": grupos colapsables con Ventas siempre
             visible. Vista "classic": lista plana original. */}

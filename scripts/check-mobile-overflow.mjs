@@ -14,7 +14,7 @@ import { chromium } from "playwright";
 const BASE = process.env.MOBILE_CHECK_URL || "http://localhost:3000";
 const TOKEN = process.env.MOBILE_CHECK_TOKEN || "";
 const ADMIN_TOKEN = process.env.MOBILE_CHECK_ADMIN_TOKEN || "";
-const WIDTHS = [320, 360, 390];
+const WIDTHS = [320, 360, 390, 640, 768, 1024, 1280];
 const PUBLIC_ROUTES = [
   "/", "/buscar", "/comercios", "/barrio", "/mapa", "/planes", "/manuales",
   "/tienda/las-empanadas-de-maria", "/carta/las-empanadas-de-maria",
@@ -75,10 +75,22 @@ async function checkRoutes(ctx, routes, width) {
       if (await skip.count() && await skip.first().isVisible()) await skip.first().click();
       const bad = await page.evaluate(detect);
       const docWide = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
-      if (bad.length || docWide) {
+      /* Las filas del header no pueden scrollear: si lo hacen, algún control
+         (p. ej. "Abrir caja") queda fuera de pantalla. */
+      const headerBad = await page.evaluate(() =>
+        [...document.querySelectorAll("div")]
+          .filter((e) => {
+            const c = typeof e.className === "string" ? e.className : "";
+            const isHeaderRow = (c.includes("gap-1.5") && c.includes("min-w-0")) || (c.includes("xl:hidden") && c.includes("flex-wrap") && c.includes("pt-2"));
+            return isHeaderRow && e.getBoundingClientRect().width > 0 && e.scrollWidth > e.clientWidth + 1;
+          })
+          .map((e) => ({ cls: e.className.slice(0, 60), scrollW: e.scrollWidth, clientW: e.clientWidth })),
+      );
+      if (bad.length || docWide || headerBad.length) {
         failures++;
-        console.log(`FAIL ${width}px ${route} · scrollWidth excedido=${docWide} · elementos=${bad.length}`);
+        console.log(`FAIL ${width}px ${route} · scrollWidth excedido=${docWide} · elementos=${bad.length} · filas header=${headerBad.length}`);
         for (const b of bad.slice(0, 5)) console.log(`     ${b.tag} "${b.text}" right=${b.right} class="${b.cls}"`);
+        for (const h of headerBad) console.log(`     header "${h.cls}" scrollW=${h.scrollW} clientW=${h.clientW}`);
       } else {
         console.log(`ok   ${width}px ${route}`);
       }

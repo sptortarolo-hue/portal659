@@ -100,7 +100,7 @@ import { DeliveryToggle } from "@/components/vendor/delivery-toggle";
 import { PrepTimeControl } from "@/components/vendor/prep-time-control";
 import { PrinterStatus } from "@/components/vendor/printer-status";
 import { CashShiftPill } from "@/components/vendor/cash-shift-pill";
-import { StoreSwitcher, type OwnerStore } from "@/components/vendor/store-switcher";
+import { type OwnerStore } from "@/components/vendor/store-switcher";
 import { OfflineBanner } from "@/components/vendor/offline-banner";
 import { OfflineConflicts } from "@/components/vendor/offline-conflicts";
 import { usePendingSyncCount } from "@/hooks/use-online-status";
@@ -1856,6 +1856,9 @@ function VendorDashboardInner() {
         storeName={vendor.store_name}
         storeLogo={vendor.logo_url || vendor.image_url || null}
         storeSlug={vendor.slug}
+        ownerStores={previewSession ? [] : ownerStores}
+        activeVendorId={vendor?.id ?? null}
+        impersonating={!!impersonatingId}
         isGastro={isGastro}
         isModa={isModa}
         isComercio={isComercio}
@@ -1950,19 +1953,8 @@ function VendorDashboardInner() {
                 </div>
               </div>
 
-              {/* Switcher de tiendas (multi-comercio): en impersonación admin
-                  lista los comercios del dueño impersonado (cookie admin-as). */}
-              {/* En mobile el switcher va en la fila 2 (scrollable): acá no
-                  alcanza el espacio y recortaba el botón "Compartir". */}
-              {!previewSession && (
-                <div className="hidden sm:block">
-                  <StoreSwitcher
-                    stores={ownerStores}
-                    activeId={vendor?.id ?? null}
-                    impersonating={!!impersonatingId}
-                  />
-                </div>
-              )}
+              {/* El switcher de tiendas vive en la sidebar izquierda: acá
+                  ocupaba el espacio que necesitan los controles operativos. */}
 
               {/* Título de sección + contexto (mobile sin fecha: gana espacio) */}
               <div className="flex-1 min-w-0">
@@ -1971,8 +1963,9 @@ function VendorDashboardInner() {
                   <span className="hidden sm:inline">{todayLabel}</span>
                 </p>
               </div>
-              {/* Controles operativos en desktop (fila 1). El empleado no toca config: solo caja. */}
-              <div className="hidden sm:flex items-center gap-3">
+              {/* Controles operativos en desktop ancho (fila 1). En anchos
+                  intermedios bajan a la fila 2 para no recortar "Compartir". */}
+              <div className="hidden xl:flex items-center gap-3">
                 {!isEmployee && (
                   <>
                 <OpenToggle vendor={vendor} onSaved={(v) => setVendor(v)} />
@@ -2011,15 +2004,9 @@ function VendorDashboardInner() {
               </div>
             </div>
 
-            {/* Fila 2: controles operativos — solo mobile (empleado: solo caja) */}
-            <div className="flex sm:hidden items-center gap-2 overflow-x-auto pt-2">
-              {!previewSession && (
-                <StoreSwitcher
-                  stores={ownerStores}
-                  activeId={vendor?.id ?? null}
-                  impersonating={!!impersonatingId}
-                />
-              )}
+            {/* Fila 2: controles operativos hasta xl (empleado: solo caja).
+                Con flex-wrap nada queda fuera de pantalla: "Abrir caja" se ve. */}
+            <div className="flex xl:hidden flex-wrap items-center gap-2 pt-2">
               {!isEmployee && (
                 <>
               <OpenToggle vendor={vendor} onSaved={(v) => setVendor(v)} />

@@ -59,7 +59,11 @@ export function Navigation() {
         <div className="flex-1 min-w-0">
           <SearchBar />
         </div>
-        <InstallAppButton />
+        {/* En sm/md el botón de instalar (122px) dejaba el buscador en 0 y
+            corría el menú fuera de pantalla; vuelve recién en lg. */}
+        <div className="hidden lg:block">
+          <InstallAppButton />
+        </div>
         <NotificationBell />
         <button
           type="button"

@@ -1909,7 +1909,7 @@ function VendorDashboardInner() {
         <div className={`sticky top-14 sm:top-0 z-30 bg-background border-b border-border ${kitchenMode ? "sm:hidden" : ""}`}>
           <div className="px-3 sm:px-4 py-2 sm:py-2.5">
             {/* Fila 1: menú + título + compartir (+ controles en desktop) */}
-            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
               {/* Mobile hamburger */}
               <button
                 onClick={() => setSidebarOpen(true)}
@@ -1952,12 +1952,16 @@ function VendorDashboardInner() {
 
               {/* Switcher de tiendas (multi-comercio): en impersonación admin
                   lista los comercios del dueño impersonado (cookie admin-as). */}
+              {/* En mobile el switcher va en la fila 2 (scrollable): acá no
+                  alcanza el espacio y recortaba el botón "Compartir". */}
               {!previewSession && (
-                <StoreSwitcher
-                  stores={ownerStores}
-                  activeId={vendor?.id ?? null}
-                  impersonating={!!impersonatingId}
-                />
+                <div className="hidden sm:block">
+                  <StoreSwitcher
+                    stores={ownerStores}
+                    activeId={vendor?.id ?? null}
+                    impersonating={!!impersonatingId}
+                  />
+                </div>
               )}
 
               {/* Título de sección + contexto (mobile sin fecha: gana espacio) */}
@@ -2009,6 +2013,13 @@ function VendorDashboardInner() {
 
             {/* Fila 2: controles operativos — solo mobile (empleado: solo caja) */}
             <div className="flex sm:hidden items-center gap-2 overflow-x-auto pt-2">
+              {!previewSession && (
+                <StoreSwitcher
+                  stores={ownerStores}
+                  activeId={vendor?.id ?? null}
+                  impersonating={!!impersonatingId}
+                />
+              )}
               {!isEmployee && (
                 <>
               <OpenToggle vendor={vendor} onSaved={(v) => setVendor(v)} />

@@ -99,8 +99,8 @@ export default function AdminIaPage() {
         title="💰 Costos y cuota de IA"
         hint="Gasto real de todos los lugares donde el portal usa IA: bot de WhatsApp, extracción de facturas, playground y laboratorio."
         action={
-          <div className="flex items-center gap-2">
-            <div className="flex gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap gap-1">
               {[7, 30, 90].map((d) => <Chip key={d} active={days === d} onClick={() => setDays(d)}>{d} días</Chip>)}
             </div>
             <Button variant="outline" size="sm" onClick={() => load(days)} disabled={loading}>{loading ? "…" : "Actualizar"}</Button>

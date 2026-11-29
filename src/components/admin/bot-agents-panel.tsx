@@ -71,8 +71,8 @@ export function BotAgentsPanel() {
         title="🤖 Bot Studio"
         hint="Un agente por comercio + el central. Armalo acá, sin código y sin deploy."
         action={
-          <div className="flex items-center gap-2">
-            <div className="flex gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap gap-1">
               {(["all", "on", "off"] as const).map((f) => (
                 <Chip key={f} active={filter === f} onClick={() => setFilter(f)}>
                   {f === "all" ? `Todos (${agents.length})` : f === "on" ? `Activos (${active})` : `Apagados (${agents.length - active})`}

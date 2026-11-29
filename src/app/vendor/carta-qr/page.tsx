@@ -182,7 +182,17 @@ export default function CartaQrPage() {
     };
   }, [vendor, qrDataUrl, target, origin]);
 
-  const previewW = 400;
+  /* El cartel se dibuja con px fijos (satori/1:1). En pantalla se escala al
+     ancho disponible para que no se corte en mobile; la hoja de impresión
+     sigue usando printW/printH en mm. */
+  const [viewportW, setViewportW] = useState(400);
+  useEffect(() => {
+    const update = () => setViewportW(Math.max(240, Math.min(400, window.innerWidth - 40)));
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+  const previewW = viewportW;
   const previewH = Math.round((previewW * spec.pxH) / spec.pxW);
   const printW = spec.pageWmm * MM_TO_PX;
   const printH = spec.pageHmm * MM_TO_PX;

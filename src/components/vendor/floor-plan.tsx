@@ -642,7 +642,7 @@ export function FloorPlan({
           <span className="inline-block h-3 w-3 rounded-sm bg-red-400 ml-2" /> Ocupada
           <span className="inline-block h-3 w-3 rounded-sm bg-amber-400 ml-2" /> Reservada
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setMode("fit")}

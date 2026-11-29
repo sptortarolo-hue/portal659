@@ -325,7 +325,7 @@ export default function AdminDashboard() {
               portal659.com.ar{comerciosUrl}
             </p>
           </div>
-          <div className="flex gap-2 flex-shrink-0">
+          <div className="flex flex-wrap gap-2">
             <Button asChild variant="secondary" size="sm">
               <a href={comerciosUrl} target="_blank" rel="noopener noreferrer">
                 Ver página

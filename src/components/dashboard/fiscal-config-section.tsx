@@ -763,7 +763,7 @@ export function FiscalConfigSection({ defaultOpen = false }: { defaultOpen?: boo
                 className="w-full rounded-lg border border-input bg-background p-2 font-mono text-[10px] leading-tight"
               />
             </div>
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
               <Button type="button" size="sm" variant="outline" onClick={() => certFileRef.current?.click()}>
                 📄 Subir .crt
               </Button>

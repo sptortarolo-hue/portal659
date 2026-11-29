@@ -162,7 +162,7 @@ export default function PerfilPage() {
         <Button
           type="button"
           variant="destructive"
-          className="pv2-btn"
+          className="pv2-btn w-full max-w-full sm:w-auto"
           disabled={loggingOutAll}
           onClick={async () => {
             if (!window.confirm("¿Cerrar sesión en todos los dispositivos? Vas a tener que volver a entrar en cada uno.")) return;
@@ -174,7 +174,9 @@ export default function PerfilPage() {
             router.refresh();
           }}
         >
-          {loggingOutAll ? "Cerrando…" : "Cerrar sesión en todos los dispositivos"}
+          <span className="whitespace-normal text-left">
+            {loggingOutAll ? "Cerrando…" : "Cerrar sesión en todos los dispositivos"}
+          </span>
         </Button>
       </div>
     </main>

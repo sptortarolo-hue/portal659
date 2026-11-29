@@ -136,8 +136,8 @@ function PlanEditor({
   return (
     <div className={plan.popular ? "border-2 border-primary" : "border border-border"}>
       <div className="p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="font-display text-lg font-semibold">{plan.name}</span>
             {plan.popular && (
               <span className="rounded-full bg-primary text-primary-foreground text-[10px] font-bold px-2 py-0.5">

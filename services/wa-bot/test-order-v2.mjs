@@ -142,5 +142,24 @@ const text = (r) => (r.replies || []).join("\n");
   ok("6: resumen con el nombre de la tienda elegida", /Tienda V2/.test(text(r)) && !/Portal 659 central/i.test(text(r)));
 }
 
+// 7) Guard crítico: nunca confirmar un pedido vacío (bug de "Juan" tomado
+//    como producto → resumen $0 → "sí" creaba el pedido).
+{
+  orderCalls = 0;
+  const portal = { ...VENDOR, id: "portal-v2c", slug: "portal659-bot" };
+  const wa = "5491100000007";
+  await clearState(portal.id, wa);
+  await handleInbound({ vendor: portal, waId: wa, body: "hola" });
+  await handleInbound({ vendor: portal, waId: wa, body: "2" });
+  await handleInbound({ vendor: portal, waId: wa, body: "1" });
+  await handleInbound({ vendor: portal, waId: wa, body: "retirar" });
+  const nameReply = await handleInbound({ vendor: portal, waId: wa, body: "Juan" });
+  ok("7: 'Juan' se toma como nombre, no como producto", /Anotado, Juan/.test((nameReply.replies || []).join(" ")) && !/de cuál/.test((nameReply.replies || []).join(" ")));
+  const payReply = await handleInbound({ vendor: portal, waId: wa, body: "efectivo" });
+  ok("7: sin resumen de $0 con carrito vacío", !/Total: \$0/.test((payReply.replies || []).join(" ")));
+  const yesReply = await handleInbound({ vendor: portal, waId: wa, body: "sí" });
+  ok("7: NUNCA se crea un pedido vacío", orderCalls === 0 && !/Pedido confirmado/i.test((yesReply.replies || []).join(" ")));
+}
+
 console.log(`\n=== ORDER V2: ${fails === 0 ? "TODO OK" : `${fails} FALLAS`} ===`);
 process.exit(fails ? 1 : 0);

@@ -803,6 +803,16 @@ async function handleIdle({ vendor, text, state, replies, waId }) {
     return;
   }
 
+  // Nombre suelto cuando todavía no hay ítems ("retirar" → "Juan"): se guarda
+  // y se vuelve a pedir el producto, en vez de contarlo como miss.
+  const NAME_SHAPE_IDLE = /^[A-ZÁÉÍÓÚÑ][\p{L}'’-]{1,20}(?:\s+[A-ZÁÉÍÓÚÑ][\p{L}'’-]{1,20}){0,3}$/u;
+  if (!state.items.length && missingFields(state, vendor).includes("name") && t.length <= 40 && NAME_SHAPE_IDLE.test(t)) {
+    state.customerName = t;
+    state.handoffCount = 0;
+    replies.push(`👌 Anotado, ${t}. ¿Qué querés pedir?`);
+    return await persist(state, vendor.id, waId, replies);
+  }
+
   // Pedido: IA primero, reglas después.
   const products = await getMenu(vendor.id);
 
@@ -1270,6 +1280,16 @@ async function handleStep({ vendor, text, state, replies, waId }) {
       return;
     }
     if (RE_CONFIRM.test(t)) {
+      // GUARD CRÍTICO: jamás crear un pedido sin ítems. Antes un mensaje suelto
+      // ("Juan") podía quedar como producto pendiente y el "sí" confirmaba un
+      // pedido de $0.
+      if (!Array.isArray(state.items) || state.items.length === 0) {
+        state.step = "idle";
+        state.pendingProduct = null;
+        state.pendingVariant = null;
+        replies.push("Tu carrito está vacío 🙈. Decime qué querés pedir (ej: *2 empanadas de carne*) y armamos el pedido de nuevo.");
+        return await persist(state, vendor.id, waId, replies);
+      }
       // Cinturón y tirantes: nunca crear un pedido con campos obligatorios
       // faltantes (nombre, método, dirección si delivery). advanceAndAsk ya
       // filtra, pero esto evita pedidos incompletos si algo se escapa.
@@ -1449,6 +1469,19 @@ async function handleStep({ vendor, text, state, replies, waId }) {
   // Pasos method/address/name/payment: el mensaje puede traer TODO junto
   // ("envío a calle 5 123, Juan Pérez, transferencia"). Extraemos todo lo que falte.
   const products = await getMenu(vendor.id);
+
+  // El NOMBRE se captura ANTES del parseo de productos: si el bot preguntó
+  // "¿a nombre de quién?" y el cliente dice "Juan", eso NO es un producto
+  // pendiente de desambiguar (bug: armaba un pedido vacío y lo confirmaba).
+  const earlyFields = missingFields(state, vendor);
+  const NAME_SHAPE = /^[A-ZÁÉÍÓÚÑ][\p{L}'’-]{1,20}(?:\s+[A-ZÁÉÍÓÚÑ][\p{L}'’-]{1,20}){0,3}$/u;
+  if (!state.deliverySelectionPending && earlyFields.includes("name") && t.length <= 40 && NAME_SHAPE.test(t)) {
+    state.customerName = t;
+    state.pendingProduct = null;
+    state.handoffCount = 0;
+    advanceAndAsk(state, vendor, replies);
+    return await persist(state, vendor.id, waId, replies);
+  }
 
   // Pendiente: producto genérico a desambiguar ("quiero empanadas" → ¿cuál y cuántas?).
   if (state.pendingProduct) {
@@ -1974,6 +2007,12 @@ function advanceAndAsk(state, vendor, replies) {
     replies.push(`⚠️ *${state?.currentVendorName || vendor?.store_name || "El comercio"}* está cerrado ahora y no recibe pedidos hasta que abra.`);
     const link = storeLink(state, vendor);
     if (link) replies.push(`🔗 Mirá la vidriera: ${link}`);
+    return;
+  }
+  if (!Array.isArray(state.items) || state.items.length === 0) {
+    state.step = "idle";
+    state.pendingFields = [];
+    replies.push("Tu carrito está vacío. Mandame lo que quieras pedir, ej: *2 empanadas de carne*.");
     return;
   }
   const result = flowAdvance(state, vendor);
@@ -3308,6 +3347,32 @@ async function handlePortalInbound({ vendor, waId, body, waPhone, timestamp, age
       return await handoffHuman(vendor, waId, text, state);
     }
 
+    // — Respuestas honestas a preguntas fuera del catálogo (antes caían al
+    //   buscador de productos y tiraban una lista de "medias lunas" para
+    //   "envíos a la luna", o "chipas" para "venden nafta"). —
+    if (/^(gracias|muchas gracias|muy amable|genial|perfecto|oka?|vale|listo)[!¡., ]*$/i.test(text.trim())) {
+      replies.push("¡De nada! 🙌 Si querés seguir, escribí *comercios* o el número de una opción.");
+      return await persist(state, vendor.id, waId, replies);
+    }
+    if (/(?:env[ií]o|enviar|mandan?|hacen|hace)\s+(?:env[ií]os?\s+)?(?:a\s+)?(?:la\s+)?luna/i.test(text)) {
+      replies.push("Jaja, por ahora solo enviamos dentro de la zona 🌍. Escribí *2* para ver las tiendas abiertas.");
+      return await persist(state, vendor.id, waId, replies);
+    }
+    if (/(?:nafta|gasoil|combustible|gasolina)/i.test(text)) {
+      replies.push("No encontré nafta ni combustible en las tiendas de la zona. 🙌");
+      replies.push("Escribí *1* para buscar por rubro o *comercios* para ver todas.");
+      return await persist(state, vendor.id, waId, replies);
+    }
+    if (/(?:cripto|bitcoin|\bbtc\b|usdt|ethereum)/i.test(text) && /(?:pago|pagar|paga|aceptan|acepta|medio|forma)/i.test(text)) {
+      const pdCrypto = await fetchPortalMenu("");
+      const allCrypto = pdCrypto.vendors || pdCrypto.stores || [];
+      const targets = state.currentVendorId ? allCrypto.filter((s) => s.id === state.currentVendorId) : allCrypto;
+      const methods = [...new Set(targets.flatMap((s) => String(s.payment_methods || "").split(",").map((m) => m.trim()).filter(Boolean)))];
+      replies.push("No encontré pagos en cripto entre los comercios de la zona. 🙌");
+      replies.push(methods.length ? `Los medios que veo son: ${methods.slice(0, 6).join(", ")}. Confirmalo con el local.` : "Consultá los medios de pago directamente con el local.");
+      return await persist(state, vendor.id, waId, replies);
+    }
+
     // ———————————————————————————————————————————————————————————————————————
     // Capa 1 — MENÚ INFORMATIVO (solo si todavía no eligió tienda).
     // Regla de oro: sin state.currentVendorId el bot NO arma pedidos. Primero
@@ -3318,8 +3383,8 @@ async function handlePortalInbound({ vendor, waId, body, waPhone, timestamp, age
     if (!state.currentVendorId) {
       const _t = text.trim();
       const _low = _t.toLowerCase();
-      const GREETING_RE = /^(hola|holaa|buenas|buenos dias|buenos días|buenas tardes|buenas noches|buen dia|buen día|hey|hola!|qué tal|que tal|menu|menú|inicio|empezar|start)$/i;
-      const ALL_STORES_RE = /^(comercios|tiendas|negocios|locales|todas las tiendas|ver tiendas|ver todas las tiendas|lista de tiendas|listado|listado de tiendas|categor[ií]as|rubros|que tenés|qué tenés)$/i;
+      const GREETING_RE = /^(hola+|ola+|holis|buenas|buenos dias|buenos días|buenas tardes|buenas noches|buen dia|buen día|hey|hi|qué tal|que tal|ke tal|k tal|q tal|menu|menú|inicio|empezar|start)[!¡., ]*$/i;
+      const ALL_STORES_RE = /^(comercios|tiendas|negocios|locales|todas las tiendas|ver tiendas|ver todas las tiendas|lista de tiendas|listado|listado de tiendas|categor[ií]as|rubros|que ten[eé]s|qué ten[eé]s|que tienen|qué tienen|ke tieen|k tieen|ke tenes)[!¡?. ]*$/i;
       const OPEN_STORES_RE = /(abiert|qué hay|que hay|qué onda|que onda)/i;
       const B2B_RE = /(ten(?:go|és|es)\s+(?:un|mi)\s+(?:comercio|negocio|local|emprendimiento|pyme)|quiero sumar|sumar\s+(?:mi|un)\s+(?:comercio|negocio|local|tienda)|(?:doy|dar(?:me|se|lo)?)\s+de\s+alta|soy comerciante|soy emprendedor|emprendimiento propio|quiero publicar|publicar\s+mi\s+(?:comercio|negocio|producto)|vender en portal)/i;
       const hasStoreList = Array.isArray(state.portalVendorList) && state.portalVendorList.length > 0;
@@ -3993,7 +4058,7 @@ async function handlePortalInbound({ vendor, waId, body, waPhone, timestamp, age
         state.items = [];
         state.step = "idle";
         state._cleared = false;
-        replies.push("¿Querés pedir de otro comercio? Mandame el nombre del producto o escribí *comercios*.");
+        // handleStep ya invitó a pedir de otra tienda: no repetir el CTA.
       }
       return await persist(state, vendor.id, waId, replies);
     }
@@ -4178,6 +4243,14 @@ async function handlePortalInbound({ vendor, waId, body, waPhone, timestamp, age
         const prods = x.products.slice(0, 8).map((p) => `${p.name} $${p.price}`).join(", ");
         lines.push(`${i + 1}) *${x.vendor.store_name}* — ${prods}`);
       });
+      // Pregunta de PRECIO ("cuánto vale la cereza"): responder el precio,
+      // no largar un listado de comercios como si fuera una orden.
+      if (/\b(cuantos?|cuánto|cuanto|vale|cuesta|precio|sale)\b/i.test(text)) {
+        const found = list.flatMap((x) => x.products.slice(0, 5).map((p) => ({ ...p, store: x.vendor })));
+        replies.push(found.slice(0, 6).map((p) => `${p.name} — $${Number(p.price).toLocaleString("es-AR")} en *${p.store.store_name}*`).join("\n"));
+        replies.push("¿Querés pedir? Respondé el número o el nombre de la tienda. 🛒");
+        return await persist(state, vendor.id, waId, replies);
+      }
       // Detectar si la búsqueda fue por categoría (el texto coincide con una
       // categoría existente) para mostrar un encabezado más claro.
       const qTokens = searchTokens(text);

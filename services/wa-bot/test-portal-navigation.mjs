@@ -14,6 +14,7 @@ const STORE = {
   vertical: "comercio", rubro: "vivero", rubro_label: "Vivero",
   enabled: true, store_open: true, delivery_options: "ambos",
   transfer_alias: "alias.vivero", transfer_cbu: null,
+  payment_methods: "Efectivo, Transferencia",
 };
 const PRODUCTS = [
   { id: "aran", name: "Arandano", price: 40000, category: "Frutales", modifiers: [] },
@@ -24,6 +25,7 @@ const PRODUCTS = [
   { id: "limp", name: "Limón Paraguayo", price: 40000, category: "Frutales", modifiers: [] },
   { id: "limv", name: "Limón Variegado", price: 40000, category: "Frutales", modifiers: [] },
   { id: "pom", name: "Pomelo Rosado", price: 30000, category: "Frutales", modifiers: [] },
+  { id: "cer", name: "Cerezas 🍒", price: 6000, category: "Frutales", modifiers: [] },
   { id: "cone", name: "Conejito Doble", price: 1500, category: "Plantines de Flor", modifiers: [] },
   { id: "cos", name: "Cosmos", price: 1500, category: "Plantines de Flor", modifiers: [] },
   { id: "gaz", name: "Gazania", price: 2500, category: "Plantines de Flor", modifiers: [] },
@@ -97,6 +99,27 @@ r = await send("efectivo");
 ok("resumen pregunta si agrega algo más de la tienda", /¿Sumo algo más de \*Vivero Mburucuyá\*/.test(r));
 await send("sí");
 ok("pedido creado en la tienda elegida", orderCalls === 1 && lastOrder?.vendorId === STORE.id);
+
+// 7) Preguntas fuera de catálogo / typos / precio / despedida (otra sesión).
+{
+  const wa2 = "5491100000098";
+  await clearState(PORTAL.id, wa2);
+  const send2 = async (body) => (await handleInbound({ vendor: PORTAL, waId: wa2, body })).replies.join("\n");
+  r = await send2("ola");
+  ok("typo 'ola' saluda y muestra menú", /Hola/.test(r) && /Buscar por rubro/.test(r) && !/No encontré/.test(r));
+  r = await send2("ke tieen");
+  ok("'ke tieen' muestra tiendas/rubros", /Vivero Mburucuyá|Tiendas de tu zona|rubro/i.test(r) && !/No encontré/.test(r));
+  r = await send2("hacen envíos a la luna?");
+  ok("envío a la luna: respuesta honesta", /Jaja|dentro de la zona/i.test(r) && !/Café en Grano|Media luna/.test(r));
+  r = await send2("puedo pagar en cripto?");
+  ok("cripto: dice que no", /No encontré pagos en cripto/i.test(r));
+  r = await send2("venden nafta?");
+  ok("nafta: dice que no", /No encontré nafta/i.test(r) && !/chipas|Americano/.test(r));
+  r = await send2("cuantos vale la cereza");
+  ok("pregunta de precio responde precio", /Cerezas/.test(r) && /\$6\.000/.test(r));
+  r = await send2("gracias");
+  ok("gracias: cierre amable", /De nada/i.test(r) && !/No te entendí/.test(r));
+}
 
 console.log(`\n=== PORTAL NAVIGATION: ${fails === 0 ? "TODO OK" : `${fails} FALLAS`} ===`);
 process.exit(fails ? 1 : 0);

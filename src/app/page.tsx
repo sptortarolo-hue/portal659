@@ -463,13 +463,34 @@ export default async function HomePage() {
                 </div>
               </div>
             </div>
-            {/* Phone mockup */}
+            {/* Phone mockup with real screenshot */}
             <div className="flex-shrink-0 w-[180px] sm:w-[220px]">
               <div className="relative mx-auto w-full aspect-[9/19] rounded-[2.5rem] border-4 border-white/20 bg-white/10 backdrop-blur-sm shadow-2xl overflow-hidden">
-                <div className="absolute top-0 left-1/2 -translate-x-1/2 w-24 h-5 bg-black/30 rounded-b-2xl z-10" />
-                <div className="w-full h-full flex items-center justify-center text-white/40 text-xs text-center p-4">
-                  Portal 659
+                {/* Notch */}
+                <div className="absolute top-0 left-1/2 -translate-x-1/2 w-20 h-6 bg-black rounded-b-2xl z-20" />
+                {/* Status bar overlay */}
+                <div className="absolute top-0 left-0 right-0 z-10 flex items-center justify-between px-6 pt-1.5 text-white text-[10px] font-medium">
+                  <span>9:41</span>
+                  <div className="flex items-center gap-1">
+                    <svg className="h-3 w-3" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M12 21l-12-18h24z" transform="rotate(180 12 12)" />
+                    </svg>
+                    <svg className="h-3 w-3" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z" />
+                    </svg>
+                    <svg className="h-3 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <rect x="1" y="6" width="18" height="12" rx="2" ry="2" fill="none" stroke="currentColor" strokeWidth="2" />
+                      <rect x="3" y="8" width="12" height="8" rx="1" />
+                      <path d="M21 10v4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                    </svg>
+                  </div>
                 </div>
+                <img
+                  src="/playstore-screenshots/app-home-phone.jpg"
+                  alt="Portal 659 en tu celular"
+                  className="w-full h-full object-cover object-top"
+                  loading="lazy"
+                />
               </div>
             </div>
           </div>

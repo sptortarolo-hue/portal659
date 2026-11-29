@@ -418,6 +418,64 @@ export default async function HomePage() {
         </section>
       )}
 
+      {/* Descargá la app */}
+      <section className="container mx-auto px-4 py-10" id="descarga-app">
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-primary to-primary/80 p-6 sm:p-10">
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_30%,rgba(163,230,53,0.2),transparent_50%)]" />
+          <div className="relative z-10 flex flex-col md:flex-row items-center gap-8 md:gap-12">
+            {/* Texto + CTA */}
+            <div className="flex-1 text-center md:text-left">
+              <p className="text-xs font-semibold tracking-widest uppercase text-sun mb-3">
+                Para tu celular
+              </p>
+              <h2 className="font-display text-2xl sm:text-3xl font-semibold text-white max-w-2xl mx-auto md:mx-0">
+                Descargá la app de Portal 659
+              </h2>
+              <p className="mt-3 text-sm sm:text-base text-white/80 max-w-xl mx-auto md:mx-0">
+                Todos los comercios de tu barrio en tu celular. Pedí, seguí tu pedido y más.
+              </p>
+              <div className="mt-6 flex flex-col sm:flex-row items-center gap-4 justify-center md:justify-start">
+                {/* Official Google Play badge */}
+                <a
+                  href="https://play.google.com/store/apps/details?id=ar.portal659.app"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Descargar en Google Play"
+                >
+                  <img
+                    src="https://play.google.com/intl/en_us/badges/static/images/badges/es-419_badge_web_generic.png"
+                    alt="Disponible en Google Play"
+                    width="180"
+                    height="53"
+                    className="h-[53px] w-auto"
+                  />
+                </a>
+                {/* QR code for desktop visitors */}
+                <div className="hidden md:flex flex-col items-center gap-1">
+                  <img
+                    src="https://api.qrserver.com/v1/create-qr-code/?size=96x96&data=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dar.portal659.app"
+                    alt="QR para descargar la app"
+                    width="96"
+                    height="96"
+                    className="rounded-lg bg-white p-1"
+                  />
+                  <span className="text-[10px] text-white/60">Escaneá con tu celular</span>
+                </div>
+              </div>
+            </div>
+            {/* Phone mockup */}
+            <div className="flex-shrink-0 w-[180px] sm:w-[220px]">
+              <div className="relative mx-auto w-full aspect-[9/19] rounded-[2.5rem] border-4 border-white/20 bg-white/10 backdrop-blur-sm shadow-2xl overflow-hidden">
+                <div className="absolute top-0 left-1/2 -translate-x-1/2 w-24 h-5 bg-black/30 rounded-b-2xl z-10" />
+                <div className="w-full h-full flex items-center justify-center text-white/40 text-xs text-center p-4">
+                  Portal 659
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* CTA vendor al final */}
       <section className="container mx-auto px-4 py-12 sm:py-16">
         <div className="pv2-cta relative overflow-hidden px-6 py-10 sm:px-10 sm:py-14 text-center">

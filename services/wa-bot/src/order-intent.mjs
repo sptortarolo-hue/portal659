@@ -26,10 +26,19 @@ function looksLikePersonName(value, products) {
   if (!s || s.length < 2 || s.length > 60) return false;
   if (!/[a-záéíóúñ]/i.test(s)) return false;
   const n = norm(s);
-  // "sticker", "milanesa", "coca": son productos, no personas.
+  // "sticker", "milanesa", "coca": son productos, no personas. Rechazar
+  // también frases con verbos de pedido que el fallback de reglas confunde
+  // con nombres ("agregá otra coca" → nombre "agregá otra coca").
+  if (/\b(quiero|quisiera|dame|trae|agrega|agreg[áa]|suma|sum[áa]|pedir|comprar|retiro|envio|envío|efectivo|transferencia|solo|mejor|sac[áa]|quita)\b/i.test(s)) return false;
+  const prodTokens = new Set(
+    products.flatMap((p) => norm(p.name).split(" ").filter((t) => t.length >= 3))
+  );
+  if (n.split(" ").some((t) => t.length >= 3 && prodTokens.has(t))) return false;
   return !products.some((p) => {
     const pn = norm(p.name);
-    return pn === n || (n.length <= 14 && pn.includes(n));
+    // Palabra completa: antes "Ana" se descartaba porque "empANAdA" contenía
+    // el substring. Los nombres cortos son perfectamente válidos.
+    return pn === n || (n.length >= 4 && new RegExp(`\\b${n}\\b`).test(pn));
   });
 }
 

@@ -34,9 +34,28 @@ cd services/wa-bot
 cp .env.example .env   # setear WA_BOT_SECRET, DATABASE_URL, UPSTASH_*, LLM_API_KEY
 npm install
 npm start             # escucha :8792 (WS /wa + GET /health)
+npm test              # suite completa de regresión (15 archivos)
 ```
 
 Se despliega con Docker (`docker-compose.yml` → servicio `wabot`, `mem_limit: 256m`).
+
+### Núcleo de pedidos (refactor)
+
+El flujo de toma de pedido quedó separado del adaptador de WhatsApp:
+
+- `src/order-cart.mjs` — única representación de línea y operaciones del carrito
+  (kg decimales, modificadores por identidad real, add/setQty/remove).
+- `src/understand.mjs` — parser único (reglas + LLM opcional) que devuelve un
+  solo contrato; `src/catalog-match.mjs` resuelve `offerId`/`variantId`.
+- `src/order-flow.mjs` — reducer puro: `missingFields`, `applyParsed`, `advance`.
+- `src/replies.mjs` — copy del resumen, preguntas y total estimado.
+- `src/bot.mjs` — adaptador (config, dedup/handoff, portal informativo).
+
+El default de los comercios sigue siendo **conserje** (`BOT_TAKE_ORDERS=0` o
+`bot_agents.mode='concierge'`): saludan y derivan a una persona. Para tomar
+pedidos se activa `mode='orders'` por comercio en Bot Studio. El bot central
+(número del portal) mantiene su capa informativa y toma pedidos de una tienda
+por vez. `test-order-v2.mjs` cubre los 5 escenarios de aceptación sin LLM.
 
 ## Relay (Go) — compilar para Android
 

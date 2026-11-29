@@ -5,9 +5,14 @@ import { getState, setState, clearState, forEachConversation } from "./state.mjs
 import { getMenu, getMenuSync, getMenuWithStatus, matchProduct, matchAllProducts, normalizeForMatch, menuSummary } from "./menu.mjs";
 import { normalizeDraftItem, isValidDraftItem } from "./draft.mjs";
 import { sanitizeParsed, upsertItems } from "./order-intent.mjs";
-import { greetingTextTone, summaryTextTone, pendingQuestionsTone, lowConfidenceTone, reorderTone, confirmTone, noMatchTone, answerTone, portalNavFooter } from "./talk.mjs";
-import { parseWithLlm, parseByRules, normalizeEs, extractFromText, bareName, stripAddVerb,
-classifyIntent, llmStats } from "./nlu.mjs";
+import { resolveOfferIds, matchVariant } from "./catalog-match.mjs";
+import { understandMessage } from "./understand.mjs";
+import { applyItems, replaceItems, itemKey } from "./order-cart.mjs";
+import { missingFields as flowMissingFields, advance as flowAdvance, applyParsed as flowApplyParsed, STEP } from "./order-flow.mjs";
+import { pendingQuestions, summaryText, orderTotalEstimate, itemDisplay, portalNavFooter, lowConfidenceTone } from "./replies.mjs";
+import { greetingTextTone, reorderTone, confirmTone, noMatchTone, answerTone } from "./talk.mjs";
+import { parseByRules, normalizeEs, extractFromText, bareName,
+llmStats } from "./nlu.mjs";
 import { saveCorrection } from "./learning.mjs";
 import { trackEvent, trackMessage } from "./telemetry.mjs";
 import { getClientByVendor, sendText, sendTyping, sendPaused, sendImage, sendDocument } from "./relay.mjs";
@@ -87,6 +92,13 @@ function acceptsTransfer(vendor) {
  *  persona y el bot callaba 30 min (silencio ante Juan/efectivo/sí). */
 function applyFlowFastPath(state, vendor, text, replies) {
   const t = String(text || "").trim();
+  // SÓLO respuestas puras de método/pago ("retiro", "efectivo", "envío,
+  // transferencia"). Un mensaje combinado ("quiero 2 empanadas, envío a
+  // calle 5 123") debe seguir al parser: antes el fast-path se lo tragaba y
+  // el carrito quedaba vacío (causa de los pedidos que nunca se creaban).
+  const FLOW_TOKEN = /^(retiro|retirar|paso por|voy por|busco|envío|envio|delivery|domicilio|despachen|efectivo|cash|transferencia|transferir|cbu|alias|mercadopago|mp)$/i;
+  const parts = t.split(/[,;]\s*/).map((s) => s.replace(/[.!]+$/, "").trim()).filter(Boolean);
+  if (!parts.length || parts.length > 2 || !parts.every((p) => FLOW_TOKEN.test(p))) return false;
   let changed = false;
   if (RE_PICKUP.test(t)) { state.method = "pickup"; changed = true; }
   else if (RE_DELIVERY.test(t)) { state.method = "delivery"; changed = true; }
@@ -179,64 +191,8 @@ function trackUrl(token) {
 // Entrada principal
 // ———————————————————————————————————————————————————————————————————————————
 
-// Los parsers (LLM y reglas) devuelven items { name, qty, modifiers } SIN id.
-// El API de pedido exige `offerId` (pricing.ts resuelve por id, no por nombre).
-// Acá se enriquecen los items con el offerId REAL del menú, matcheando el
-// nombre contra los productos disponibles. Sin esto, CADA pedido confirmado
-// fallaba con "Uno de los productos ya no está disponible" (pricing.ts).
-function resolveOfferIds(products, items) {
-  if (!Array.isArray(items)) return [];
-  return items
-    .map((p) => {
-      const prod =
-        (p.offerId && products.find((x) => String(x.id) === String(p.offerId))) ||
-        matchProduct(products, p.name);
-      const variant = prod ? matchVariant(prod, p) : null;
-      const normalized = normalizeDraftItem(p);
-      return {
-        offerId: prod?.id || p.offerId || p.id,
-        variantId: variant?.id,
-        price: prod?.price != null ? Number(prod.price) : (p.price != null ? Number(p.price) : null),
-        name: p.name,
-        qty: normalized.qty,
-        unit: normalized.unit,
-        weightKg: normalized.weightKg,
-        modifiers: Array.isArray(p.modifiers) ? p.modifiers : [],
-        said: p.said,
-        variant: p.variant,
-        comboMembers: p.comboMembers || p.combo_members || null,
-      };
-    })
-    .filter((p) => p.offerId);
-}
-
-/** Matchea la variante (color/talle) de un item contra las variantes reales
- *  del producto. Tolerante a género/acento ("negra"→negro). Solo productos con
- *  variantes; sin match → null (producto genérico, el server cobra precio base). */
-function matchVariant(product, item) {
-  if (!Array.isArray(product?.variants) || !product.variants.length) return null;
-  const v = item?.variant || {};
-  const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[^a-z0-9]/g, "").trim();
-  const color = norm(v.color);
-  const talle = norm(v.talle);
-  if (!color && !talle) return null;
-  let found = null;
-  if (color && talle) {
-    found = product.variants.find((x) => norm(x.color) === color && norm(x.talle) === talle);
-    if (!found) found = product.variants.find((x) => norm(x.color).includes(color) && norm(x.talle) === talle);
-    if (!found) found = product.variants.find((x) => norm(x.color) === color && norm(x.talle).includes(talle));
-  }
-  if (!found && color) {
-    found = product.variants.find((x) => norm(x.color) === color);
-    if (!found) found = product.variants.find((x) => norm(x.color).includes(color) || color.includes(norm(x.color)));
-  }
-  if (!found && talle) {
-    found = product.variants.find((x) => norm(x.talle) === talle);
-  }
-  return found?.id ? found : null;
-}
-
-// (enrichParsed eliminado: parseItems hace la resolución de offerIds internamente)
+// El enriquecimiento offerId/variantId vive en ./catalog-match.mjs y el parser
+// unificado en ./understand.mjs. Este archivo es sólo el adaptador de WhatsApp.
 
 // Teléfono real: el relay manda SenderAlt (el teléfono del emisor cuando el
 // chat es LID — los no-contactos llegan como xxxxx@lid sin teléfono). Gana
@@ -288,6 +244,8 @@ export async function handleInbound({ vendor, waId, body, waPhone, timestamp, ag
     state._agentTemperature = cfg.temperature;
     state._agentMaxTokens = cfg.maxTokens;
     state._agentMemoryLimit = cfg.memoryLimit;
+    state._agentGreeting = cfg.greeting || null;
+    state._agentHandoffPhone = cfg.handoffPhone || null;
   }
   if (!Array.isArray(state.history)) state.history = [];
   // El teléfono real del relay actualiza un lid: previo (el primer mensaje
@@ -459,79 +417,18 @@ function llmCtx(state, vendor) {
   };
 }
 
-/** Parseo de ítems con tres capas de robustez:
- *  1) `stripAddVerb`: "falta la pastafrola" → "pastafrola" (intención explícita de agregar, nunca re-preguntar pago).
- *  2) LLM primero (si está), reglas como cobertura universal.
- *  3) RECONCILIACIÓN: las reglas siempre corren después — lo que el LLM dropea entra por reglas. */
+/** Adaptador del parser unificado. Toda la lógica de LLM + reglas + sanitizado
+ *  vive en ./understand.mjs; este wrapper conserva la firma histórica. */
 async function parseItems(state, vendor, text, products) {
-  const t = String(text || "").trim();
-  const stripped = stripAddVerb(t);
-  const textForParse = stripped && stripped !== t ? stripped : t;
-  const llmOrRules = async (s) =>
-    (await parseWithLlm(s, products, llmCtx(state, vendor)).catch(() => null)) || parseByRules(s, products);
-  let parsed = await llmOrRules(textForParse);
-  // Si el strip no aportó items, reintentar con el texto original íntegro.
-  if (!parsed?.items?.length && textForParse !== t) parsed = await llmOrRules(t);
-  // Reconciliación LLM ↔ reglas: lo que el LLM no vio, lo suman las reglas.
-  try {
-    const rulesParsed = parseByRules(textForParse, products);
-    if (rulesParsed?.items?.length) {
-      const have = new Set();
-      for (const p of (parsed?.items || [])) {
-        if (p?.offerId || p?.id) have.add(`id:${p.offerId || p.id}`);
-        if (p?.name) have.add(`name:${normalizeEs(p.name)}`);
-        if (p?.said) have.add(`name:${normalizeEs(p.said)}`);
-      }
-      const merged = [...(parsed?.items || [])];
-      for (const ri of rulesParsed.items) {
-        const rid = String(ri?.offerId || ri?.id || "");
-        const nameKey = ri?.said ? `name:${normalizeEs(ri.said)}` : (ri?.name ? `name:${normalizeEs(ri.name)}` : null);
-        const dup = (rid && have.has(`id:${rid}`))
-          || (nameKey && have.has(nameKey))
-          || (ri?.name && have.has(`name:${normalizeEs(ri.name)}`));
-        if (dup) continue;
-        merged.push(ri);
-        if (rid) have.add(`id:${rid}`);
-        if (nameKey) have.add(nameKey);
-      }
-      if (merged.length !== (parsed?.items || []).length) {
-        const added = merged.length - (parsed?.items || []).length;
-        console.log(`[bot] reconcile: LLM=${parsed?.items?.length ?? 0} → +${added} por reglas`);
-        try { trackEvent(vendor.id, "llm_miss_fixed", undefined, { added }); } catch {}
-        parsed = { ...(parsed || {}), items: merged, op: parsed?.op || "add" };
-      }
-    }
-  } catch (e) {
-    console.error(`[bot] reconcile fail: ${e?.message}`);
-  }
-  if (!parsed) return null;
-  // Contrato estricto: el LLM propone, acá se valida ANTES de tocar el estado.
-  // Sin esto un producto se guardaba como nombre del cliente y un parse parcial
-  // reemplazaba el carrito (bugs reportados desde WhatsApp).
-  parsed = sanitizeParsed(parsed, {
-    text: t,
+  const pending = missingFields(state, vendor);
+  return understandMessage({
+    text,
     products,
-    cart: state.items,
-    pending: missingFields(state, vendor),
+    state,
+    vendor,
+    ctx: llmCtx(state, vendor),
+    pending,
   });
-  parsed.items = resolveOfferIds(products, parsed.items);
-  // Sanitized audit event: NO datos de contacto (dirección, nombre, teléfono),
-  // solo la intención y los ítems con qty. Adeceo para meter en analytics:
-  try {
-    const tool = parsed.reasoning === 'tool:create_order' ? 'create_order'
-      : parsed.reasoning === 'tool:not_an_order' ? 'not_an_order'
-      : (parsed.__llm ? 'llm' : 'rules');
-    trackEvent(vendor.id, "llm_tool_call", waId, {
-      tool,
-      intent: parsed.intent || null,
-      items: (parsed.items || []).map((i) => ({ name: i?.name, qty: i?.qty })).slice(0, 20),
-      stage: state.step || 'idle',
-      provider: parsed.__llm ? 'llm' : 'rules',
-      // Cheap count of LLM calls that needed rules reconciliation (signal for tuning).
-      reconciled: parsed.items && parsed.reasoning?.startsWith('tool:') ? 0 : 1,
-    });
-  } catch {}
-  return parsed;
 }
 
 // ———————————————————————————————————————————————————————————————————————————
@@ -826,7 +723,7 @@ async function handleIdle({ vendor, text, state, replies, waId }) {
       replies.push(portalNavFooter());
       return await persist(state, vendor.id, waId, replies);
     }
-    const products = await getMenu(vendor.currentVendorId);
+    const products = await getMenu(state.currentVendorId || vendor.id);
     if (products.length === 0) {
       replies.push("Esta tienda no tiene productos cargados todavía.");
       replies.push(portalNavFooter());
@@ -843,7 +740,10 @@ async function handleIdle({ vendor, text, state, replies, waId }) {
   // preguntas pendientes, nunca el mismo texto otra vez.
   if (!state.welcomed && RE_GREETING.test(text) && text.length < 40) {
     state.welcomed = true;
-    replies.push(greetingText(vendor));
+    const configured = state._agentGreeting
+      ? String(state._agentGreeting).replace(/\{store\}/g, vendor.store_name || "el comercio")
+      : null;
+    replies.push(configured || greetingText(vendor));
     return;
   }
   if (RE_GREETING.test(text) && text.length < 40 && state.welcomed) {
@@ -914,7 +814,10 @@ async function handleIdle({ vendor, text, state, replies, waId }) {
     state.welcomed = true;
     // Operaciones del LLM (op:"add" por defecto si no viene).
     // setQty: el cliente reemplazó todo el carrito ("solo X", "mejor X", "nada más").
-    if (parsed.op === "setQty") {
+    // Una re-declaración ambigua ("solo 3 empanadas", con 2 gustos) se
+    // desambigua ANTES de aplicar setQty: si se aplicara acá se elegiría el
+    // primer producto y se perdería la pregunta (test de regresión M4).
+    if (parsed.op === "setQty" && ambiguousItems(products, parsed.items).length === 0) {
       applyParsed(state, parsed, waId);
       state.handoffCount = 0;
       if (maybeAskRequiredMods(state, products, replies)) return;
@@ -957,7 +860,10 @@ async function handleIdle({ vendor, text, state, replies, waId }) {
         if (options[0].variants && options[0].variants.length > 0 && !matchedVar) {
           if (askVariant(state, options[0], replies, vendor)) return await persist(state, vendor.id, waId, replies);
         }
-        attachChosen(state, options[0], pp.qty, soloAmbiguo && !shouldMerge0, pp);
+        // Con verbo de suma, la qty se ACUMULA sobre la línea existente;
+        // attachChosen por defecto SETea, así que le pasamos el total.
+        const existente = state.items.find((i) => String(i.offerId) === String(options[0].id));
+        attachChosen(state, options[0], shouldMerge0 ? (Number(existente?.qty || 0) + pp.qty) : pp.qty, soloAmbiguo && !shouldMerge0, pp);
         state.handoffCount = 0;
         if (maybeAskRequiredMods(state, products, replies)) return;
         advanceAndAsk(state, vendor, replies);
@@ -993,7 +899,8 @@ async function handleIdle({ vendor, text, state, replies, waId }) {
             const pricePart = v.price != null ? ` — $${Number(v.price).toLocaleString("es-AR")}` : "";
             return `${i + 1}️⃣ ${colorPart}${tallePart}${pricePart}`;
           });
-          replies.push(`🥟 ${p.name} — ¿qué variante querés?\n${variantLines.join("\n")}\n\nRespedí el número de la variante, ej: *"1"* o *"negra talle M"*.${extra}`);
+          const pendingExtra = state.pendingFields?.length ? "\n\n" + pendingQuestions(state) : "";
+          replies.push(`🥟 ${p.name} — ¿qué variante querés?\n${variantLines.join("\n")}\n\nRespondé el número de la variante, ej: *"1"* o *"negra talle M"*.${pendingExtra}`);
           return await persist(state, vendor.id, waId, replies);
         }
         itemsToAdd.push(p);
@@ -1231,7 +1138,7 @@ async function handleStep({ vendor, text, state, replies, waId }) {
       replies.push(portalNavFooter());
       return await persist(state, vendor.id, waId, replies);
     }
-    const products = await getMenu(vendor.currentVendorId);
+    const products = await getMenu(state.currentVendorId || vendor.id);
     if (products.length === 0) {
       replies.push("Esta tienda no tiene productos cargados todavía.");
       replies.push(portalNavFooter());
@@ -1307,7 +1214,7 @@ async function handleStep({ vendor, text, state, replies, waId }) {
         state.pendingVariant = null;
         state.handoffCount = 0;
         const talleStr = chosenVariant.talle ? ` talle ${chosenVariant.talle}` : '';
-        replies.push(`✅ Agregué: ${pv.name} ${chosenVariant.color || ''}${talleStr} ×${pv.qty}`);
+        replies.push(`✅ Agregué: ${pv.productName || pv.name} ${chosenVariant.color || ''}${talleStr} ×${pv.qty}`);
         // Mostrar resumen actual y seguir con el flujo
         if (maybeAskRequiredMods(state, products, replies)) return;
         advanceAndAsk(state, vendor, replies);
@@ -1777,7 +1684,7 @@ async function handleStep({ vendor, text, state, replies, waId }) {
     got = true;
     // Operaciones del LLM (op:"add" por defecto si no viene).
     // setQty: el cliente reemplazó todo el carrito ("solo X", "mejor X").
-    if (parsed.op === "setQty") {
+    if (parsed.op === "setQty" && ambiguousItems(products, parsed.items).length === 0) {
       applyParsed(state, parsed, waId);
       state.handoffCount = 0;
       if (maybeAskRequiredMods(state, products, replies)) return;
@@ -1834,7 +1741,8 @@ async function handleStep({ vendor, text, state, replies, waId }) {
       applyContactFields(state, parsed);
       const options = matchAllProducts(products, bareName(pp.said) || pp.said);
       if (options.length === 1) {
-        attachChosen(state, options[0], pp.qty, soloAmbiguo && !shouldMerge, pp);
+        const existente = state.items.find((i) => String(i.offerId) === String(options[0].id));
+        attachChosen(state, options[0], shouldMerge ? (Number(existente?.qty || 0) + pp.qty) : pp.qty, soloAmbiguo && !shouldMerge, pp);
         state.handoffCount = 0;
         if (maybeAskRequiredMods(state, products, replies)) return;
         advanceAndAsk(state, vendor, replies);
@@ -1896,7 +1804,7 @@ async function handleStep({ vendor, text, state, replies, waId }) {
 
   // ——— Heurísticas de reglas (el LLM gratis suele estar caído/429) ———
   // Verbos de edición: jamás capturar como nombre/dirección ("sacá la empanada").
-  const EDIT_VERB = /^(sacame|sacá|saca|quitame|quita|quitá|sacale|sacales|elimina|eliminá|borra|borrá|sin|pon[eé]|cambi[aá]|modific[aá]|ajust[aá]|poneme|ponme|modificar|cambiar|editar)(?=\s|$|[.,!])/i;
+  const EDIT_VERB = /^(sacame|sacá|saca|quitame|quita|quitá|sacale|sacales|elimina|eliminá|borra|borrá|sin|pon[eé]|cambi[aá]|modific[aá]|ajust[aá]|poneme|ponme|modificar|cambiar|editar|agreg|sum|trae|quiero|quisiera|dame|pedir|compr)/i;
   // 1) Nombre: cuando falta, el texto es corto, sin dígitos (una dirección las
   //    tiene) y no es una consigna propia del flujo → tomarlo como nombre.
   if (!got && fieldsNow.includes("name") && t.length < 40 && !/\d/.test(t) && !RESPUESTAS_FLUJO.test(t) && !RE_MENU.test(t) && !EDIT_VERB.test(t)) {
@@ -2014,80 +1922,32 @@ function parseCatalogQtyPicks(text, catalogLen) {
   return { picks, hasQty, leftoversOk: leftovers.length <= 1 };
 }
 
+/** Adaptador de transición: el reducer decide el paso, acá se arma el texto
+ *  con el copy centralizado en replies.mjs. */
 function advanceAndAsk(state, vendor, replies) {
   // Gate de negocio: espejo de order-service (cerrado sin toggle = no pedido).
-  // Antes el bot armaba el carrito y el POST terminaba en 409.
   if (closedForOrder(state, vendor)) {
-    state.step = "idle";
+    state.step = STEP.IDLE;
     replies.push(`⚠️ *${state?.currentVendorName || vendor?.store_name || "El comercio"}* está cerrado ahora y no recibe pedidos hasta que abra.`);
     const link = storeLink(state, vendor);
     if (link) replies.push(`🔗 Mirá la vidriera: ${link}`);
     return;
   }
-  const missing = missingFields(state, vendor);
-
-  // Si quedó un producto pendiente de aclarar, esa es la única pregunta que falta.
-  if (state.pendingProduct) {
-    state.step = "flow";
-    state.pendingFields = missing;
-    replies.push(pendingProductAsk(state));
-    return;
-  }
-
-  if (missing.length === 0) {
-    // Todo completo: resumen (con total estimado) + confirmación.
-    state.step = "confirm";
+  const result = flowAdvance(state, vendor);
+  Object.assign(state, result.state);
+  if (result.prompt === "review") {
     console.log(`[bot] transición → confirm (items=${state.items.length}, vendor=${vendor?.store_name || vendor?.id || "?"})`);
-    // Funnel: resumen mostrado para confirmación
-    // try {
-    //   const evt = { items: state.items.length };
-    //   await trackEvent(vendor.id, "funnel_confirm_shown", waId, evt);
-    // } catch {}
     replies.push(summaryText(state, vendor));
-    return;
+  } else if (result.prompt === "askProduct") {
+    replies.push(pendingProductAsk(state));
+  } else {
+    replies.push(pendingQuestions(state));
   }
-
-  state.step = "flow";
-  state.pendingFields = missing;
-  replies.push(pendingQuestions(state));
 }
 
+/** Única fuente de verdad de los campos pendientes (order-flow.mjs). */
 function missingFields(state, vendor) {
-  const out = [];
-  // Si el comercio solo acepta un método de entrega, no preguntar.
-  const deliveryOpts = vendor?.delivery_options || "ambos";
-  if (!state.method) {
-    if (deliveryOpts === "retiro") state.method = "pickup";
-    else if (deliveryOpts === "domicilio") state.method = "delivery";
-    else out.push("method");
-  }
-  if (state.method === "delivery") {
-    if (!state.customerAddress) out.push("address");
-  }
-  if (!state.customerName) out.push("name");
-  if (!state.payment && acceptsTransfer(vendor)) out.push("payment");
-  return out;
-}
-
-function pendingQuestions(state) {
-  if (config.waTone === "humano") return pendingQuestionsTone(state);
-  const fields = state.pendingFields || missingFields(state);
-  const lines = [];
-  let n = 0;
-  if (fields.includes("method")) lines.push(`1️⃣ ¿Lo *retirás* por el local o te lo *enviamos* a domicilio?`), n++;
-  if (fields.includes("address")) lines.push(`${n + 1}️⃣ ¿A qué dirección te lo llevamos?`), n++;
-  if (fields.includes("name")) lines.push(`${n + 1}️⃣ ¿A nombre de quién va el pedido?`), n++;
-  if (fields.includes("payment")) lines.push(`${n + 1}️⃣ ¿Pagás en *efectivo* o por *transferencia*?`), n++;
-  const cart = state.items.length
-    ? `Tu pedido:\n${state.items.map((i) => `• ${itemDisplay(i)}`).join("\n")}\n\n`
-    : "";
-  const questions = lines.length ? `${lines.join("\n")}\n\n` : "";
-  return `${cart}${questions}Decime lo que falte, todo junto o de a una cosa. 👇${portalNavFooter()}`;
-}
-
-function itemDisplay(i) {
-  const mods = (i.modifiers || []).map((m) => (typeof m === "string" ? m : m?.label)).filter(Boolean);
-  return `${i.name} ×${i.qty}${mods.length ? ` (${mods.join(", ")})` : ""}`;
+  return flowMissingFields(state, vendor);
 }
 
 // ———————————————————————————————————————————————————————————————————————————
@@ -2140,19 +2000,7 @@ function attachChosen(state, chosen, qty, fromRedeclare, origItem) {
 // no se pierden por el attach inmediato del item ambiguo.
 function applyExactItems(state, items, shouldMerge) {
   if (shouldMerge) mergeItems(state, items);
-  else state.items = items.map((p) => {
-    const normalized = normalizeDraftItem(p);
-    return {
-      offerId: p.offerId || p.id,
-      variantId: p.variantId,
-      price: p.price ?? existing?.price ?? null,
-      name: p.name,
-      qty: normalized.qty,
-      unit: normalized.unit,
-      weightKg: normalized.weightKg,
-      modifiers: normalized.modifiers,
-    };
-  });
+  else state.items = replaceItems(items);
 }
 
 function pendingProductAsk(state) {
@@ -2192,7 +2040,7 @@ function askVariant(state, product, replies, vendor) {
   state.pendingFields = missingFields(state, vendor);
   const extra = state.pendingFields.length ? "\n\n" + pendingQuestions(state) : "";
 
-  replies.push(`🥟 ${product.name} — ¿qué variante querés?\n${lines}\n\nRespedí el número de la variante, ej: *"1"* o *"negra talle M"*.${extra}`);
+  replies.push(`🥟 ${product.name} — ¿qué variante querés?\n${lines}\n\nRespondé el número de la variante, ej: *"1"* o *"negra talle M"*.${extra}`);
   return true;
 }
 /** Si algún item del carrito tiene producto con grupo requerido y el cliente
@@ -2226,85 +2074,8 @@ function maybeAskRequiredMods(state, products, replies) {
   return false;
 }
 
-function summaryText(state, vendor, exactTotal = null) {
-  if (config.waTone === "humano") return summaryTextTone(state, vendor, exactTotal);
-  const lines = state.items.map((i) => `• ${itemDisplay(i)}`);
-  const method = state.method === "delivery" ? `🛵 Envío a ${state.customerAddress}` : "🏬 Retiro en el local";
-  const payment =
-    state.payment === "transferencia" ? "🏦 Transferencia" :
-    state.payment === "efectivo" ? "💵 Efectivo" : "💳 Coordinamos por WhatsApp";
-  const estimate = orderTotalEstimate(state, vendor);
-  const totalToShow = state._quoteTotal != null ? state._quoteTotal : (exactTotal != null ? exactTotal : estimate.total);
-  const totalLine = totalToShow != null
-    ? `💰 Total: $${Math.round(totalToShow).toLocaleString("es-AR")}${state._quoteTotal != null ? "" : (exactTotal != null ? "" : (estimate.aprox ? " (aprox)" : ""))}`
-    : "";
-  return [
-    "✅ Tu pedido:",
-    lines.join("\n"),
-    "",
-    `${method} · ${payment}`,
-    state.customerName ? `Nombre: ${state.customerName}` : "",
-    totalLine,
-    "",
-    "¿Está todo bien?",
-    "1️⃣ Sí, confirmar",
-    "2️⃣ No, cancelar",
-    "3️⃣ Modificar pedido",
-    portalNavFooter(),
-  ].filter(Boolean).join("\n");
-}
-
-/** Estimación del total con los precios del menú (promo-aware) + modificadores
- *  + envío + descuento en efectivo. El server recomputa el total EXACTO al
- *  crear el pedido (autoritativo) — acá es para que el cliente vea cuánto sale
- *  ANTES de confirmar. Con modificadores marca "(aprox)". */
-function orderTotalEstimate(state, vendor) {
-  try {
-    const products = getMenuSync(vendor.id);
-    let subtotal = 0;
-    let hasMods = false;
-    let incomplete = false;
-    let modsUnknown = false;
-    for (const i of state.items) {
-      const p = products.find((x) => String(x.id) === String(i.offerId));
-      if (!p || p.price == null) { incomplete = true; continue; }
-      let unit = Number(p.price);
-      const mods = Array.isArray(i.modifiers) ? i.modifiers : [];
-      if (mods.length) {
-        hasMods = true;
-        const modPrice = new Map();
-        for (const g of p.modifiers || []) {
-          for (const o of Array.isArray(g.options) ? g.options : []) {
-            const label = String(o?.label ?? "").trim();
-            if (label) modPrice.set(label, Number(o?.price_mod ?? 0) || 0);
-          }
-        }
-        for (const m of mods) {
-          const label = typeof m === "string" ? m : m?.label;
-          if (!label) continue;
-          const mp = modPrice.get(String(label));
-          if (mp == null) modsUnknown = true;
-          else unit += mp;
-        }
-      }
-      subtotal += unit * i.qty;
-    }
-    let total = subtotal;
-    if (state.method === "delivery") {
-      const fee = Number(vendor?.delivery_fee) || 0;
-      const freeMin = Number(vendor?.free_delivery_min) || 0;
-      if (fee > 0 && !(freeMin > 0 && subtotal >= freeMin)) total += fee;
-    }
-    if (state.payment === "efectivo") {
-      const pct = Number(vendor?.cash_discount_pct) || 0;
-      if (pct > 0) total = Math.round(total * (100 - pct)) / 100;
-    }
-    return { total: Math.round(total * 100) / 100, aprox: hasMods || modsUnknown || incomplete };
-  } catch (e) {
-    console.error("[bot] estimate err:", e?.message || e);
-    return { total: null, aprox: false };
-  }
-}
+// summaryText / orderTotalEstimate / pendingQuestions / itemDisplay viven en
+// ./replies.mjs (copy del flujo) y se importan arriba.
 
 function shortReGreet(state, vendor) {
   if (config.waTone === "humano") {
@@ -2324,9 +2095,8 @@ function shortReGreet(state, vendor) {
 // ———————————————————————————————————————————————————————————————————————————
 
 function applyParsed(state, parsed, waId) {
-  // Nunca reemplazar el carrito: actualizar/agregar sobre una copia. Así un
-  // parse incompleto no borra lo que el cliente ya había pedido.
-  state.items = upsertItems(state.items, parsed.items || [], parsed.op === "setQty" ? "setQty" : "add");
+  // El reducer es la única fuente de verdad de las transiciones del carrito.
+  Object.assign(state, flowApplyParsed(state, parsed, parsed?.op === "setQty" ? "setQty" : "add"));
   applyContactFields(state, parsed);
 }
 
@@ -2337,38 +2107,18 @@ function applyContactFields(state, parsed) {
   if (parsed.note) state.note = parsed.note;
   if (parsed.method === "pickup" || parsed.method === "delivery") state.method = parsed.method;
   if (parsed.customerAddress) state.customerAddress = parsed.customerAddress;
-  if (parsed.payment === "transferencia" || parsed.payment === "efectivo") state.payment = parsed.payment;
+  if (parsed.payment) state.payment = parsed.payment;
 }
 
+/** Agrega líneas al carrito con la normalización canónica (order-cart.mjs). */
 function mergeItems(state, newItems, vendorId) {
-  for (const p of newItems) {
-    const it = normalizeDraftItem(p);
-    if (!isValidDraftItem(it)) continue;
-    const variantId = it.variantId || null;
-    const mods = it.modifiers;
-    const existing = state.items.find(
-      (i) => i.offerId === it.offerId && (i.variantId || null) === variantId && (i.modifiers || []).length === mods.length
-    );
-    if (existing) existing.qty = Math.max(1, Number(existing.qty || 0) + it.qty);
-    else {
-      state.items.push({ name: it.name, offerId: it.offerId, variantId: it.variantId, price: it.price, qty: it.qty, unit: it.unit, weightKg: it.weightKg, modifiers: it.modifiers, comboMembers: it.comboMembers, note: it.note });
-      // aggregate: ítem agregado al carrito (waId no está al alcance acá)
-      try {
-        trackEvent(vendorId, "funnel_item_added", undefined, { offerId: it.offerId, name: it.name, qty: it.qty });
-      } catch {}
+  const before = Array.isArray(state.items) ? state.items.length : 0;
+  state.items = applyItems(state.items, newItems, "add");
+  if (state.items.length > before) {
+    for (const it of state.items.slice(before)) {
+      try { trackEvent(vendorId, "funnel_item_added", undefined, { offerId: it.offerId, name: it.name, qty: it.qty }); } catch {}
     }
   }
-  // Dedupe de defensa: jamás dos entradas del mismo producto+variante+mods.
-  const seen = new Map();
-  state.items = state.items.filter((i) => {
-    const k = `${i.offerId}|${i.variantId || ""}|${(i.modifiers || []).map((m) => (typeof m === "string" ? m : m.label || m.group)).join(",")}`;
-    if (seen.has(k)) {
-      seen.get(k).qty += Number(i.qty || 0);
-      return false;
-    }
-    seen.set(k, i);
-    return true;
-  });
 }
 
 // ———————————————————————————————————————————————————————————————————————————
@@ -2638,7 +2388,8 @@ async function handoffHuman(vendor, waId, text, state) {
   try {
     trackEvent(vendor.id, "funnel_handoff", waId, { reason: text.slice(0, 100) });
   } catch {}
-  return { replies: [`Enseguida te atiende una persona de *${vendor.store_name}* 🙌`] };
+  const phone = state?._agentHandoffPhone ? ` (o llamanos al ${state._agentHandoffPhone})` : "";
+  return { replies: [`Enseguida te atiende una persona de *${vendor.store_name}* 🙌${phone}`] };
 }
 
 // ———————————————————————————————————————————————————————————————————————————

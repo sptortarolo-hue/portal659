@@ -697,7 +697,7 @@ function parseChunk(chunk, products) {
   // Quitar verbos/intenciones al inicio (quiero/dame/traeme/agregame/etc.)
   c = c.replace(/^(agrgame|agregame|agregá|agrega|quiero|querria|quisiera|dame|démela|traeme|traigame|sumame|sumá|suma|sumar|mandame|anotate|cargame|me das|me pones|me haces|me traes|me preparas|me cobras)\s+/i, "");
   // Quitar artículo/determinante liderando el chunk ("la coca" → "coca").
-  c = c.replace(/^(?:la|el|los|las|una|un|unos|unas|de|del|al)\s+/i, "");
+  c = c.replace(/^(?:la|el|los|las|una|un|unos|unas|otra|otro|otras|otros|de|del|al)\s+/i, "");
   // Quitar relleno al final ("ah", "eh", "bueno", etc.)
   c = c.replace(/\s+(ah|eh|bueno|liste|ok|vale)\s*$/i, "");
   // Quitar negaciones/relleno de corrección al inicio ("no, mejor solo X" → "X").
@@ -709,8 +709,18 @@ function parseChunk(chunk, products) {
   const norm = normalizeEs(c);
   if (!norm) return null;
   let qty = 1, name = norm;
+  let kgWeight = null;
+  // Peso en kilos en lenguaje natural: "medio kilo de X", "1,5 kg de X".
+  // El fallback determinista debe entenderlo igual que el prompt de la IA.
+  const kgLead =
+    /^(media|medio)\s*(?:kilo|kg)\s+(?:de\s+)?(.+)$/.exec(norm) ||
+    /^(\d+(?:[.,]\d+)?)\s*(?:kilos?|kg)\s+(?:de\s+)?(.+)$/.exec(norm);
+  if (kgLead) {
+    kgWeight = /^(media|medio)$/.test(kgLead[1]) ? 0.5 : Number(kgLead[1].replace(",", "."));
+    name = kgLead[2].trim();
+  }
   // Qty AL PRINCIPIO: "3 empanadas" / "una docena de X".
-  const m = /^(\d+|un(?:a|o)?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)\s+(?:de\s+)?(.*)$/.exec(norm);
+  const m = kgWeight == null ? /^(\d+|un(?:a|o)?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)\s+(?:de\s+)?(.*)$/.exec(norm) : null;
   if (m) {
     const rawQty = m[1];
     if (/^\d+$/.test(rawQty)) qty = Number(rawQty);
@@ -720,14 +730,14 @@ function parseChunk(chunk, products) {
   if (!name) return null;
   // "docena de X" → ×12 · "media docena de X" → ×6 (el multiplicador va
   // sobre la cantidad: "una docena" = 1 × 12).
-  const docena = /^media\s+docena\s+(?:de\s+)?(.+)$/.exec(name) || /^docena\s+(?:de\s+)?(.+)$/.exec(name);
+  const docena = kgWeight == null && (/^media\s+docena\s+(?:de\s+)?(.+)$/.exec(name) || /^docena\s+(?:de\s+)?(.+)$/.exec(name));
   if (docena) {
     qty *= name.startsWith("media") ? 6 : 12;
     name = docena[1].trim();
   }
   // Qty AL FINAL (solo si no había al principio): "empanadas 12" → ×12,
   // "empanadas docena" → ×12, "empanadas media docena" → ×6.
-  if (!m) {
+  if (!m && kgWeight == null) {
     const tail = /\s+(\d{1,2}|docena|media\s+docena)$/.exec(norm);
     if (tail) {
       const tailQty = tail[1].toLowerCase().trim();
@@ -748,7 +758,7 @@ function parseChunk(chunk, products) {
     const clean = (name || '').split(/\s+/).filter((w) => { const lw = String(w || '').toLowerCase(); return !STOP.has(lw) && lw.length > 1; }).join(' ').trim();
     if (clean && clean !== name) {
       const p3 = matchProduct(products, clean);
-      if (p3) return buildItem(p3, qty, norm, name);
+      if (p3) return buildItem(p3, kgWeight ?? qty, norm, name, kgWeight);
     }
     // Sin match: reintentar SIN colores/talles ("remera negra talle m" →
     // "remera") — esas palabras rompen la intersección del match.
@@ -756,14 +766,14 @@ function parseChunk(chunk, products) {
     if (bare !== name) {
       const p2 = matchProduct(products, bare);
       if (!p2) return null;
-      return buildItem(p2, qty, norm, name);
+      return buildItem(p2, kgWeight ?? qty, norm, name, kgWeight);
     }
     return null;
   }
-  return buildItem(p, qty, norm, name);
+  return buildItem(p, kgWeight ?? qty, norm, name, kgWeight);
 }
 
-function buildItem(p, qty, norm, said) {
+function buildItem(p, qty, norm, said, kgWeight = null) {
   // Variantes (moda): "talle M" y color → el item lleva variant y matchVariant
   // (bot) resuelve el variantId. Solo aplica si el producto tiene variantes.
   const variant = {};
@@ -777,7 +787,9 @@ function buildItem(p, qty, norm, said) {
     offerId: p.id,
     name: p.name,
     price: p.price != null ? Number(p.price) : null,
-    qty: Math.max(1, qty),
+    qty: kgWeight != null ? kgWeight : Math.max(1, qty),
+    unit: kgWeight != null ? "kg" : "unidad",
+    weightKg: kgWeight,
     modifiers: [],
     variant: Object.keys(variant).length ? variant : undefined,
     said: said || name, // lo que el cliente escribió para el producto (sin qty/verbos — si no, TODO quedaba ambiguo)
@@ -790,7 +802,7 @@ function buildItem(p, qty, norm, said) {
  *  Devuelve el texto sin cambios si no matchea (el caller decide qué hacer). */
 export function stripAddVerb(text) {
   const s = String(text || "").trim();
-  const m = s.match(/^(?:me\s+|le\s+)?(?:falta|faltar[ií]a|sum[aá]|agreg[aá](?:me|lo|la|los|las)?|agregame|tra[eé](?:me|lo|la|los|las)?|carg[aá]|dame)\s*[:,]?\s*(?:(?:la|el|los|las|una|un|unos|unas|de|del|al)\s+)*/i);
+  const m = s.match(/^(?:me\s+|le\s+)?(?:falta|faltar[ií]a|sum[aá]|agreg[aá](?:me|lo|la|los|las)?|agregame|tra[eé](?:me|lo|la|los|las)?|carg[aá]|dame)\s*[:,]?\s*(?:(?:la|el|los|las|una|un|unos|unas|otra|otro|otras|otros|de|del|al)\s+)*/i);
   if (!m) return s;
   const stripped = s.slice(m[0].length).trim();
   return stripped.length >= 2 ? stripped : s;

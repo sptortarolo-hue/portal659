@@ -588,7 +588,7 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
           cash_discount_excluded: offCashExcluded,
           has_variants: offHasVariants,
           size_guide: offSizeGuide.trim() || null,
-          sku: offSku.trim() || undefined,
+          sku: offSku.trim() || null,
           pack_size: !offHasVariants && offPackSize ? Math.floor(Number(offPackSize)) : null,
           // Combos (se arman desde la vista Combos con el form genérico):
           // sin is_combo el POST no persiste las líneas (el flag se deriva en
@@ -612,6 +612,7 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
           stock_low_threshold: offStockControl ? offStockLowThreshold : null,
           requires_prep: offRequiresPrep,
           cash_discount_excluded: offCashExcluded,
+          sku: offSku.trim() || null,
           cost_last: canEditCost && offCost.trim() !== "" && Number.isFinite(Number(offCost)) ? Math.round(Number(offCost) * 100) / 100 : undefined,
           supplier_id: canEditCost ? offSupplierId || null : undefined,
           margin_list_id: canEditCost ? offMarginListId || null : undefined,

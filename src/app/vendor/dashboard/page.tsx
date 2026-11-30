@@ -2163,6 +2163,7 @@ function VendorDashboardInner() {
                       vendorId={vendor.id}
                       adjustContext={adjustCtx}
                       onAdjustDone={clearAdjustCtx}
+                      active={tab === "mostrador"}
                     />
                   ) : (
                     <PlanLock
@@ -2334,7 +2335,7 @@ function VendorDashboardInner() {
               {mountedTabs.has("pos") && (
                 <div className={tab === "pos" ? "" : "hidden"}>
                   {effectivePlan.can("pos") ? (
-                    <TabErrorBoundary tab="pos"><MemoMostrador vendorId={vendor.id} adjustContext={adjustCtx} onAdjustDone={clearAdjustCtx} /></TabErrorBoundary>
+                    <TabErrorBoundary tab="pos"><MemoMostrador vendorId={vendor.id} adjustContext={adjustCtx} onAdjustDone={clearAdjustCtx} active={tab === "pos"} /></TabErrorBoundary>
                   ) : (
                     <PlanLock
                       title="Mostrador"

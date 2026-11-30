@@ -206,12 +206,18 @@ export function Mostrador({
   vendorId,
   adjustContext,
   onAdjustDone,
+  active = true,
 }: {
   vendorId?: string | null;
   /** Venta faltante de un ajuste post-cierre: nace directa, pagada y con la
    *  fecha del cierre elegido (el servidor estampa fechas y crea el ajuste). */
   adjustContext?: MostradorAdjustContext | null;
   onAdjustDone?: () => void;
+  /** El dashboard deja el Mostrador montado pero oculto con CSS al pasar a
+   *  otra pestaña. Sus listeners de window (escáner, reenfoque y Enter×2)
+   *  deben vivir solo mientras está en pantalla: si no, el Enter del lector
+   *  se come y borra lo que se escribió en el SKU del Catálogo. */
+  active?: boolean;
 }) {
   const [products, setProducts] = useState<Product[]>([]);
   const [items, setItems] = useState<LineItem[]>([]);
@@ -1602,6 +1608,10 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     }
   }
   useEffect(() => {
+    if (!active) {
+      resetScanBurst();
+      return;
+    }
     function onKeyDown(e: KeyboardEvent) {
       if (e.repeat || e.isComposing) return;
       if (e.ctrlKey || e.metaKey || e.altKey) {
@@ -1673,12 +1683,12 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [active]);
 
   // Manos libres: si nada tiene el foco, vuelve al buscador para el próximo
   // escaneo. Solo PC (finePointer): en mobile abriría el teclado sin pedirlo.
   useEffect(() => {
-    if (!finePointer) return;
+    if (!active || !finePointer) return;
     const id = window.setInterval(() => {
       // No robar el foco mientras hay un modal/picker abierto o cargando.
       if (loading || qcOpen || variantPicker || pickerProduct || comboPicker || methodModal) return;
@@ -1687,10 +1697,10 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       searchRef.current?.focus();
     }, 400);
     return () => window.clearInterval(id);
-  }, [finePointer, loading, qcOpen, variantPicker, pickerProduct, comboPicker, methodModal]);
+  }, [active, finePointer, loading, qcOpen, variantPicker, pickerProduct, comboPicker, methodModal]);
 
   useEffect(() => {
-    if (!finePointer) return;
+    if (!active || !finePointer) return;
     const DOUBLE_MS = 500;
     function onKeyDown(e: KeyboardEvent) {
       // Cualquier otra tecla rompe la secuencia (también evita que un
@@ -1721,7 +1731,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [finePointer]);
+  }, [active, finePointer]);
 
   async function chargeInner(payment: string, withReceipt: boolean, defer?: boolean) {
     if (items.length === 0) return;

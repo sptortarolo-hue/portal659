@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { PlanRequestButton } from "@/components/subscription/plan-request-button";
 
 type MeResponse = {
   vendorId?: string;
@@ -90,6 +91,9 @@ export function PlanesCta({ slug, planName, trial }: { slug: string; planName: s
         {activating ? "Activando..." : trial ? `Probar ${planName}` : "Empezar gratis"}
       </Button>
       {error && <p className="text-[11px] text-red-500 text-center">{error}</p>}
+      <div className="pt-1">
+        <PlanRequestButton planSlug={slug} planName={planName} source="planes" />
+      </div>
     </div>
   );
 }

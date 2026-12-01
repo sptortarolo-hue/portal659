@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { PlanRequestButton } from "@/components/subscription/plan-request-button";
 import { Badge } from "@/components/ui/badge";
 import { formatPrice, daysLeft, activePromo } from "@/lib/plans";
 import type { Plan, VendorSubscription } from "@/types/database";
@@ -427,6 +428,11 @@ export default function VendorSuscripcionPage() {
       <div className="container mx-auto px-4 mt-6 max-w-2xl space-y-6">
         {error && <p className="text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">{error}</p>}
         {renewMsg && <p className="text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">{renewMsg}</p>}
+
+        {/* Escalamiento consultivo: hablar con un asesor (además del autoservicio). */}
+        <div className="max-w-xs">
+          <PlanRequestButton source="vendor/suscripcion" label="Hablar con un asesor" />
+        </div>
 
         {/* 1) RESUMEN: plan, precio de hoy, vencimiento y una sola acción */}
         <div className="rounded-2xl border border-border bg-card p-5">

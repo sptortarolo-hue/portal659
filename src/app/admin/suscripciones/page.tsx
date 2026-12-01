@@ -418,10 +418,22 @@ export default function AdminSuscripcionesPage() {
     }
   }
 
-  // Botón de WhatsApp: solo vencidos y los que vencen en ≤7 días (planes pagos).
-  function canWa(r: SuscripcionRow): boolean {
-    if (r.plan_slug === "gratuito" || r.effective_status === "cancelled" || r.effective_status === "past_due") return false;
+  // Botón de WhatsApp: planes pagos vencidos o que vencen en ≤7 días.
+  // No alcanza con el estado efectivo: un comercio oculto (`visible=false`)
+  // resuelve como "preview" y uno con plan_id raro como "gratuito", aunque su
+  // prueba ya haya vencido. Por eso también se mira la fecha real.
+  function waIsExpired(r: SuscripcionRow): boolean {
     if (r.effective_status === "expired") return true;
+    if (r.effective_status === "active" || r.effective_status === "trial") return r.expires_in_days === 0;
+    const end = r.plan_expires_at || r.trial_ends_at;
+    return !!end && new Date(end).getTime() <= Date.now();
+  }
+
+  function canWa(r: SuscripcionRow): boolean {
+    const paid = !!r.plan_slug && r.plan_slug !== "gratuito" && r.plan_slug !== "gratuito_legacy";
+    if (!paid) return false;
+    if (r.effective_status === "cancelled" || r.effective_status === "past_due") return false;
+    if (waIsExpired(r)) return true;
     return (
       (r.effective_status === "active" || r.effective_status === "trial") &&
       r.expires_in_days != null && r.expires_in_days <= 7
@@ -436,7 +448,7 @@ export default function AdminSuscripcionesPage() {
     const text = planWaMessage({
       storeName: row.store_name,
       planName: row.plan_name,
-      expiresAt: row.plan_expires_at || row.current_period_end,
+      expiresAt: row.plan_expires_at || row.trial_ends_at,
       price: {
         amount,
         isPromo: !!price?.isPromo,
@@ -445,7 +457,7 @@ export default function AdminSuscripcionesPage() {
       },
       bank: bank ? { alias: bank.alias, cbu: bank.cbu, titular: bank.titular } : null,
       renewUrl: `${origin}/vendor/suscripcion#renovar`,
-      expired: row.effective_status === "expired",
+      expired: waIsExpired(row),
     });
     setWaCopied(false);
     setWaFor({ row, text, phone: row.wa_phone || "" });
@@ -1319,7 +1331,7 @@ export default function AdminSuscripcionesPage() {
               <div>
                 <h3 className="font-display font-semibold">WhatsApp — {waFor.row.store_name}</h3>
                 <p className="text-xs text-muted-foreground">
-                  Mensaje armado para el {waFor.row.effective_status === "expired" ? "plan vencido" : "aviso de vencimiento"}.
+                  Mensaje armado para el {waIsExpired(waFor.row) ? "plan vencido" : "aviso de vencimiento"}.
                   Revisalo y editá lo que quieras antes de enviarlo.
                 </p>
               </div>

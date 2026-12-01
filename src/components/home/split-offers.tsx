@@ -103,7 +103,7 @@ export function SplitOffersSection({ items, zoneName }: { items: FeaturedOfferIt
       <div className="pv2-split grid items-start gap-5 lg:grid-cols-[minmax(0,0.42fr)_minmax(0,1fr)]">
         {/* Spotlight: en desktop arranca a la altura de las tarjetas, debajo del rótulo */}
         <div
-          className="pv2-card relative min-h-[300px] overflow-hidden lg:mt-7 lg:h-[var(--pv2-deal-card-h)] lg:min-h-0"
+          className="pv2-card relative h-[var(--pv2-deal-card-h)] overflow-hidden lg:mt-7"
           onMouseEnter={() => setPaused(true)}
           onMouseLeave={() => setPaused(false)}
           onFocusCapture={() => setPaused(true)}
@@ -210,7 +210,7 @@ export function SplitOffersSection({ items, zoneName }: { items: FeaturedOfferIt
             {items.map((it, i) => (
               <div
                 key={`${it.kind}-${it.id}`}
-                className="flex min-w-[220px] max-w-[270px] snap-start animate-fade-in-up rounded-[18px] lg:h-[var(--pv2-deal-card-h)]"
+                className="flex h-[var(--pv2-deal-card-h)] min-w-[220px] max-w-[270px] snap-start animate-fade-in-up rounded-[18px]"
                 style={{
                   animationDelay: `${(i % 8) * 0.06}s`,
                   boxShadow: i === active % items.length ? "0 0 0 2px var(--pv2-accent)" : undefined,

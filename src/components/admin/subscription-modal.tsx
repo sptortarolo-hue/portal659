@@ -11,6 +11,7 @@ export type SuscripcionRow = {
   store_name: string;
   slug: string | null;
   vertical: string;
+  wa_phone: string | null;
   plan_id: string | null;
   plan_status: string;
   plan_expires_at: string | null;

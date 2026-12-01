@@ -102,6 +102,7 @@ export async function GET(request: Request) {
         v.plan_expires_at,
         v.trial_ends_at,
         v.visible,
+        COALESCE(v.whatsapp, pr.whatsapp, v.phone, pr.phone) AS wa_phone,
        p.slug AS plan_slug,
        p.name AS plan_name,
        sub.id AS subscription_id,
@@ -114,6 +115,7 @@ export async function GET(request: Request) {
        sub.note
      FROM vendors v
      LEFT JOIN plans p ON p.id = v.plan_id
+     LEFT JOIN profiles pr ON pr.id = v.user_id
      LEFT JOIN LATERAL (
        SELECT * FROM vendor_subscriptions s
        WHERE s.vendor_id = v.id

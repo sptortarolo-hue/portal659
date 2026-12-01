@@ -5,11 +5,21 @@ import DataTable, { Column } from "@/components/admin/data-table";
 import SubscriptionModal, { SuscripcionRow, HistoryItem, SuscripcionMode } from "@/components/admin/subscription-modal";
 import { VERTICALS } from "@/lib/config";
 import { planPriceFor, formatPrice } from "@/lib/plans";
+import { planWaLink, planWaMessage } from "@/lib/plan-whatsapp";
 import {
-  Ban, Pencil, Plus, ChevronDown, ChevronRight, Trash2, ArrowLeftRight, Receipt, Mail,
+  Ban, Pencil, Plus, ChevronDown, ChevronRight, Trash2, ArrowLeftRight, Receipt, Mail, MessageCircle,
 } from "lucide-react";
 
-type PlanOption = { id: string; slug: string; name: string; price_monthly: number };
+type PlanOption = {
+  id: string;
+  slug: string;
+  name: string;
+  price_monthly: number;
+  promo_price?: number | null;
+  promo_months?: number | null;
+  promo_ends_at?: string | null;
+  promo_label?: string | null;
+};
 type QueueItem = {
   id: string;
   amount: number;
@@ -152,6 +162,9 @@ export default function AdminSuscripcionesPage() {
   // Modal de recibos emitidos de un comercio (reenviar / ver / emitir).
   const [receiptsFor, setReceiptsFor] = useState<SuscripcionRow | null>(null);
   const [receiptsLoading, setReceiptsLoading] = useState(false);
+  // Modelo de WhatsApp para vencidos / por vencer (texto editable en el modal).
+  const [waFor, setWaFor] = useState<{ row: SuscripcionRow; text: string; phone: string } | null>(null);
+  const [waCopied, setWaCopied] = useState(false);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -404,6 +417,41 @@ export default function AdminSuscripcionesPage() {
       await fetchHistory(emitRow.vendor_id, true);
     }
   }
+
+  // Botón de WhatsApp: solo vencidos y los que vencen en ≤7 días (planes pagos).
+  function canWa(r: SuscripcionRow): boolean {
+    if (r.plan_slug === "gratuito" || r.effective_status === "cancelled" || r.effective_status === "past_due") return false;
+    if (r.effective_status === "expired") return true;
+    return (
+      (r.effective_status === "active" || r.effective_status === "trial") &&
+      r.expires_in_days != null && r.expires_in_days <= 7
+    );
+  }
+
+  function openWa(row: SuscripcionRow) {
+    const plan = plans.find((p) => p.id === row.plan_id);
+    const price = planPriceFor(plan as any);
+    const amount = price?.amount ?? Number(plan?.price_monthly ?? row.amount ?? 0);
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://www.portal659.com.ar";
+    const text = planWaMessage({
+      storeName: row.store_name,
+      planName: row.plan_name,
+      expiresAt: row.plan_expires_at || row.current_period_end,
+      price: {
+        amount,
+        isPromo: !!price?.isPromo,
+        listPrice: price?.listPrice ?? Number(plan?.price_monthly ?? amount),
+        offPct: price?.offPct ?? null,
+      },
+      bank: bank ? { alias: bank.alias, cbu: bank.cbu, titular: bank.titular } : null,
+      renewUrl: `${origin}/vendor/suscripcion#renovar`,
+      expired: row.effective_status === "expired",
+    });
+    setWaCopied(false);
+    setWaFor({ row, text, phone: row.wa_phone || "" });
+  }
+
+  const waUrlFor = (w: { text: string; phone: string }) => planWaLink(w.phone, w.text);
 
   const filtered = rows.filter((r) => {
     if (filterVertical && r.vertical !== filterVertical) return false;
@@ -839,6 +887,15 @@ export default function AdminSuscripcionesPage() {
               >
                 <Receipt className="h-3.5 w-3.5 text-muted-foreground" />
               </button>
+              {canWa(r) && (
+                <button
+                  onClick={() => openWa(r)}
+                  className="p-1.5 rounded-md hover:bg-muted transition-colors"
+                  title="Armar mensaje de WhatsApp (vencido / por vencer)"
+                >
+                  <MessageCircle className="h-3.5 w-3.5 text-muted-foreground" />
+                </button>
+              )}
               <button
                 onClick={() => setModal({ row: r, sub: null, createNew: false, isLatest: true })}
                 className="p-1.5 rounded-md hover:bg-muted transition-colors"
@@ -866,6 +923,15 @@ export default function AdminSuscripcionesPage() {
           <div className="flex items-center justify-between">
             <h2 className="font-medium text-sm">Detalle — {expandedRow.store_name}</h2>
             <div className="flex gap-2">
+              {canWa(expandedRow) && (
+                <button
+                  onClick={() => openWa(expandedRow)}
+                  className="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md border border-input hover:bg-muted transition-colors"
+                  title="Armar y abrir mensaje de WhatsApp"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
+                </button>
+              )}
               <button
                 onClick={() => openEmit(expandedRow)}
                 className="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md border border-input hover:bg-muted transition-colors"
@@ -1240,6 +1306,95 @@ export default function AdminSuscripcionesPage() {
               >
                 Cerrar
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: modelo de WhatsApp para vencidos / por vencer */}
+      {waFor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-xl max-h-[85vh] overflow-y-auto rounded-2xl border border-border bg-card p-5 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="font-display font-semibold">WhatsApp — {waFor.row.store_name}</h3>
+                <p className="text-xs text-muted-foreground">
+                  Mensaje armado para el {waFor.row.effective_status === "expired" ? "plan vencido" : "aviso de vencimiento"}.
+                  Revisalo y editá lo que quieras antes de enviarlo.
+                </p>
+              </div>
+              <button
+                onClick={() => setWaFor(null)}
+                className="rounded-md p-1.5 hover:bg-muted"
+                title="Cerrar"
+                aria-label="Cerrar"
+              >
+                ✕
+              </button>
+            </div>
+
+            {!bankComplete && (
+              <p className="rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+                Faltan los datos bancarios del portal: cargalos arriba para que el mensaje diga dónde transferir.
+              </p>
+            )}
+
+            <label className="block text-xs space-y-1">
+              <span className="text-muted-foreground">WhatsApp del comercio</span>
+              <input
+                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                value={waFor.phone}
+                onChange={(e) => setWaFor({ ...waFor, phone: e.target.value })}
+                placeholder="Ej. 11 5555 1234"
+              />
+              {!waFor.phone && (
+                <span className="block text-[11px] text-amber-600">
+                  Sin teléfono cargado: se abre WhatsApp para elegir el chat a mano.
+                </span>
+              )}
+            </label>
+
+            <label className="block text-xs space-y-1">
+              <span className="text-muted-foreground">Mensaje</span>
+              <textarea
+                rows={14}
+                className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm leading-relaxed"
+                value={waFor.text}
+                onChange={(e) => setWaFor({ ...waFor, text: e.target.value })}
+              />
+            </label>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(waFor.text);
+                    setWaCopied(true);
+                  } catch {
+                    setWaCopied(false);
+                  }
+                }}
+                className="rounded-lg border border-border px-3 py-2 text-xs font-semibold"
+              >
+                {waCopied ? "✓ Copiado" : "Copiar texto"}
+              </button>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setWaFor(null)}
+                  className="rounded-lg border border-border px-4 py-2 text-sm font-semibold"
+                >
+                  Cancelar
+                </button>
+                <a
+                  href={waUrlFor(waFor)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setWaFor(null)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold text-white"
+                >
+                  <MessageCircle className="h-4 w-4" /> Abrir WhatsApp
+                </a>
+              </div>
             </div>
           </div>
         </div>

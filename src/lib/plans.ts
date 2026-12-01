@@ -91,6 +91,18 @@ export function isRetailVendor(vendor: { vertical?: string | null }): boolean {
 
 export type FeatureKey = keyof PlanFeatures;
 
+/**
+ * Un comercio no pago (gratuito nuevo, `gratuito_legacy` o plan vencido) no
+ * puede vender nada desde la app —solo figura con su ficha—. Con plan pago
+ * vencido o sin pagar, todo feature salvo estos dos se fuerza a `false`:
+ * `info` (ficha del comercio) y `screens` (pantalla interna; no es vender).
+ * `catalogPublic` es la fuente para lo público; este set blinda `can()`.
+ */
+const NOT_PAID_PUBLIC: ReadonlySet<FeatureKey> = new Set<FeatureKey>([
+  "info",
+  "screens",
+]);
+
 // Features de los comercios SIN plan pago (no-gastro, servicios): solo contacto.
 const GRATUITO_FEATURES: PlanFeatures = {
   info: true,
@@ -403,9 +415,13 @@ export function resolveVendorPlan(
     isSaludVendor(vendor);
 
   const can = (feature: FeatureKey): boolean => {
+    // Vender nada desde la app requiere plan pago: un comercio no pago
+    // (gratuito nuevo, `gratuito_legacy` o plan vencido) NO puede vender.
+    // Sin catálogo público no hay venta online; solo figura con su ficha.
+    if (!paid && !NOT_PAID_PUBLIC.has(feature)) return false;
     // Comercio en el Gratuito histórico (fila `gratuito_legacy`): conserva las
-    // features con las que arrancó (carrito incluido). Se evalúa después de
-    // cada máscara de vertical y antes del fallback del gratuito nuevo.
+    // features no-venta con las que arrancó. Se evalúa después de cada máscara
+    // de vertical y antes del fallback del gratuito nuevo (menos vender, arriba).
     const legacy = !paid && isLegacyFreeRow(plan);
     if (isModaVendor(vendor)) {
       // Mask del vertical: gestión trae kds/mesas/recipes en su JSONB, pero

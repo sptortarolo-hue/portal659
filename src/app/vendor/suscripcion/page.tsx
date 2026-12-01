@@ -20,6 +20,8 @@ type MeResponse = {
     /** Gracia: hay un pago en revisión, el plan no cortó. */
     grace: boolean;
     eligibleForPaid: boolean;
+    /** ¿Publica catálogo? Gratuito/legacy/vencido: solo ficha. */
+    catalogPublic?: boolean;
     name: string | null;
     badge: string | null;
     priceMonthly: number;
@@ -355,6 +357,11 @@ export default function VendorSuscripcionPage() {
   const pending = me.pending;
   const rejectedCount = (me.payments || []).filter((p) => p.status === "rejected").length;
   const hasPaidPlan = eff.slug !== "gratuito";
+  // Solo el plan pago vigente publica catálogo; gratuito, legacy y vencido, no.
+  const catalogHidden =
+    typeof eff.catalogPublic === "boolean"
+      ? !eff.catalogPublic
+      : eff.slug === "gratuito" || String(eff.slug) === "gratuito_legacy" || eff.status === "expired";
   const price = me.priceToday;
 
   // Estado del plan: badge + semáforo del vencimiento.
@@ -632,6 +639,11 @@ export default function VendorSuscripcionPage() {
             max={me.usage.maxProducts}
             overLabel="Pasaste el límite: algunos productos quedaron ocultos hasta que bajes el nivel o subas de plan."
           />
+          {catalogHidden && (
+            <p className="text-[11px] text-muted-foreground mt-1">
+              Con el Gratuito tus productos se guardan pero no se muestran públicamente; se publican al contratar un plan.
+            </p>
+          )}
           {(me.vertical === "servicio" || me.vertical === "estetica" || me.vertical === "salud" || me.vertical === "taller") && (
             <UsageBar
               label={`Solicitudes este mes (${me.vertical === "estetica" || me.vertical === "salud" ? "consultas + turnos" : "presupuestos + turnos"})`}
@@ -659,7 +671,7 @@ export default function VendorSuscripcionPage() {
               {!eff.eligibleForPaid && (
                 <div className="rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground">
                   Los planes de pago están disponibles para <b>gastronomía</b>, <b>comercios de barrio</b>, <b>moda</b>, <b>peluquería y estética</b> y <b>servicios</b> (plan Oficios).
-                  Para tu rubro, el plan <b>Gratuito</b> incluye tu ficha y vidriera completa.
+                  Para tu rubro, el plan <b>Gratuito</b> publica solo tu ficha y contacto por WhatsApp; lo que cargues se conserva en el panel y se publica al contratar un plan.
                 </div>
               )}
               {eff.eligibleForPaid && (

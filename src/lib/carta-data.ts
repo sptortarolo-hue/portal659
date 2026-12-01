@@ -36,7 +36,26 @@ export type CartaData = {
 
 const norm = (s: string | null) => (s || "").toLowerCase().trim();
 
-export async function loadCartaData(vendorId: string, isCatalog: boolean): Promise<CartaData> {
+export async function loadCartaData(
+  vendorId: string,
+  isCatalog: boolean,
+  catalogPublic: boolean = true
+): Promise<CartaData> {
+  // Plan gratuito (o vencido): la ficha pública no incluye catálogo.
+  // Salida inmediata, sin ejecutar ninguna query.
+  if (!catalogPublic) {
+    return {
+      offers: [],
+      cats: [],
+      sections: [],
+      promos: [],
+      modifiersByProduct: {},
+      variantsByProduct: {},
+      imagesByProduct: {},
+      services: [],
+    };
+  }
+
   const offers =
     (await queryMany<any>(
       `SELECT * FROM products WHERE vendor_id = $1 AND available = true ORDER BY featured_today DESC, name ASC`,

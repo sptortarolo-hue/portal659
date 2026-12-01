@@ -2,7 +2,7 @@ import Link from "next/link";
 import { queryMany } from "@/lib/db";
 import { VERTICALS } from "@/lib/config";
 import { getZone } from "@/lib/zone";
-import { vendorSellsOnline, resolveVendorPlan } from "@/lib/plans";
+import { vendorSellsOnline, resolveVendorPlan, catalogPublicFor } from "@/lib/plans";
 import { cashAppliesToItem, normalizeCashPct } from "@/lib/cash-discount";
 import { sortTalles } from "@/lib/size-guides";
 import { verticalSeoName } from "@/lib/json-ld";
@@ -11,7 +11,7 @@ import { CashPrice } from "@/components/store/cash-price";
 import { VendorCard } from "@/components/store/vendor-card";
 import { VerticalIcon } from "@/components/home/vertical-icon";
 import { ArrowDown, ArrowUp, SearchX, ShoppingBag, Store } from "lucide-react";
-import type { Plan } from "@/types/database";
+import type { Plan, Vendor } from "@/types/database";
 import type { Metadata } from "next";
 import { Card, CardContent } from "@/components/ui/card";
 import { ProductImage } from "@/components/product-image";
@@ -77,6 +77,13 @@ type VendorRow = {
   open_override?: boolean | null;
 };
 
+// Columnas del comercio que vienen en el JOIN de productos. `visible` se lee
+// con to_jsonb para no romper si la columna legacy no existe (producción).
+type ProductVendor = Pick<
+  Vendor,
+  "vertical" | "plan_id" | "plan_status" | "plan_expires_at" | "trial_ends_at" | "visible"
+> & { id: string; slug: string | null; store_name: string | null; image_url: string | null };
+
 type ProductRow = {
   id: string;
   name: string;
@@ -87,7 +94,7 @@ type ProductRow = {
   promo_price?: number | null;
   cash_discount_excluded?: boolean | null;
   vendor_id: string;
-  vendors?: { vertical: string | null; store_name: string | null; slug: string | null } | null;
+  vendors?: ProductVendor | null;
   created_at?: string | null;
 };
 
@@ -108,7 +115,13 @@ export default async function BuscarPage({
   // solo en memoria sobre los resultados ya filtrados.
   const sortSel = sort && ["name", "recent", "price_asc", "price_desc"].includes(sort) ? sort : null;
 
-  const plans = await queryMany<Plan>(`SELECT * FROM plans ORDER BY sort ASC`);
+  // Best-effort: sin planes (query fallida) catalogPublicFor cae al gratuito.
+  let plans: Plan[] = [];
+  try {
+    plans = await queryMany<Plan>(`SELECT * FROM plans ORDER BY sort ASC`);
+  } catch {
+    plans = [];
+  }
   const isOnline = (v: VendorRow) => vendorSellsOnline(v, plans || []);
   // Cambiar de vertical (o a Todos) descarta los facets de moda (talle/color/
   // precio no aplican a otros verticales). Cambiar "online" los conserva.
@@ -247,7 +260,12 @@ export default async function BuscarPage({
       [pattern, zone.neighborhoods]
     ),
     queryMany<Record<string, unknown>>(
-       `SELECT p.*, json_build_object('id', v.id, 'slug', v.slug, 'store_name', v.store_name, 'vertical', v.vertical, 'image_url', v.image_url) AS vendors
+       `SELECT p.*, json_build_object(
+          'id', v.id, 'slug', v.slug, 'store_name', v.store_name, 'vertical', v.vertical, 'image_url', v.image_url,
+          'plan_id', v.plan_id, 'plan_status', v.plan_status,
+          'plan_expires_at', v.plan_expires_at, 'trial_ends_at', v.trial_ends_at,
+          'visible', (to_jsonb(v)->>'visible')::boolean
+        ) AS vendors
         FROM products p
         JOIN vendors v ON v.id = p.vendor_id
         WHERE p.available = true AND p.neighborhood = ANY($2) AND v.visibility = 'public' AND COALESCE(to_jsonb(v)->>'carta_visibility', 'public') = 'public' AND (p.name ILIKE $1 OR p.description ILIKE $1 OR p.category ILIKE $1)
@@ -255,6 +273,11 @@ export default async function BuscarPage({
       [pattern, zone.neighborhoods]
     ),
   ]) as unknown as [VendorRow[], ProductRow[]];
+
+  // Gate de catálogo público: el plan gratuito (y el vencido) es solo ficha,
+  // así que sus productos no aparecen en la búsqueda por texto. El listado
+  // general de comercios (`allVendors`) y esta rama de vendors no se tocan.
+  products = products.filter((p) => p.vendors && catalogPublicFor(p.vendors, plans || []));
 
   if (vertical) {
     vendors = vendors.filter((v) => v.vertical === vertical);

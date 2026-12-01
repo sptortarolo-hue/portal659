@@ -2,7 +2,7 @@ import Link from "next/link";
 import { queryMany } from "@/lib/db";
 import { VERTICALS } from "@/lib/config";
 import { getZone } from "@/lib/zone";
-import { vendorSellsOnline, resolveVendorPlan } from "@/lib/plans";
+import { vendorSellsOnline, resolveVendorPlan, catalogPublicFor } from "@/lib/plans";
 import { HorizontalCarousel } from "@/components/ui/horizontal-carousel";
 import { VendorCard } from "@/components/store/vendor-card";
 import { MostOrderedSection } from "@/components/home/most-ordered-section";
@@ -16,8 +16,26 @@ import { ArrowRight, CalendarDays, ChevronDown, Compass, Flame, LayoutGrid, MapP
 import { itemListJsonLd, organizationJsonLd, websiteJsonLd } from "@/lib/json-ld";
 import type { Vendor, Plan, Product } from "@/types/database";
 
-type OfferWithVendor = Product & {
-  vendors: { id: string; slug: string; store_name: string; vertical: string } | null;
+// Datos del comercio que trae el JOIN de ofertas/servicios destacados. Incluye
+// los campos de plan (y `visible`, de forma tolerante) para poder aplicar el
+// gate de catálogo público en JS sin otra query.
+type FeaturedVendor = Pick<
+  Vendor,
+  "vertical" | "plan_id" | "plan_status" | "plan_expires_at" | "trial_ends_at" | "visible"
+> & { id: string; slug: string; store_name: string };
+
+type OfferWithVendor = Product & { vendors: FeaturedVendor | null };
+
+type FeaturedService = {
+  id: string;
+  name: string;
+  description: string | null;
+  duration_min: number | null;
+  price: number | null;
+  price_from: number | null;
+  price_to: number | null;
+  image_url: string | null;
+  vendors: FeaturedVendor | null;
 };
 
 export const dynamic = "force-dynamic";
@@ -39,7 +57,12 @@ export default async function HomePage() {
   );
 
   const offers = await queryMany<OfferWithVendor>(
-    `SELECT p.*, json_build_object('id', v.id, 'slug', v.slug, 'store_name', v.store_name, 'vertical', v.vertical) AS vendors
+    `SELECT p.*, json_build_object(
+        'id', v.id, 'slug', v.slug, 'store_name', v.store_name, 'vertical', v.vertical,
+        'plan_id', v.plan_id, 'plan_status', v.plan_status,
+        'plan_expires_at', v.plan_expires_at, 'trial_ends_at', v.trial_ends_at,
+        'visible', (to_jsonb(v)->>'visible')::boolean
+     ) AS vendors
      FROM products p
      JOIN vendors v ON v.id = p.vendor_id
      WHERE p.neighborhood = ANY($1) AND p.available = true AND v.visibility = 'public'
@@ -48,38 +71,29 @@ export default async function HomePage() {
     [zone.neighborhoods]
   );
 
-  const plans = await queryMany<Plan>(`SELECT * FROM plans ORDER BY sort ASC`);
+  // Best-effort: sin planes (query fallida) catalogPublicFor cae al gratuito.
+  let plans: Plan[] = [];
+  try {
+    plans = await queryMany<Plan>(`SELECT * FROM plans ORDER BY sort ASC`);
+  } catch {
+    plans = [];
+  }
 
   // Servicios "oferta del día" (estética): igual que los productos, uno por
   // comercio (el server enforcea la exclusividad al marcar). Tolerante a la
   // migración sin aplicar (si falla, la sección sigue siendo sólo productos).
-  let featuredServicesRaw: {
-    id: string;
-    name: string;
-    description: string | null;
-    duration_min: number | null;
-    price: number | null;
-    price_from: number | null;
-    price_to: number | null;
-    image_url: string | null;
-    vendors: { id: string; slug: string; store_name: string; vertical: string } | null;
-  }[] = [];
+  let featuredServicesRaw: FeaturedService[] = [];
   try {
-    featuredServicesRaw = await queryMany<{
-      id: string;
-      name: string;
-      description: string | null;
-      duration_min: number | null;
-      price: number | null;
-      price_from: number | null;
-      price_to: number | null;
-      image_url: string | null;
-      vendors: { id: string; slug: string; store_name: string; vertical: string } | null;
-    }>(
+    featuredServicesRaw = await queryMany<FeaturedService>(
       `SELECT s.id, s.name, s.description, s.duration_min,
               s.price::numeric AS price, s.price_from::numeric AS price_from, s.price_to::numeric AS price_to,
               s.image_url,
-              json_build_object('id', v.id, 'slug', v.slug, 'store_name', v.store_name, 'vertical', v.vertical) AS vendors
+              json_build_object(
+                'id', v.id, 'slug', v.slug, 'store_name', v.store_name, 'vertical', v.vertical,
+                'plan_id', v.plan_id, 'plan_status', v.plan_status,
+                'plan_expires_at', v.plan_expires_at, 'trial_ends_at', v.trial_ends_at,
+                'visible', (to_jsonb(v)->>'visible')::boolean
+              ) AS vendors
          FROM services s
          JOIN vendors v ON v.id = s.vendor_id
         WHERE s.featured_today = true AND s.active = true
@@ -93,12 +107,18 @@ export default async function HomePage() {
     featuredServicesRaw = [];
   }
 
+  // Gate de catálogo público: el plan gratuito (y el vencido) es solo ficha,
+  // así que sus ofertas/servicios nunca entra en "La oferta de hoy". Los
+  // listados de comercios no se tocan (son datos del comercio).
+  const catalogAllows = (v: FeaturedVendor | null | undefined): boolean =>
+    !!v && catalogPublicFor(v, plans || []);
+
   // Todas las ofertas que los comercios marcaron como destacadas: sin slice
   // ni dedupe por comercio. Cada tarjeta usa su propia foto.
   const featuredProducts = (offers || []).filter(
-    (o) => o.featured_today && o.vendors?.vertical !== "servicio"
+    (o) => o.featured_today && o.vendors?.vertical !== "servicio" && catalogAllows(o.vendors)
   );
-  const featuredServices = featuredServicesRaw || [];
+  const featuredServices = (featuredServicesRaw || []).filter((s) => catalogAllows(s.vendors));
 
   const offerSectionItems: FeaturedOfferItem[] = [
     ...featuredProducts.map((o) => ({

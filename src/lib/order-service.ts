@@ -262,7 +262,10 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
   if (vendorRow) {
     const planRows = await queryMany<Record<string, unknown>>(`SELECT * FROM plans`);
     const plan = resolveVendorPlan(vendorRow as any, planRows as any);
-    if (!plan.can("cart")) {
+    // Sin catálogo público no hay venta online: el gratuito (incl. legacy) es
+    // solo ficha. `can("cart")` ya lo cubre en el gratuito nuevo; el catálogo
+    // oculto cubre `gratuito_legacy`, que conserva la feature pero no publica.
+    if (!plan.can("cart") || !plan.catalogPublic) {
       throw new OrderForbiddenError(
         "Este comercio no acepta pedidos online por ahora. Consultalo directamente por WhatsApp."
       );

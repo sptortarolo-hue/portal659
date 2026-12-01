@@ -248,6 +248,7 @@ export async function GET(request: Request) {
       expired: effective.expired,
       grace: effective.grace,
       eligibleForPaid: effective.eligibleForPaid,
+      catalogPublic: effective.catalogPublic,
       name: effective.plan?.name ?? null,
       badge: effective.plan?.badge ?? null,
       priceMonthly: effective.plan?.price_monthly ?? 0,

@@ -1,7 +1,8 @@
 import { queryOne, queryMany } from "@/lib/db";
 import { queryEffectiveModifiers } from "@/lib/modifier-rules";
 import { discountOf, promoContentHash } from "@/lib/promo";
-import { resolveVendorPlan, vendorSellsOnline } from "@/lib/plans";
+import { catalogPublicFor, resolveVendorPlan, vendorSellsOnline } from "@/lib/plans";
+import type { Plan } from "@/types/database";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { GastroProductRow } from "@/components/store/gastro-product-row";
@@ -128,6 +129,13 @@ export default async function PromoPage({
   );
 
   if (!vendor) notFound();
+
+  // Sin catálogo público (plan gratuito/vencido) la promo no existe públicamente.
+  const plans = await queryMany<Plan>(`SELECT * FROM plans`).catch(() => [] as Plan[]);
+  const isPublicListing =
+    vendor.visibility === "public" ||
+    (vendor.visibility == null && vendor.visible !== false);
+  if (!catalogPublicFor({ ...vendor, visible: isPublicListing } as any, plans || [])) notFound();
 
   // La ficha necesita la fila completa (categoría, descripción, unidad,
   // pack, variantes, stock y flags de cash); el listado filtra promos.

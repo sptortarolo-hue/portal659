@@ -2,7 +2,7 @@ import { queryOne, queryMany } from "@/lib/db";
 import { shareVersionFor } from "@/lib/share-version";
 import { queryEffectiveModifiers } from "@/lib/modifier-rules";
 import { getServiceQuota } from "@/lib/service-quota";
-import { resolveVendorPlan, vendorSellsOnline } from "@/lib/plans";
+import { catalogPublicFor, resolveVendorPlan, vendorSellsOnline } from "@/lib/plans";
 import { isStoreOpen } from "@/lib/open-hours";
 import { DELIVERY_TZ, deliveryPauseClientMessage, isDeliveryOpen, isDeliveryPaused, nextDeliverySlots } from "@/lib/delivery-schedule";
 import { notFound } from "next/navigation";
@@ -109,8 +109,11 @@ async function loadVendorForRequest(slug: string, previewParam: string | null) {
  * objetivo ("kiosco Sicardi", "rotisería Garibaldi"). Se usa igual en el
  * meta description y en el cuerpo visible.
  */
-function fallbackVendorBlurb(storeName: string, rubro: string, hood: string): string {
-  return `${storeName}: ${rubro.toLowerCase()} en ${hood}, La Plata. Mirá el catálogo y pedí online o contactá directo por WhatsApp — 0% comisión.`;
+function fallbackVendorBlurb(storeName: string, rubro: string, hood: string, catalogPublic = true): string {
+  const base = `${storeName}: ${rubro.toLowerCase()} en ${hood}, La Plata.`;
+  return catalogPublic
+    ? `${base} Mirá el catálogo y pedí online o contactá directo por WhatsApp — 0% comisión.`
+    : `${base} Contactá directo por WhatsApp — 0% comisión.`;
 }
 
 export async function generateMetadata({
@@ -118,7 +121,7 @@ export async function generateMetadata({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ preview?: string }>;
+  searchParams: Promise<{ preview?: string; dataOnly?: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
   const sp = await searchParams;
@@ -129,6 +132,15 @@ export async function generateMetadata({
 
   if (!vendor) return {};
 
+  // El gratuito publica solo la ficha: el meta description no promete catálogo.
+  const planRowsForMeta = await queryMany<any>(`SELECT * FROM plans ORDER BY sort ASC`).catch(() => []);
+  const isPublicListing =
+    vendor.visibility === "public" ||
+    (vendor.visibility == null && vendor.visible !== false);
+  const dataOnlyMeta =
+    !catalogPublicFor({ ...vendor, visible: isPublicListing } as any, planRowsForMeta || []) ||
+    (process.env.NODE_ENV === "development" && sp?.dataOnly === "1");
+
   // Título con keywords: "{Nombre} — Rubro en Barrio | Portal 659". El rubro
   // (category del vendor o nombre del vertical) y el barrio son las búsquedas
   // objetivo ("kiosco Sicardi", "rotisería Garibaldi").
@@ -137,7 +149,7 @@ export async function generateMetadata({
   const title = `${vendor.store_name} — ${rubro} en ${hood} | Portal 659`;
   const description =
     vendor.description?.slice(0, 155) ||
-    fallbackVendorBlurb(vendor.store_name, rubro, hood);
+    fallbackVendorBlurb(vendor.store_name, rubro, hood, !dataOnlyMeta);
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.portal659.com.ar";
   // Tarjeta generada (banner + logo + leyenda) para que WhatsApp la muestre al pegar el link.
   // En preview se propaga el token para que la imagen también salga.
@@ -180,7 +192,7 @@ export default async function TiendaPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ preview?: string }>;
+  searchParams: Promise<{ preview?: string; dataOnly?: string }>;
 }) {
   const { slug } = await params;
   const sp = await searchParams;
@@ -189,6 +201,143 @@ export default async function TiendaPage({
   if (!vendor) notFound();
   // En preview con token compartible se propaga a sessionStorage para el checkout.
   const previewToken = preview && previewParam && previewParam !== "1" ? previewParam : null;
+
+  const planRows = await queryMany<any>(
+    `SELECT * FROM plans ORDER BY sort ASC`
+  ).catch(() => []);
+  // En dev todo está desbloqueado; ?dataOnly=1 permite probar la vista real
+  // del gratuito sin levantar un build de producción.
+  const dataOnlyOverride = process.env.NODE_ENV === "development" && sp?.dataOnly === "1";
+  const isPublicListing =
+    vendor.visibility === "public" ||
+    (vendor.visibility == null && vendor.visible !== false);
+  const catalogPublic =
+    catalogPublicFor({ ...vendor, visible: isPublicListing } as any, planRows || []) && !dataOnlyOverride;
+
+  /**
+   * Gratuito (y plan vencido): publica SOLO los datos del comercio. No se
+   * consulta catálogo — ni productos, servicios, promos, packs, giftcards ni
+   * reseñas — para que "ocultar" sea real y no solo visual. Lo ya cargado
+   * sigue en la DB y se publica automáticamente al contratar un plan.
+   */
+  if (!catalogPublic) {
+    const gallery = await queryMany<any>(
+      `SELECT * FROM vendor_gallery WHERE vendor_id = $1 ORDER BY position ASC`,
+      [vendor.id]
+    ).catch(() => []);
+    const actor = await getPreviewActor();
+    const isOwner = !!(
+      actor && (actor.isAdmin || (vendor.user_id && actor.userId === vendor.user_id))
+    );
+    const waNumber = String(vendor.whatsapp || "").replace(/[^0-9]/g, "");
+    const waUrl = `https://wa.me/${waNumber}?text=${encodeURIComponent(
+      `Hola ${vendor.store_name}! Quiero consultar por tus productos y servicios. Vengo de Portal 659.`
+    )}`;
+    const hood = neighborhoodLabel(vendor.neighborhood);
+    const rubro = vendor.category || verticalSeoName(vendor.vertical);
+    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.portal659.com.ar";
+    const jsonLd = [
+      vendorJsonLd({ siteUrl, vendor: vendor as any, avgRating: null, reviewCount: 0 }),
+      breadcrumbJsonLd([
+        { name: "Inicio", url: siteUrl },
+        { name: hood ? `${verticalSeoName(vendor.vertical)} en ${hood}` : "Comercios", url: hood ? `${siteUrl}/buscar?vertical=${encodeURIComponent(vendor.vertical || "")}` : `${siteUrl}/buscar` },
+        { name: vendor.store_name, url: `${siteUrl}/tienda/${vendor.slug}` },
+      ]),
+    ];
+
+    return (
+      <main className="pv2 pb-28 overflow-x-clip" data-vendor-id={vendor.id}>
+        {preview && <PreviewBanner menuQrOnly={false} catalog={false} />}
+        {!preview && <VisitBeacon vendorId={vendor.id} />}
+        {preview && <PreviewSessionSync vendorId={vendor.id} token={previewToken} />}
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
+
+        <header className="relative overflow-hidden rounded-b-[20px] bg-muted/40">
+          {vendor.image_url && (
+            <ProductImage
+              src={vendor.image_url}
+              name={vendor.store_name}
+              alt=""
+              className="h-40 w-full object-cover sm:h-56"
+            />
+          )}
+          <div className="container mx-auto max-w-4xl px-4 pb-6 pt-5">
+            <div className="flex items-center gap-3">
+              {vendor.logo_url && (
+                <ProductImage
+                  src={vendor.logo_url}
+                  name={vendor.store_name}
+                  alt={vendor.store_name}
+                  className="h-14 w-14 shrink-0 rounded-full object-cover"
+                />
+              )}
+              <div className="min-w-0">
+                <h1 className="pv2-title text-2xl break-words sm:text-3xl">{vendor.store_name}</h1>
+                <p className="pv2-chip mt-1 w-fit">
+                  {rubro}
+                  {hood ? ` · ${hood}` : ""}
+                </p>
+              </div>
+            </div>
+            {vendor.description && (
+              <p className="pv2-subtitle mt-3 max-w-2xl text-sm leading-relaxed">{vendor.description}</p>
+            )}
+            <div className="mt-4 flex flex-wrap gap-2">
+              {vendor.address && (
+                <span className="pv2-chip pv2-chip-muted">
+                  <MapPin className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+                  {vendor.address}
+                </span>
+              )}
+              {waNumber && (
+                <a href={waUrl} target="_blank" rel="noopener noreferrer" className="pv2-chip">
+                  <MessageCircle className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+                  WhatsApp
+                </a>
+              )}
+            </div>
+            {vendor.hours && (
+              <div className="mt-2">
+                <WeeklyHours hours={vendor.hours} />
+              </div>
+            )}
+          </div>
+        </header>
+
+        <div className="container mx-auto max-w-4xl px-4">
+          {gallery && gallery.length > 0 && (
+            <StoreGallery items={gallery} title="Fotos del local" />
+          )}
+
+          <section className="pv2-card mt-6 p-6">
+            <h2 className="pv2-title text-xl mb-2">Todavía no hay catálogo publicado</h2>
+            <p className="pv2-subtitle text-sm leading-relaxed">
+              Este comercio todavía no publicó su catálogo. Contactalo por WhatsApp para consultar
+              productos, precios o turnos.
+            </p>
+            {isOwner && (
+              <p className="mt-4 text-sm">
+                <a href="/planes" className="font-semibold text-primary underline underline-offset-2">
+                  ¿Sos el dueño? Publicá tu catálogo con un plan →
+                </a>
+              </p>
+            )}
+          </section>
+        </div>
+
+        {waNumber && (
+          <StickyWhatsApp
+            url={waUrl}
+            isService={["servicio", "estetica", "salud", "taller"].includes(vendor.vertical || "")}
+            isRetail={!["servicio", "estetica", "salud", "taller"].includes(vendor.vertical || "")}
+          />
+        )}
+      </main>
+    );
+  }
 
   const offersAllRaw = await queryMany<any>(
     `SELECT * FROM products WHERE vendor_id = $1 AND available = true ORDER BY featured_today DESC, name ASC`,
@@ -239,9 +388,6 @@ export default async function TiendaPage({
   /** IDs de productos que son componente de algún combo (para traer sus variantes). */
   const comboMemberIds = [...new Set((comboRows || []).map((r: any) => String(r.member_product_id)))];
 
-  const planRows = await queryMany<any>(
-    `SELECT * FROM plans ORDER BY sort ASC`
-  );
   const effectivePlan = resolveVendorPlan(vendor as any, planRows || []);
   const acceptsCart = vendorSellsOnline(vendor as any, planRows || []);
   const planBadge = effectivePlan.plan?.badge ?? null;

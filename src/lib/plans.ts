@@ -263,6 +263,16 @@ export type EffectivePlan = {
   grace: boolean;
   eligibleForPaid: boolean;
   can: (feature: FeatureKey) => boolean;
+  /**
+   * ¿Este comercio puede publicar catálogo en superficies públicas?
+   * El gratuito (incluida la fila histórica `gratuito_legacy`) y los planes
+   * vencidos publican SOLO la ficha: nombre, rubro, dirección, horarios,
+   * WhatsApp y foto del local. Los productos/servicios cargados se conservan
+   * en el panel y se muestran automáticamente al contratar un plan pago.
+   * En preview y en desarrollo se fuerza true para poder probar la experiencia
+   * completa (en dev se puede simular con `?dataOnly=1` en el micrositio).
+   */
+  catalogPublic: boolean;
   analyticsDays: number;
   maxProducts: number | null;
   maxOrdersMonth: number | null;
@@ -305,6 +315,7 @@ export function resolveVendorPlan(
       grace: false,
       eligibleForPaid: true,
       can: () => true,
+      catalogPublic: true,
       analyticsDays: 99999,
       maxProducts: null,
       maxOrdersMonth: null,
@@ -326,6 +337,10 @@ export function resolveVendorPlan(
       grace: false,
       eligibleForPaid: true,
       can: () => true,
+      // La vista previa muestra el catálogo completo: es lo que el dueño
+      // va a obtener al contratar. El comercio público (visibility='public')
+      // con plan gratuito NO entra por acá.
+      catalogPublic: true,
       analyticsDays: 99999,
       maxProducts: null,
       maxOrdersMonth: null,
@@ -512,6 +527,9 @@ export function resolveVendorPlan(
     grace,
     eligibleForPaid,
     can,
+    // Un plan pago vigente (o en gracia por pago en revisión) publica el
+    // catálogo. Gratuito, `gratuito_legacy` y plan vencido: solo ficha.
+    catalogPublic: paid,
     analyticsDays: paid ? (plan?.features.analytics_days ?? 0) : 0,
     maxProducts: limitRow?.max_products ?? null,
     maxOrdersMonth,
@@ -520,6 +538,19 @@ export function resolveVendorPlan(
     hasTrial: trialEndsAt !== null && now < trialEndsAt,
     trialEndsAt: vendor.trial_ends_at,
   };
+}
+
+/**
+ * ¿El comercio puede publicar catálogo en superficies públicas?
+ * Wrapper de una sola línea para las páginas/APIs que necesitan decidir
+ * rápido (micrositio, carta QR, destacados, búsqueda, sugerencias).
+ * La fuente de verdad es `resolveVendorPlan(...).catalogPublic`.
+ */
+export function catalogPublicFor(
+  vendor: Pick<Vendor, "vertical" | "plan_id" | "plan_status" | "plan_expires_at" | "trial_ends_at" | "visible">,
+  plans: Plan[]
+): boolean {
+  return resolveVendorPlan(vendor, plans).catalogPublic;
 }
 
 /**
@@ -541,10 +572,12 @@ export function vendorSellsOnline(
   plans: Plan[]
 ): boolean {
   if (vendor.accepts_online_orders === false) return false;
-  return resolveVendorPlan(
+  const eff = resolveVendorPlan(
     vendor as Pick<Vendor, "vertical" | "plan_id" | "plan_status" | "plan_expires_at" | "trial_ends_at">,
     plans
-  ).can("cart");
+  );
+  // Sin catálogo público no hay venta online: el gratuito es solo ficha.
+  return eff.can("cart") && eff.catalogPublic;
 }
 
 export function formatPrice(value: number | null): string {

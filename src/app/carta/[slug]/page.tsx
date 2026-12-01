@@ -1,6 +1,8 @@
-import { queryOne } from "@/lib/db";
+import { queryMany, queryOne } from "@/lib/db";
 import { isStoreOpen } from "@/lib/open-hours";
 import { loadCartaData, variantRange } from "@/lib/carta-data";
+import { catalogPublicFor } from "@/lib/plans";
+import type { Plan } from "@/types/database";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { ProductImage } from "@/components/product-image";
@@ -68,7 +70,13 @@ export default async function CartaPage({ params }: { params: Promise<{ slug: st
   const isCatalog = isModa || isComercio;
   const isService = v.vertical === "servicio" || v.vertical === "estetica" || v.vertical === "salud" || v.vertical === "taller";
 
-  const data = await loadCartaData(v.id, isCatalog);
+  // Gate de plan: el gratuito (y el vencido) solo publica la ficha, sin catálogo.
+  const plans = await queryMany<Plan>(`SELECT * FROM plans`).catch(() => []);
+  const isPublicListing =
+    vendor.visibility === "public" ||
+    (vendor.visibility == null && vendor.visible !== false);
+  const catalogPublic = catalogPublicFor({ ...vendor, visible: isPublicListing } as any, plans || []);
+  const data = await loadCartaData(v.id, isCatalog, catalogPublic);
   const { sections, promos, modifiersByProduct, variantsByProduct, imagesByProduct, services } = data;
 
   const open = isStoreOpen({ hours: v.hours ?? null, open_override: v.open_override ?? null });
@@ -78,6 +86,71 @@ export default async function CartaPage({ params }: { params: Promise<{ slug: st
     : null;
   // Fallback si el local no cargó WhatsApp: volver al micrositio.
   const consultHref = waUrl ?? `/tienda/${v.slug}`;
+
+  // Sin catálogo público (gratuito/vencido): solo la ficha + aviso de contacto.
+  if (!catalogPublic) {
+    return (
+      <main className="pv2 min-h-screen bg-background pb-16">
+        <div className="max-w-2xl mx-auto px-4">
+          <header className="flex items-center gap-3 pt-6 pb-4 border-b border-border">
+            <ProductImage
+              src={v.logo_url || v.image_url}
+              name={v.store_name}
+              alt={v.store_name}
+              className="h-14 w-14 rounded-full flex-shrink-0"
+              iconClassName="h-7 w-7"
+              eager
+            />
+            <div className="min-w-0 flex-1">
+              <p className="pv2-eyebrow">{v.category || verticalSeoName(v.vertical)}</p>
+              <h1 className="pv2-title text-xl leading-tight truncate">{v.store_name}</h1>
+              <div className="mt-1 flex items-center gap-2 flex-wrap">
+                {open === true && <Badge className="bg-green-600 text-white hover:bg-green-600">Abierto ahora</Badge>}
+                {open === false && <Badge variant="secondary">Cerrado ahora</Badge>}
+                {v.visible === true && (
+                  <a href={`/tienda/${v.slug}`} className="text-xs font-medium text-primary hover:underline">
+                    Ver tienda
+                  </a>
+                )}
+              </div>
+            </div>
+            {waUrl && (
+              <a
+                href={waUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-shrink-0 rounded-xl bg-[#25D366] text-white px-3 py-2 text-sm font-semibold hover:brightness-95"
+              >
+                WhatsApp
+              </a>
+            )}
+          </header>
+
+          {v.hours && (
+            <div className="mt-3">
+              <WeeklyHours hours={v.hours} />
+            </div>
+          )}
+
+          <div className="pv2-card mt-6 p-6 text-center">
+            <p className="pv2-title text-lg">Este comercio todavía no publicó su catálogo.</p>
+            <p className="pv2-subtitle mt-2 text-sm">Contactalo por WhatsApp para ver qué ofrece.</p>
+            <a
+              href={consultHref}
+              {...(waUrl ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+              className="pv2-btn pv2-btn-primary mt-4 inline-block px-4 py-2 text-sm"
+            >
+              {waUrl ? "Consultar por WhatsApp" : "Ver la tienda"}
+            </a>
+          </div>
+
+          <footer className="mt-8 border-t border-border pt-4 text-center">
+            <p className="pv2-subtitle text-[10px] mt-1">Portal 659 — El centro comercial de tu barrio</p>
+          </footer>
+        </div>
+      </main>
+    );
+  }
 
   const vendorBrief = {
     id: v.id,

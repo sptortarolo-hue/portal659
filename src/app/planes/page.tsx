@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export const metadata = {
   title: "Planes para comercios de barrio — precios y funciones | Portal 659",
   description:
-    "Planes para tu comercio, kiosco, almacén, gastronomía, peluquería, taller o servicio: gratis para empezar (vidriera + contacto por WhatsApp), pedidos online ilimitados, POS con mostrador y caja, impresión de tickets y cobro online. 0% comisión por venta.",
+    "Planes para tu comercio, kiosco, almacén, gastronomía, peluquería, taller o servicio: gratis para empezar (ficha + contacto por WhatsApp; el catálogo se publica con un plan), pedidos online ilimitados, POS con mostrador y caja, impresión de tickets y cobro online. 0% comisión por venta.",
   alternates: { canonical: "/planes" },
 };
 
@@ -66,7 +66,7 @@ const VERTICAL_DETAIL: {
     name: "Gastronomía",
     gratuito: [
       "Ficha del local y contacto por WhatsApp",
-      "Carta informativa (hasta 10 platos)",
+      "Sin catálogo público: la carta se publica con un plan",
       "Sin carrito, sin pedidos online",
     ],
     medio: [
@@ -87,8 +87,8 @@ const VERTICAL_DETAIL: {
     key: "comercio",
     name: "Comercio de barrio",
     gratuito: [
-      "Vidriera de productos (hasta 10)",
-      "Contacto directo por WhatsApp",
+      "Ficha del comercio y contacto por WhatsApp",
+      "Sin catálogo público: los productos se publican con un plan",
       "Sin carrito, sin pedidos online",
     ],
     medio: [
@@ -109,9 +109,8 @@ const VERTICAL_DETAIL: {
     key: "moda",
     name: "Moda",
     gratuito: [
-      "Catálogo de productos (hasta 10)",
-      "Variantes color y talle para ver",
-      "Contacto directo por WhatsApp",
+      "Ficha de contacto por WhatsApp",
+      "Sin catálogo público: productos y variantes se publican con un plan",
       "Sin carrito, sin pedidos online",
     ],
     medio: [
@@ -131,8 +130,8 @@ const VERTICAL_DETAIL: {
     key: "estetica",
     name: "Peluquería y Estética",
     gratuito: [
-      "Ficha de servicios (hasta 10)",
-      "Contacto directo por WhatsApp",
+      "Ficha del local y contacto por WhatsApp",
+      "Sin catálogo público: los servicios se publican con un plan",
       "Sin turnos online, sin carrito",
     ],
     medio: [
@@ -152,8 +151,8 @@ const VERTICAL_DETAIL: {
     key: "taller",
     name: "Talleres y Reparaciones",
     gratuito: [
-      "Ficha de servicios (hasta 10)",
-      "Contacto directo por WhatsApp",
+      "Ficha del taller y contacto por WhatsApp",
+      "Sin catálogo público: los servicios se publican con un plan",
       "Sin presupuestos online, sin carrito",
     ],
     medio: [
@@ -175,6 +174,7 @@ const VERTICAL_DETAIL: {
     name: "Servicios (plomero, electricista…)",
     gratuito: [
       "Ficha de contacto y WhatsApp",
+      "Sin catálogo público: se publica con un plan",
       "Sin cotizaciones ni turnos online",
     ],
     medio: [
@@ -211,8 +211,9 @@ export default async function PlanesPage() {
             Planes para tu comercio
           </h1>
           <p className="pv2-subtitle text-sm sm:text-base max-w-xl mx-auto">
-            Empezás con tu vidriera y contacto por WhatsApp, gratis. La venta online
-            (carrito, pedidos, turnos) arranca en el plan Básico.
+            Empezás gratis con la ficha de tu comercio y contacto por WhatsApp; el
+            catálogo se publica con un plan. La venta online (carrito, pedidos,
+            turnos) arranca en el plan Básico.
           </p>
           <p className="pv2-subtitle text-xs mt-2">
             Los planes pagos están disponibles para <b>gastronomía</b>, <b>comercios de barrio</b>, <b>moda</b>, <b>peluquería y estética</b>, <b>salud y bienestar</b>, <b>talleres y reparaciones</b> y <b>servicios</b> (plan <b>Oficios</b>). Peluquería y estética y salud y bienestar usan <b>Básico</b> (Turnera) y Gestión integral; talleres usa <b>Básico</b> (Taller) y Gestión integral; servicios usa <b>Oficios</b>.
@@ -223,11 +224,13 @@ export default async function PlanesPage() {
           {list.map((plan) => {
             const paid = plan.slug !== "gratuito";
             const promo = activePromo(plan);
-            const products = plan.max_products == null
-              ? "Productos ilimitados"
-              : plan.max_products === 0
-                ? "Sin productos publicados"
-                : `Hasta ${plan.max_products} productos o servicios`;
+            const products = plan.slug === "gratuito"
+              ? "Sin catálogo público (solo ficha con WhatsApp)"
+              : plan.max_products == null
+                ? "Productos ilimitados"
+                : plan.max_products === 0
+                  ? "Sin productos publicados"
+                  : `Hasta ${plan.max_products} productos o servicios`;
             const orderLimit = plan.slug === "gratuito"
               ? "Sin pedidos ni turnos online (solo contacto)"
               : plan.max_orders_month != null

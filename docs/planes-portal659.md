@@ -3,8 +3,9 @@
 ## Modelo de planes
 
 El comercio **no paga por el software**, paga por **ordenarse y vender**. La escalera de
-planes acompaña el crecimiento: el gratuito es la vidriera (gancho), y la venta online
-(carrito, pedidos, turnos) arranca en el plan pago de entrada.
+planes acompaña el crecimiento: el gratuito es solo la ficha del comercio (gancho),
+y el catálogo público junto con la venta online (carrito, pedidos, turnos) arranca
+en el plan pago de entrada.
 
 > **Precios vigentes (fuente de verdad: tabla `plans` en VPS, editable en `/admin/planes`):**
 > Gratuito **$0** · Básico (slug `pedidos`) **$10.000/mes** · Gestión integral **$20.000/mes** ·
@@ -12,26 +13,48 @@ planes acompaña el crecimiento: el gratuito es la vidriera (gancho), y la venta
 
 | Plan | Precio | Productos | Pedidos/mes (app) | Solicitudes/mes (servicios) | Features clave |
 |---|---|---|---|---|---|
-| **Gratuito (vidriera)** | $0 | **hasta 10** | **0** | **0** | micrositio + QR + contacto por WhatsApp (sin carrito, sin pedidos ni turnos online) |
+| **Gratuito (solo ficha)** | $0 | sin catálogo público (se pueden cargar hasta 10 en el panel) | **0** | **0** | ficha del comercio (nombre, rubro, dirección, horarios, WhatsApp, foto del local) + micrositio + QR + contacto por WhatsApp; sin carrito, sin pedidos ni turnos online |
 | **Básico** (slug `pedidos`) | $10.000 | ilimitado | ilimitado | — | carrito + checkout, analytics 7 días, gestión de reseñas, seña MP; en estética "Turnera", en talleres "Taller" |
 | **Gestión integral** | $20.000 | ilimitado | ilimitado | — | + POS (Mostrador) + Caja + Clientes + impresión + Pantallas TV + analytics ilimitado; gastro suma Mesas, Comanda (KDS) y **Preparación y Costo (escandallo)** |
 | **Oficios** | $5.000 | — | — | ilimitado | solo servicios: cotización con precio + seña MP + urgencia con recargo + reseñas + destacado + analytics 30 días |
 
-### Gratuito vidriera + grandfathering (nov-2026)
+### Gratuito = solo ficha (nov-2026)
 
-Desde `migrate-plans-gratuito-vidriera.sql` el Gratuito **ya no incluye carrito ni
-venta online**: es ficha + vidriera de hasta 10 productos/servicios + WhatsApp. Los
-comercios **ya activos** en Gratuito no pierden nada: se los movió a la fila histórica
-**`gratuito_legacy`** (copia congelada del gratuito anterior, con carrito y topes), y
-`resolveVendorPlan` (`LEGACY_FREE_SLUG` en `src/lib/plans.ts`) resuelve sus features y
-límites desde esa fila. Reglas:
+El Gratuito **ya no incluye carrito, venta online ni catálogo público**: publica
+**solo la ficha del comercio** — nombre, rubro, dirección, horarios, WhatsApp y foto
+del local — con contacto directo por WhatsApp. No publica productos, servicios,
+ofertas, promos, packs ni giftcards. El micrositio muestra la ficha y el aviso
+"Este comercio todavía no publicó su catálogo. Contactalo por WhatsApp"; al dueño
+le muestra un CTA a `/planes`.
 
-- Altas nuevas: gratuito sin carrito (`max_orders_month = 0`, `max_quotes_month = 0`,
-  `max_products = 10` en la fila). El API de pedidos rechaza por `can("cart") = false`
-  y los turnos/presupuestos online por cupo 0 (el micrositio oculta los formularios).
-- Plan pago vencido: cae al gratuito nuevo (se bloquea lo pago, no se corta la app).
-- `gratuito_legacy` **no es contratable** (no aparece en `/planes`, en
-  `/vendor/suscripcion` ni en `pay`/`activate`/`renew`): solo gobierna a los abuelos.
+**El contenido cargado no se borra ni se bloquea.** Los productos/servicios siguen
+en el panel, se pueden seguir armando, y se publican automáticamente al contratar
+un plan pago. Por eso `max_products` sigue siendo **10** en la fila `gratuito`: si se
+pusiera 0, los comercios con 10 productos cargados quedarían *overLimit* y no podrían
+seguir armando el catálogo, lo cual contradice "ocultar, conservar".
+
+El control lo hace `catalogPublic` en `EffectivePlan` (`catalogPublicFor()` en
+`src/lib/plans.ts`): `true` con plan pago vigente (o en gracia), en preview y en
+desarrollo; `false` para `gratuito`, `gratuito_legacy` y planes vencidos. No es un
+feature de DB nuevo: no se agregó ningún flag `show_catalog`/`data_only` a `plans`.
+
+**Grandfathering eliminado:** antes los comercios ya activos en Gratuito se movían a
+la fila histórica **`gratuito_legacy`** (copia congelada con carrito y topes) y
+`resolveVendorPlan` (`LEGACY_FREE_SLUG` en `src/lib/plans.ts`) les resolvía esos
+features desde esa fila. Ahora **`gratuito_legacy` también queda en solo-ficha**:
+sus productos/servicios se conservan en el panel pero no se publican hasta contratar.
+La fila sigue existiendo para límites históricos y **no es contratable** (no aparece
+en `/planes`, en `/vendor/suscripcion` ni en `pay`/`activate`/`renew`). Reglas:
+
+- Altas nuevas: gratuito sin catálogo público ni carrito (`max_orders_month = 0`,
+  `max_quotes_month = 0`, `max_products = 10` en la fila). El API de pedidos rechaza
+  por `can("cart") = false` y los turnos/presupuestos online por cupo 0 (el micrositio
+  oculta los formularios).
+- Plan pago vencido: cae al gratuito nuevo (catálogo oculto, se bloquea lo pago, no
+  se corta la app).
+- En preview y en desarrollo el catálogo se muestra igual (para probar lo que se
+  obtiene al contratar); en dev se puede simular el modo público con `?dataOnly=1`
+  en el micrositio.
 
 Reglas (histórico):
 
@@ -42,19 +65,18 @@ Reglas (histórico):
 - No-gastro sin plan (salud/otros) queda en `Gratuito` como ficha de **contacto**.
 - **Moda**: `MODA_FEATURES` en `src/lib/plans.ts` habilita `cart`+`emits_orders` gratis.
   Los planes pagos para moda (pos/límites/precios) siguen pendientes.
-- Un plan pago **vencido** cae a su fallback gratuito (gastro: carrito + tope de
-  pedidos del plan `gratuito`; servicio: solicitudes con tope del `gratuito`) — no rompe
-  la venta, pero genera urgencia de renovar.
-- Todos arrancan en `gratuito` (sin grandfather).
+- Un plan pago **vencido** cae a su fallback gratuito (solo ficha: catálogo oculto,
+  sin venta online) — no rompe la app, pero genera urgencia de renovar.
+- Todos arrancan en `gratuito` (solo ficha; sin catálogo público).
 - **Nunca se cobra por lead ni por trabajo** (diferencial vs Habitissimo/Cronoshare/
-  GetNinjas): gratis la vidriera, suscripción fija por gestión. 0 % comisión.
+  GetNinjas): gratis la ficha, suscripción fija por gestión. 0 % comisión.
 
 ## Dónde viven los valores
 
 - Tabla `plans`: `price_monthly`, `max_products`, **`max_orders_month`**, **`max_quotes_month`**, `features`
   (jsonb), `description`, `badge`, `popular`, `sort`, `promo_*`.
 - `max_orders_month`: **NULL = ilimitado**, **0 = sin cupo**. El `gratuito` nuevo trae `0`
-  (vidriera, sin venta online); Básico y Gestión, `NULL`.
+  (solo ficha, sin catálogo público ni venta online); Básico y Gestión, `NULL`.
 - `max_quotes_month`: tope combinado presupuestos + turnos no cancelados del mes (solo
   rige para servicios). El `gratuito` trae `5`; Oficios trae `NULL`.
 - Fallbacks en `src/lib/plans.ts`: `GRATUITO_FEATURES` (contacto, no-gastro),

@@ -1,7 +1,14 @@
 import type { MetadataRoute } from "next";
 import { queryMany } from "@/lib/db";
+import { catalogPublicFor } from "@/lib/plans";
+import type { Plan, Vendor } from "@/types/database";
 
 export const dynamic = "force-dynamic";
+
+type PlanGateFields = Pick<
+  Vendor,
+  "vertical" | "plan_id" | "plan_status" | "plan_expires_at" | "trial_ends_at" | "visible"
+>;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = (process.env.NEXT_PUBLIC_SITE_URL || "https://www.portal659.com.ar").replace(/\/$/, "");
@@ -27,7 +34,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
      FROM vendors v
      WHERE v.visibility = 'public'
      ORDER BY last_mod DESC`
-  );
+  ).catch(() => [] as { slug: string; last_mod: string }[]);
+
+  // Una sola carga de planes para el gate de catálogo público.
+  const plans = await queryMany<Plan>(`SELECT * FROM plans`).catch(() => [] as Plan[]);
 
   const storeRoutes: MetadataRoute.Sitemap = (vendors || []).map((v) => ({
     url: `${base}/tienda/${v.slug}`,
@@ -40,8 +50,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // Tolerante a migración sin aplicar (columna inexistente → sin cartas).
   let cartaRoutes: MetadataRoute.Sitemap = [];
   try {
-    const cartas = await queryMany<{ slug: string; last_mod: string }>(
-      `SELECT v.slug,
+    const cartas = await queryMany<PlanGateFields & { slug: string; last_mod: string }>(
+      `SELECT v.slug, v.vertical, v.plan_id, v.plan_status, v.plan_expires_at, v.trial_ends_at, v.visible,
               GREATEST(v.created_at, COALESCE((
                 SELECT MAX(p.created_at) FROM products p WHERE p.vendor_id = v.id
               ), v.created_at)) AS last_mod
@@ -49,12 +59,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
        WHERE v.visibility = 'public' AND v.carta_visibility = 'public'
        ORDER BY last_mod DESC`
     );
-    cartaRoutes = (cartas || []).map((v) => ({
-      url: `${base}/carta/${v.slug}`,
-      lastModified: v.last_mod,
-      changeFrequency: "daily",
-      priority: 0.7,
-    }));
+    // El plan gratuito/vencido no indexa su carta (solo la ficha /tienda).
+    cartaRoutes = (cartas || [])
+      .filter((v) => catalogPublicFor(v, plans || []))
+      .map((v) => ({
+        url: `${base}/carta/${v.slug}`,
+        lastModified: v.last_mod,
+        changeFrequency: "daily",
+        priority: 0.7,
+      }));
   } catch {
     cartaRoutes = [];
   }

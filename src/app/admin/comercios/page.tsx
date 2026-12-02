@@ -25,6 +25,8 @@ type Vendor = {
   verified: boolean;
   is_admin: boolean;
   visibility: "hidden" | "private" | "public";
+  visible?: boolean;
+  ficha_completed_at?: string | null;
   logo_url: string | null;
   created_at: string;
   plan_id: string | null;
@@ -62,6 +64,7 @@ export default function AdminComerciosPage() {
   const [deleteVendor, setDeleteVendor] = useState<Vendor | null>(null);
   const [filterVertical, setFilterVertical] = useState("");
   const [filterVerified, setFilterVerified] = useState("");
+  const [filterVerifiedMode, setFilterVerifiedMode] = useState<"" | "con-plan" | "sin-plan" | "no-activo">("");
   const [filterPending, setFilterPending] = useState(false);
   const [filterPay, setFilterPay] = useState<"all" | "paid" | "unpaid" | "expired">("all");
   const [filterVisibility, setFilterVisibility] = useState<"all" | "hidden" | "private" | "public">("all");
@@ -230,8 +233,24 @@ export default function AdminComerciosPage() {
     if (filterPay === "unpaid" && !(hasPaidPlan(v) && !v.paid_at)) return false;
     if (filterPay === "expired" && v.plan_status !== "expired") return false;
     if (filterVisibility !== "all" && v.visibility !== filterVisibility) return false;
+    if (filterVerifiedMode === "con-plan" && !(v.verified && isPublished(v) && planActive(v))) return false;
+    if (filterVerifiedMode === "sin-plan" && !(v.verified && isPublished(v) && !planActive(v))) return false;
+    if (filterVerifiedMode === "no-activo" && !(v.verified && !isPublished(v))) return false;
     return true;
   });
+
+  /** Publicado/activo en la app: visible y público (mismo criterio que `activeV` en métricas). */
+function isPublished(v: Vendor): boolean {
+  return v.visibility === "public" && v.visible !== false;
+}
+
+/** Plan pago activo (no vencido; `past_due` sigue vigente con gracia). No es lo mismo que publicado. */
+function planActive(v: Vendor): boolean {
+  return v.plan_status === "active" || v.plan_status === "past_due";
+}
+
+// Inconsistencias: verificados que NO están activos (publicados). No cambia nada.
+  const verifiedNotActive = vendors.filter((v) => v.verified && !v.is_admin && !isPublished(v));
 
   const columns: Column<Vendor>[] = [
     {
@@ -437,7 +456,39 @@ export default function AdminComerciosPage() {
         >
           📩 Pendientes ({vendors.filter((v) => v.publish_requested_at && v.visibility === "hidden").length})
         </button>
+        <select
+          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+          value={filterVerifiedMode}
+          onChange={(e) => setFilterVerifiedMode(e.target.value as typeof filterVerifiedMode)}
+          title="Verificados por estado"
+        >
+          <option value="">Verificados: todos</option>
+          <option value="con-plan">✓ Verificado + activo con plan</option>
+          <option value="sin-plan">✓ Verificado + activo sin plan</option>
+          <option value="no-activo">⚠️ Verificado no activo</option>
+        </select>
       </div>
+
+      {!loading && verifiedNotActive.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
+          <span>
+            ⚠️ {verifiedNotActive.length} verificado{verifiedNotActive.length === 1 ? "" : "s"} no está{verifiedNotActive.length === 1 ? "" : "n"} activo{verifiedNotActive.length === 1 ? "" : "s"} (no publicado/oculto).
+          </span>
+          <button
+            onClick={async () => {
+              await fetch("/api/admin/comercios", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "reconcile_verified" }),
+              }).catch(() => {});
+              fetchVendors();
+            }}
+            className="rounded-md border border-amber-400 px-2 py-1 font-semibold hover:bg-amber-100"
+          >
+            Arreglar: publicar verificados
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <div className="space-y-3">

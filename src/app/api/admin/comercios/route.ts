@@ -125,8 +125,23 @@ export async function PATCH(request: Request) {
   const body = await request.json();
   const { vendorId, action, data: updateData } = body;
 
-  if (!vendorId) {
+  if (!vendorId && action !== "reconcile_verified") {
     return NextResponse.json({ error: "vendorId es requerido" }, { status: 400 });
+  }
+
+  // Arreglar: publicar a todos los verificados no activos. No toca planes.
+  if (action === "reconcile_verified") {
+    const res = await queryOne<{ count: string }>(
+      `WITH upd AS (
+         UPDATE vendors
+            SET visibility = 'public', visible = true, publish_requested_at = NULL
+          WHERE verified = true
+            AND COALESCE(is_admin, false) = false
+            AND (visibility <> 'public' OR visible = false)
+          RETURNING id
+       ) SELECT count(*)::text AS count FROM upd`
+    );
+    return NextResponse.json({ ok: true, fixed: Number(res?.count ?? 0) });
   }
 
   if (action === "toggle_verified") {

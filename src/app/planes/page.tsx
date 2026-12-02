@@ -32,6 +32,15 @@ export const FEATURE_LABELS: Record<string, string> = {
   deposits: "Cobrá seña online con Mercado Pago (servicios)",
 };
 
+/** Lista explícita del Gratuito: solo ficha. No se usa la `features` de la DB. */
+const GRATUITO_FEATURES = [
+  "Aparecés en Portal 659: nombre, rubro, barrio, dirección, horarios y WhatsApp",
+  "Contacto directo por WhatsApp. 0% comisión por venta",
+  "Sin catálogo público, sin carrito, sin venta online",
+  "Sin pedidos ni turnos online; sin analítica",
+  "Podés cargar hasta 10 productos/servicios: se conservan y se publican al contratar",
+];
+
 const FEATURE_ORDER = [
   "info",
   "cart",
@@ -248,11 +257,13 @@ export default async function PlanesPage() {
                   ? null
                   : "Estadísticas ilimitadas";
 
-            const features = FEATURE_ORDER.filter((key) =>
-              (plan.features as Record<string, unknown>)[key] === true
-            )
-              .map((key) => FEATURE_LABELS[key])
-              .concat(analyticsLabel ? [analyticsLabel] : []);
+            const features = plan.slug === "gratuito"
+              ? [...GRATUITO_FEATURES]
+              : FEATURE_ORDER.filter((key) =>
+                  (plan.features as Record<string, unknown>)[key] === true
+                )
+                  .map((key) => FEATURE_LABELS[key])
+                  .concat(analyticsLabel ? [analyticsLabel] : []);
 
             return (
               <div

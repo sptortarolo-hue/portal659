@@ -767,6 +767,15 @@ export default function VendorSidebar({
                       {canInventory && (
                         <NavButton active={currentTab === "inventario"} onClick={() => handleTab("inventario")} icon={Boxes} label="Inventario" />
                       )}
+                      {/* MENU EXPERIENCE (F7): ruta propia; no es tab del dashboard. */}
+                      {!isEmployee && (
+                        <NavButton
+                          active={false}
+                          onClick={() => { window.location.href = "/vendor/menu-experience"; }}
+                          icon={Sparkles}
+                          label="MENU EXPERIENCE"
+                        />
+                      )}
                       {!isEmployee && (
                         <NavButton
                           active={false}

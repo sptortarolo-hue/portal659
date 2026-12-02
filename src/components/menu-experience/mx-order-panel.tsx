@@ -33,7 +33,7 @@ export function MxOrderPanel({ vendor, methods, mesaName, tableId, tableToken, o
   const [payment, setPayment] = useState<"efectivo" | "transferencia" | "mercadopago" | "whatsapp">("efectivo");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
-  const [confirmed, setConfirmed] = useState<null | { orderId: string; total: number; trackToken?: string | null; orderNumber?: string | null; pickupNumber?: number | null; status?: string | null }>(null);
+  const [confirmed, setConfirmed] = useState<null | { orderId: string; total: number; trackToken?: string | null; orderNumber?: string | null; pickupNumber?: number | null; status?: string | null; method?: string | null }>(null);
 
   const lines = useMemo(() => items, [items]);
   const subtotal = total;
@@ -65,7 +65,7 @@ export function MxOrderPanel({ vendor, methods, mesaName, tableId, tableToken, o
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || data.error) { setError(data.error || "No se pudo crear el pedido."); setSending(false); return; }
-        setConfirmed({ orderId: data.orderId, total: data.total ?? subtotal, trackToken: data.trackToken, orderNumber: data.orderNumber ?? null, pickupNumber: data.pickupNumber ?? null, status: "new" });
+        setConfirmed({ orderId: data.orderId, total: data.total ?? subtotal, trackToken: data.trackToken, orderNumber: data.orderNumber ?? null, pickupNumber: data.pickupNumber ?? null, status: "new", method });
         clear(); setOpen(false); setSending(false); return;
       }
       if (method === "mostrador") {
@@ -78,7 +78,7 @@ export function MxOrderPanel({ vendor, methods, mesaName, tableId, tableToken, o
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || data.error) { setError(data.error || "No se pudo crear el pedido."); setSending(false); return; }
-        setConfirmed({ orderId: data.orderId, total: data.total ?? subtotal, trackToken: data.trackToken, orderNumber: data.orderNumber ?? null, pickupNumber: data.pickupNumber ?? null, status: "new" });
+        setConfirmed({ orderId: data.orderId, total: data.total ?? subtotal, trackToken: data.trackToken, orderNumber: data.orderNumber ?? null, pickupNumber: data.pickupNumber ?? null, status: "new", method });
         clear(); setOpen(false); setSending(false); return;
       }
       // MP: NO crear pedido antes; /api/payments + webhook MP crea el pedido server-side (como /checkout).
@@ -108,7 +108,7 @@ export function MxOrderPanel({ vendor, methods, mesaName, tableId, tableToken, o
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.error) { setError(data.error || "No se pudo crear el pedido."); setSending(false); return; }
-      setConfirmed({ orderId: data.orderId, total: data.total ?? subtotal, trackToken: data.trackToken, orderNumber: data.orderNumber ?? null, pickupNumber: data.pickupNumber ?? null, status: "new" });
+      setConfirmed({ orderId: data.orderId, total: data.total ?? subtotal, trackToken: data.trackToken, orderNumber: data.orderNumber ?? null, pickupNumber: data.pickupNumber ?? null, status: "new", method });
       clear(); setOpen(false);
     } catch { setError("Sin conexión. Probá de nuevo."); }
     setSending(false);

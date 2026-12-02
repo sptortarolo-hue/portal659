@@ -67,6 +67,8 @@ export const POST = withRateLimit(async (request: Request) => {
       volumeDiscount: result.volumeDiscount,
       volumeApplied: result.volumeApplied,
       trackToken: result.trackToken,
+      pickupNumber: result.pickupNumber,
+      orderNumber: result.orderNumber ?? (result.pickupNumber != null ? String(result.pickupNumber) : null),
       deliveryFee: result.deliveryFee,
       deliveryZoneName: result.deliveryZoneName,
       deliveryOutOfArea: result.deliveryOutOfArea,

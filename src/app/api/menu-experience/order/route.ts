@@ -38,6 +38,7 @@ export const POST = withRateLimit(async (request: Request) => {
   const v = vendor as unknown as Vendor;
   const mx = await loadMxConfig(vendor.id, (vendor.vertical as string | null) ?? null);
   if (!mx.published || !mx.enabled) return NextResponse.json({ error: "MENU EXPERIENCE no está publicado" }, { status: 403 });
+  if (mx.mode === "menu_only") return NextResponse.json({ error: "Pedidos no habilitados" }, { status: 403 });
   if (mode === "mesa" && !mx.orderingMethods.mesa) return NextResponse.json({ error: "Mesa no habilitada" }, { status: 403 });
   if (mode === "mostrador" && !mx.orderingMethods.mostrador) return NextResponse.json({ error: "Mostrador no habilitado" }, { status: 403 });
 
@@ -88,7 +89,7 @@ export const POST = withRateLimit(async (request: Request) => {
     });
     return NextResponse.json({
       ok: true, orderId: (out.order.id as string), total: out.total, pickupNumber: out.pickupNumber,
-      trackToken: out.trackToken, channel: mode, table: table ? { id: table.id, name: table.name } : null,
+      trackToken: out.trackToken, orderNumber: String(out.pickupNumber), channel: mode, table: table ? { id: table.id, name: table.name } : null,
     });
   } catch (e) {
     if (e instanceof PricingError) return NextResponse.json({ error: e.message }, { status: 400 });

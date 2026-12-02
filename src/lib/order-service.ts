@@ -67,6 +67,8 @@ export type CreateOrderResult = {
   total: number;
   items: OrderItem[];
   pickupNumber: number;
+  /** Número legible (`order_number` si existe, sino pickupNumber). */
+  orderNumber?: string | null;
   cashDiscount: number;
   cashPct: number;
   volumeDiscount: number;
@@ -878,5 +880,5 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
     }
   }
 
-  return { orderId, total: resolvedTotal, items: resolvedItems, pickupNumber, cashDiscount: resolvedCashDiscount, cashPct: resolvedCashPct, volumeDiscount: resolvedVolumeDiscount, volumeApplied: resolvedVolumeApplied, trackToken, deliveryFee: resolvedDeliveryFee, deliveryZoneName: resolvedZoneName, deliveryOutOfArea: resolvedOutOfArea, shippingZoneName: resolvedShipName, deliveryWindow: resolvedWindow, giftcard_discount: giftcardApplied, weightPending: resolvedWeightPending, weightTolerancePct };
+  return { orderId, total: resolvedTotal, items: resolvedItems, pickupNumber, orderNumber: pickupNumber != null ? String(pickupNumber) : null, cashDiscount: resolvedCashDiscount, cashPct: resolvedCashPct, volumeDiscount: resolvedVolumeDiscount, volumeApplied: resolvedVolumeApplied, trackToken, deliveryFee: resolvedDeliveryFee, deliveryZoneName: resolvedZoneName, deliveryOutOfArea: resolvedOutOfArea, shippingZoneName: resolvedShipName, deliveryWindow: resolvedWindow, giftcard_discount: giftcardApplied, weightPending: resolvedWeightPending, weightTolerancePct };
 }

@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS menu_experience (
   template text NOT NULL DEFAULT 'immersive-hybrid',      -- 'immersive-hybrid' | 'cinematic' | 'editorial' | 'minimal' | 'bold'
   card_style text NOT NULL DEFAULT 'overlay',             -- 'overlay' | 'split' | 'stacked' | 'minimal'
   density text NOT NULL DEFAULT 'comfortable',            -- 'comfortable' | 'compact'
-  ordering_methods jsonb NOT NULL DEFAULT '{"pickup":true,"delivery":true,"mesa":false}'::jsonb,
+  ordering_methods jsonb NOT NULL DEFAULT '{"pickup":true,"delivery":true,"mesa":false,"mostrador":false}'::jsonb,
   sections jsonb NOT NULL DEFAULT '[]'::jsonb,            -- orden/qué secciones mostrar
   featured jsonb NOT NULL DEFAULT '[]'::jsonb,            -- [{kind:'product',id,...}]; si vacío reusar products.featured_today
   category_order jsonb NOT NULL DEFAULT '[]'::jsonb,      -- ids vendor_categories; si vacío usar vendor_categories.position

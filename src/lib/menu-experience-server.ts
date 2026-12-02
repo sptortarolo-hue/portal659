@@ -106,7 +106,7 @@ export function sanitizePublicProduct(p: Record<string, unknown>): Record<string
 
 export type MxTable = { id: string; vendorId: string; name: string; status: string };
 
-export async function validateMxTable(vendorId: string, tableId: string | null | undefined): Promise<MxTable | null> {
+export async function validateMxTable(vendorId: string, tableId: string | null | undefined, tableToken?: string | null): Promise<MxTable | null> {
   if (!tableId || typeof tableId !== "string") return null;
   try {
     const row = await queryOne<{ id: string; vendor_id: string; name: string; status: string }>(
@@ -114,6 +114,12 @@ export async function validateMxTable(vendorId: string, tableId: string | null |
       [tableId.trim(), vendorId]
     );
     if (!row) return null;
+    // Si se exige token de mesa, revalidar firma + vendor + table (no confiar en id público).
+    if (tableToken) {
+      const { verifyMxTableToken } = await import("@/lib/mx-table-token");
+      const ok = await verifyMxTableToken(tableToken, vendorId, row.id);
+      if (!ok) return null;
+    }
     return { id: row.id, vendorId: row.vendor_id, name: row.name, status: row.status };
   } catch { return null; }
 }
@@ -128,7 +134,7 @@ export type MxPublicModel = {
   catalogPublic: boolean;
   ordering: boolean;
   open: boolean | null;
-  methods: { pickup: boolean; delivery: boolean; mesa: boolean };
+  methods: { pickup: boolean; delivery: boolean; mesa: boolean; mostrador: boolean };
   hours: string | null;
   vertical: string | null;
   products: Record<string, unknown>[];
@@ -182,9 +188,10 @@ export async function buildMxPublicModel(opts: {
     pickup: mx.orderingMethods.pickup && (vendor.delivery_options == null || String(vendor.delivery_options).includes("retiro") || String(vendor.delivery_options) === "ambos"),
     delivery: mx.orderingMethods.delivery && (vendor.delivery_options == null || String(vendor.delivery_options).includes("domicilio") || String(vendor.delivery_options) === "ambos"),
     mesa: mx.orderingMethods.mesa && plan.can("mesas") === true,
+    mostrador: mx.orderingMethods.mostrador === true && plan.can("pos") === true,
   };
 
-  const table = await validateMxTable(vendorId, opts.context.table);
+  const table = await validateMxTable(vendorId, opts.context.table, opts.context.tableToken);
 
   // no exponer campos sensibles de vendor
   const vendorBrief = publicVendorBrief(vendor);

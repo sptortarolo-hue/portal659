@@ -82,9 +82,10 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
       {ordering && (
         <MxOrderPanel
           vendor={{ id: cartVendor.id, slug: cartVendor.slug, storeName: cartVendor.storeName, whatsapp: cartVendor.whatsapp, vertical: cartVendor.vertical ?? null, hours: cartVendor.hours ?? null }}
-          methods={methods ?? { pickup: true, delivery: true, mesa: false }}
+          methods={methods ?? { pickup: true, delivery: true, mesa: false, mostrador: false }}
           mesaName={table?.name ?? null}
           tableId={table?.id ?? null}
+          tableToken={model.context?.tableToken ?? null}
           ordering={ordering}
         />
       )}

@@ -26,8 +26,9 @@ export const POST = withRateLimit(async (request: Request) => {
 
   const slug = typeof body.vendorSlug === "string" ? body.vendorSlug : (typeof body.slug === "string" ? body.slug : null);
   const tableId = typeof body.tableId === "string" ? body.tableId : (typeof body.table === "string" ? body.table : (typeof body.mesa === "string" ? body.mesa : null));
+  const mode = body.mode === "mostrador" ? "mostrador" : "mesa";
   if (!slug) return NextResponse.json({ error: "Falta comercio" }, { status: 400 });
-  if (!tableId) return NextResponse.json({ error: "Falta mesa" }, { status: 400 });
+  if (mode === "mesa" && !tableId) return NextResponse.json({ error: "Falta mesa" }, { status: 400 });
 
   const vendor = await loadVendorBySlug(slug);
   if (!vendor) return NextResponse.json({ error: "Comercio no encontrado" }, { status: 404 });
@@ -37,23 +38,26 @@ export const POST = withRateLimit(async (request: Request) => {
   const v = vendor as unknown as Vendor;
   const mx = await loadMxConfig(vendor.id, (vendor.vertical as string | null) ?? null);
   if (!mx.published || !mx.enabled) return NextResponse.json({ error: "MENU EXPERIENCE no está publicado" }, { status: 403 });
-  if (!mx.orderingMethods.mesa) return NextResponse.json({ error: "Mesa no habilitada" }, { status: 403 });
+  if (mode === "mesa" && !mx.orderingMethods.mesa) return NextResponse.json({ error: "Mesa no habilitada" }, { status: 403 });
+  if (mode === "mostrador" && !mx.orderingMethods.mostrador) return NextResponse.json({ error: "Mostrador no habilitado" }, { status: 403 });
 
   const plans = await queryMany<Plan>(`SELECT * FROM plans ORDER BY sort ASC`).catch(() => [] as Plan[]);
   const plan = resolveVendorPlan(v, plans || []) as EffectivePlan;
-  if (!plan.can("mesas")) return NextResponse.json({ error: "Las mesas forman parte del plan Gestión integral" }, { status: 403 });
+  if (mode === "mesa" && !plan.can("mesas")) return NextResponse.json({ error: "Las mesas forman parte del plan Gestión integral" }, { status: 403 });
+  if (mode === "mostrador" && !plan.can("pos")) return NextResponse.json({ error: "Mostrador forman parte del plan Gestión integral" }, { status: 403 });
   if (!vendorSellsOnline(v as never, plans || [])) return NextResponse.json({ error: "Este comercio no acepta pedidos online por ahora." }, { status: 403 });
   if (!isStoreOpen({ hours: vendor.hours as string | null, open_override: (vendor.open_override as boolean | null) ?? null }) && (vendor as { accept_orders_when_closed?: boolean }).accept_orders_when_closed !== true) {
     return NextResponse.json({ error: "El comercio está cerrado en este momento." }, { status: 409 });
   }
 
-  const table = await validateMxTable(vendor.id, tableId);
-  if (!table) return NextResponse.json({ error: "Mesa no encontrada" }, { status: 404 });
+  const tableToken = typeof body.tableToken === "string" ? body.tableToken : (typeof body.table_token === "string" ? body.table_token : null);
+  const table = mode === "mesa" ? await validateMxTable(vendor.id, tableId, tableToken) : null;
+  if (mode === "mesa" && !table) return NextResponse.json({ error: "Mesa no encontrada" }, { status: 404 });
 
   const items = Array.isArray(body.items) ? (body.items as IncomingOrderItem[]) : [];
   if (items.length === 0) return NextResponse.json({ error: "El pedido no tiene productos" }, { status: 400 });
 
-  const customerName = typeof body.customerName === "string" && body.customerName.trim() ? body.customerName.trim() : table.name;
+  const customerName = typeof body.customerName === "string" && body.customerName.trim() ? body.customerName.trim() : (table?.name ?? String(vendor.store_name ?? "Mostrador"));
   const rawPhone = typeof body.customerPhone === "string" ? body.customerPhone : "";
   const customerPhone = (rawPhone ? toE164(rawPhone) : null) ?? (vendor.whatsapp ? String(vendor.whatsapp) : "");
   const notes = typeof body.notes === "string" ? body.notes.trim().slice(0, 500) : null;
@@ -71,20 +75,20 @@ export const POST = withRateLimit(async (request: Request) => {
       const order = await tx.queryOne<Record<string, unknown>>(
         `INSERT INTO orders
            (vendor_id, customer_name, customer_phone, customer_address, method, payment_method, items, total,
-            status, notes, pickup_number, track_token, channel, table_id, is_preview, origin)
-         VALUES ($1,$2,$3,NULL,'pickup',$4,$5::jsonb,$6,'new',$7,$8,$9,'mesa',$10,false)
+            status, notes, pickup_number, track_token, channel, table_id, is_preview)
+         VALUES ($1,$2,$3,NULL,'pickup',$4,$5::jsonb,$6,'new',$7,$8,$9,$10,$11,false)
          RETURNING *`,
-        [vendor.id, customerName, customerPhone, paymentMethod, JSON.stringify(pricing.items), pricing.total, notes, pickupNumber, trackToken, table.id]
+        [vendor.id, customerName, customerPhone, paymentMethod, JSON.stringify(pricing.items), pricing.total, notes, pickupNumber, trackToken, mode, table?.id ?? null]
       );
       if (!order) throw new Error("No se pudo crear el pedido");
       try { await tx.queryVoid(`INSERT INTO order_status_log (order_id, status) VALUES ($1,'new')`, [order.id]); } catch { /* tolerante */ }
       // marcar mesa ocupada (consistente con mesa; no cerrar ni reservar stock)
-      try { await tx.queryVoid(`UPDATE tables SET status='ocupada' WHERE id=$1 AND vendor_id=$2 AND status='libre'`, [table.id, vendor.id]); } catch { /* tolerante */ }
+      if (table) { try { await tx.queryVoid(`UPDATE tables SET status='ocupada' WHERE id=$1 AND vendor_id=$2 AND status='libre'`, [table.id, vendor.id]); } catch { /* tolerante */ } }
       return { order, total: pricing.total, pickupNumber, trackToken };
     });
     return NextResponse.json({
       ok: true, orderId: (out.order.id as string), total: out.total, pickupNumber: out.pickupNumber,
-      trackToken: out.trackToken, channel: "mesa", table: { id: table.id, name: table.name },
+      trackToken: out.trackToken, channel: mode, table: table ? { id: table.id, name: table.name } : null,
     });
   } catch (e) {
     if (e instanceof PricingError) return NextResponse.json({ error: e.message }, { status: 400 });

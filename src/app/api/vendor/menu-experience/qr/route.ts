@@ -28,7 +28,17 @@ export async function GET(request: Request) {
   if (campaign) target.searchParams.set("campaign", campaign);
   if (category) target.searchParams.set("category", category);
   if (product) target.searchParams.set("product", product);
+  // Token de mesa seguro (opcional; tables.id + vendor_id siempre se revalida server).
+  const requireTableToken = url.searchParams.get("tableToken") === "1" || url.searchParams.get("secure") === "1";
+  let tableToken: string | null = null;
+  if (table && requireTableToken) {
+    try {
+      const { signMxTableToken } = await import("@/lib/mx-table-token");
+      tableToken = await signMxTableToken(gate.vendor.id, table);
+      target.searchParams.set("tableToken", tableToken);
+    } catch { /* sin JWT_SECRET: QR sin token, server revalida table */ }
+  }
 
   const dataUrl = await QRCode.toDataURL(target.toString(), { width: 1200, margin: 3, errorCorrectionLevel: "H" });
-  return NextResponse.json({ url: target.toString(), dataUrl });
+  return NextResponse.json({ url: target.toString(), dataUrl, tableToken });
 }

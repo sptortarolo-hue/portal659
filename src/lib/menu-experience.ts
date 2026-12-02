@@ -21,7 +21,7 @@ export type MxTemplate = "immersive-hybrid" | "cinematic" | "editorial" | "minim
 export type MxCardStyle = "overlay" | "split" | "stacked" | "minimal";
 export type MxDensity = "comfortable" | "compact";
 
-export type MxOrderingMethods = { pickup: boolean; delivery: boolean; mesa: boolean };
+export type MxOrderingMethods = { pickup: boolean; delivery: boolean; mesa: boolean; mostrador: boolean };
 
 export type MxHero = {
   title: string | null;
@@ -252,6 +252,7 @@ export function resolveMxConfig(row: MenuExperienceRow | null | undefined, vendo
       pickup: om.pickup !== false,
       delivery: om.delivery !== false,
       mesa: om.mesa === true,
+      mostrador: om.mostrador === true,
     },
     sections: asArray(r.sections),
     featured: asArray(r.featured),
@@ -381,6 +382,7 @@ export type MxContext = {
   campaign: string | null;   // ?campaign= / ?ref=
   category: string | null;   // ?category=
   product: string | null;    // ?product=
+  tableToken: string | null; // ?tableToken= (token seguro; `tables.id + vendor_id` se revalida igual)
 };
 
 export function parseMxContext(params: Record<string, string | string[] | undefined>): MxContext {
@@ -396,6 +398,7 @@ export function parseMxContext(params: Record<string, string | string[] | undefi
     campaign: one(params.campaign) ?? one(params.ref),
     category: one(params.category),
     product: one(params.product),
+    tableToken: one(params.tableToken) ?? one(params.table_token),
   };
 }
 

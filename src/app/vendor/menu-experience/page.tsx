@@ -8,13 +8,13 @@ type MxState = {
   template: string; cardStyle: string; density: string;
   hero: { title?: string | null; subtitle?: string | null; cta?: string | null; image_url?: string | null; video_url?: string | null; };
   theme: { primary?: string; accent?: string; background?: string; surface?: string; text?: string; muted?: string; fontDisplay?: string | null; fontBody?: string | null; };
-  orderingMethods: { pickup: boolean; delivery: boolean; mesa: boolean };
+  orderingMethods: { pickup: boolean; delivery: boolean; mesa: boolean; mostrador?: boolean };
   hoursOverride?: string | null;
 };
 
 const DEFAULTS: MxState = {
   enabled: true, published: true, mode: "both", template: "immersive-hybrid", cardStyle: "overlay", density: "comfortable",
-  hero: {}, theme: {}, orderingMethods: { pickup: true, delivery: true, mesa: false }, hoursOverride: null,
+  hero: {}, theme: {}, orderingMethods: { pickup: true, delivery: true, mesa: false, mostrador: false }, hoursOverride: null,
 };
 
 /** F7 — MENU EXPERIENCE admin. `gateRequest`. Preview real + publicar. */
@@ -103,6 +103,7 @@ export default function MenuExperienceAdmin() {
         <label style={{ display: "flex", gap: 8 }}><input type="checkbox" checked={mx.orderingMethods.pickup} onChange={(e) => setMx({ ...mx, orderingMethods: { ...mx.orderingMethods, pickup: e.target.checked } })} /> Retiro</label>
         <label style={{ display: "flex", gap: 8 }}><input type="checkbox" checked={mx.orderingMethods.delivery} onChange={(e) => setMx({ ...mx, orderingMethods: { ...mx.orderingMethods, delivery: e.target.checked } })} /> Envío</label>
         <label style={{ display: "flex", gap: 8 }}><input type="checkbox" checked={mx.orderingMethods.mesa} onChange={(e) => setMx({ ...mx, orderingMethods: { ...mx.orderingMethods, mesa: e.target.checked } })} /> Mesa</label>
+        <label style={{ display: "flex", gap: 8 }}><input type="checkbox" checked={mx.orderingMethods.mostrador === true} onChange={(e) => setMx({ ...mx, orderingMethods: { ...mx.orderingMethods, mostrador: e.target.checked } })} /> Mostrador</label>
       </section>
 
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>

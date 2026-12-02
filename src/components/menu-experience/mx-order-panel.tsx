@@ -11,22 +11,25 @@ type VendorBrief = { id: string; slug: string; storeName: string; whatsapp?: str
 
 type Props = {
   vendor: VendorBrief;
-  methods: { pickup: boolean; delivery: boolean; mesa: boolean };
+  methods: { pickup: boolean; delivery: boolean; mesa: boolean; mostrador?: boolean };
   mesaName?: string | null;
   tableId?: string | null;
+  tableToken?: string | null;
   ordering: boolean;
 };
 
 const money = (n: number) => `$${Number(n || 0).toLocaleString("es-AR")}`;
 
-export function MxOrderPanel({ vendor, methods, mesaName, tableId, ordering }: Props) {
+export function MxOrderPanel({ vendor, methods, mesaName, tableId, tableToken, ordering }: Props) {
   const { items, total, count, setQty, removeItem, clear } = useCart();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
   const [notes, setNotes] = useState("");
-  const [method, setMethod] = useState<"pickup" | "delivery" | "mesa">(tableId && methods.mesa ? "mesa" : methods.delivery && !methods.pickup ? "delivery" : "pickup");
+  const [giftcardCode, setGiftcardCode] = useState("");
+  const [cashAmount, setCashAmount] = useState("");
+  const [method, setMethod] = useState<"pickup" | "delivery" | "mesa" | "mostrador">(tableId && methods.mesa ? "mesa" : methods.delivery && !methods.pickup ? "delivery" : methods.mostrador && !methods.pickup ? "mostrador" : "pickup");
   const [payment, setPayment] = useState<"efectivo" | "transferencia" | "mercadopago" | "whatsapp">("efectivo");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -42,7 +45,7 @@ export function MxOrderPanel({ vendor, methods, mesaName, tableId, ordering }: P
     if (!ordering) { setError("Este comercio no acepta pedidos online."); return; }
     const e164 = toE164(phone);
     // Mesa: no exigir celular; `customerPhone` opcional. `POST /api/menu-experience/order`.
-    if (method !== "mesa" && (!name.trim() || !e164)) { setError("Ingresá tu nombre y un celular válido."); return; }
+    if (method !== "mesa" && method !== "mostrador" && (!name.trim() || !e164)) { setError("Ingresá tu nombre y un celular válido."); return; }
     if (method === "delivery" && !address.trim()) { setError("Ingresá la dirección de entrega."); return; }
     if (items.length === 0) { setError("Tu pedido está vacío."); return; }
     setSending(true);
@@ -56,8 +59,21 @@ export function MxOrderPanel({ vendor, methods, mesaName, tableId, ordering }: P
         const res = await fetch("/api/menu-experience/order", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            vendorSlug: vendor.slug, tableId, customerName: name.trim() || null, customerPhone: e164 ?? null,
+            vendorSlug: vendor.slug, tableId, tableToken: tableToken ?? null, customerName: name.trim() || null, customerPhone: e164 ?? null,
             notes: notes.trim() || null, paymentMethod: "whatsapp", items: orderItems,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.error) { setError(data.error || "No se pudo crear el pedido."); setSending(false); return; }
+        setConfirmed({ orderId: data.orderId, total: data.total ?? subtotal, trackToken: data.trackToken, orderNumber: data.orderNumber ?? null, pickupNumber: data.pickupNumber ?? null, status: "new" });
+        clear(); setOpen(false); setSending(false); return;
+      }
+      if (method === "mostrador") {
+        const res = await fetch("/api/menu-experience/order", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            vendorSlug: vendor.slug, mode: "mostrador", customerName: name.trim() || null, customerPhone: e164 ?? null,
+            notes: notes.trim() || null, paymentMethod: payment === "mercadopago" ? "whatsapp" : payment, items: orderItems,
           }),
         });
         const data = await res.json().catch(() => ({}));
@@ -86,6 +102,8 @@ export function MxOrderPanel({ vendor, methods, mesaName, tableId, ordering }: P
           vendorId: vendor.id, customerName: name.trim(), customerPhone: e164,
           customerAddress: method === "delivery" ? address.trim() : null,
           method, paymentMethod: payment, notes: notes.trim() || null, items: orderItems,
+          giftcardCode: giftcardCode.trim() || null,
+          cashAmount: payment === "efectivo" && cashAmount.trim() ? Number(cashAmount.replace(",", ".")) : null,
         }),
       });
       const data = await res.json().catch(() => ({}));

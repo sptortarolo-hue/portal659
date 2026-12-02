@@ -124,6 +124,12 @@ export function ProductImage({
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // Variante .avif/.webp caída (no existe en disco: fotos subidas antes de
+  // que `saveUploadedFile` generara variantes, o 404 transitorio). En un
+  // <picture>, si la <source> elegida falla, el navegador NO hace fallback al
+  // <img src> original. Cuando esto pasa, apagamos las variantes y cargamos el
+  // original directo (foto se ve igual; se pierde solo la optimización WebP/AVIF).
+  const [variantsOff, setVariantsOff] = useState(false);
   // El PNG de referencia (emojis/) a veces no está en el servidor (deploy
   // parcial, 404). Sin esto quedaba roto; ahora cae al ícono lucide.
   const [emojiFailed, setEmojiFailed] = useState(false);
@@ -136,6 +142,7 @@ export function ProductImage({
     setLoaded(false);
     setFailed(false);
     setAttempt(0);
+    setVariantsOff(false);
     setEmojiFailed(false);
     return () => {
       if (retryTimer.current) clearTimeout(retryTimer.current);
@@ -150,6 +157,7 @@ export function ProductImage({
       if (retryTimer.current) clearTimeout(retryTimer.current);
       setFailed(false);
       setAttempt(0);
+      setVariantsOff(false);
     }
     function onVisible() {
       if (document.visibilityState === "visible") recover();
@@ -183,6 +191,18 @@ export function ProductImage({
   }, [src, attempt, loaded, failed]);
 
   function handleError() {
+    // Caso nuevo (el bug de prod): la variante .avif/.webp que declaró
+    // <picture> dio 404, pero el ORIGINAL está bien. El navegador no cae solo
+    // al <img src> cuando una <source> seleccionada falla, y reintentar la
+    // misma URL rota no sirve. Apagamos las variantes y recargamos el original
+    // con un anti-caché fresco. No consume reintentos ni dispara telemetría:
+    // si el original también falla, el ciclo normal de abajo lo maneja.
+    const usesVariants = !variantsOff && !!src && !!imageVariant(src, "avif");
+    if (usesVariants) {
+      setVariantsOff(true);
+      setLoaded(false);
+      return;
+    }
     if (src && attempt + 1 < MAX_ATTEMPTS && withRetryParam(src, attempt + 1)) {
       // Reintento con anti-caché y espera: si era un fallo transitorio
       // (caché truncada, red, 502 de deploy), este ciclo lo supera solo.
@@ -213,6 +233,7 @@ export function ProductImage({
     setLoaded(false);
     setFailed(false);
     setAttempt(0);
+    setVariantsOff(false);
   }
 
   // El fallback de una foto que falló es clicable (reintenta sin F5).
@@ -237,17 +258,24 @@ export function ProductImage({
     // Las subidas ya vienen achicadas a 1200px al subir y /_next/image
     // demostró ser frágil (400 por validación, cachés, doble rama).
     // Un <img> clásico carga cualquier src válido sin validación previa.
-    const shownSrc = withRetryParam(src, attempt) ?? src;
+    // Original + anti-caché. Si la variante se apagó (caída), se usa un
+    // parámetro fresco para que el navegador no reutilice el recurso roto.
+    const shownSrc = (withRetryParam(src, variantsOff ? attempt + 1 : attempt) ?? src);
+    // Si cambia la URL, volver a estado de carga.
+    const avifSrc = variantsOff ? null : imageVariant(shownSrc, "avif");
+    const webpSrc = variantsOff ? null : imageVariant(shownSrc, "webp");
     // Si el caller trae posicionamiento propio no se agrega `relative`
     // (si no, pelean por `position` y se rompe el overlay).
     const positioned = /(^|\s)(absolute|fixed|sticky)(\s|$)/.test(className ?? "");
     return (
       <div className={`${positioned ? "" : "relative "}overflow-hidden ${className ?? "w-full h-full"}`}>
         {!loaded && <div className="absolute inset-0 bg-muted animate-pulse" />}
-        {/* WebP/AVIF variantes (si existen) + original fallback; next/image sigue off. */}
-        <picture className="block w-full h-full">
-          {imageVariant(shownSrc, "avif") && <source srcSet={imageVariant(shownSrc, "avif")!} type="image/avif" />}
-          {imageVariant(shownSrc, "webp") && <source srcSet={imageVariant(shownSrc, "webp")!} type="image/webp" />}
+        {/* WebP/AVIF variantes (si existen) + original fallback; next/image sigue off.
+            `key` fuerza remount si se apagan variantes: el <img> se recrea y
+            carga el original en vez de quedar pegado al error de la <source>. */}
+        <picture className="block w-full h-full" key={variantsOff ? "orig" : "variants"}>
+          {avifSrc && <source srcSet={avifSrc} type="image/avif" />}
+          {webpSrc && <source srcSet={webpSrc} type="image/webp" />}
           <img
             ref={imgRef}
             src={shownSrc}

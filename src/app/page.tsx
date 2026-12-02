@@ -11,7 +11,7 @@ import { BackButtonGuard } from "@/components/home/back-button-guard";
 import { SectionHeading } from "@/components/home/section-heading";
 import { VerticalIcon, verticalIconComponent } from "@/components/home/vertical-icon";
 import { SplitOffersSection, type FeaturedOfferItem } from "@/components/home/split-offers";
-import { fetchRankStats, rankVendors } from "@/lib/ranking";
+import { fetchRankStats, pickDiverseByGroup, rankVendors } from "@/lib/ranking";
 import { ArrowRight, CalendarDays, ChevronDown, Compass, Flame, LayoutGrid, MapPin, Newspaper, PackageSearch, Sparkles, TrendingUp } from "lucide-react";
 import { itemListJsonLd, organizationJsonLd, websiteJsonLd } from "@/lib/json-ld";
 import { Section } from "@/components/public/section";
@@ -183,11 +183,14 @@ export default async function HomePage() {
     vendorsByVertical[vert.slug] = rankVendors(vendorsByVertical[vert.slug] || [], rankStats);
   }
 
-  // Productos recomendados: productos reales del listado ya cargado, de los
-  // comercios que más vendieron en los últimos 30 días (rankStats), sin
+  // Productos recomendados: productos reales del listado ya cargado, de TODOS
+  // los comercios que publican catálogo (no solo los que más venden), sin
   // repetir los que ya aparecen en "Ofertas del día" y sin servicios.
+  // Ranking por pedidos de los últimos 30 días (rankStats), pero diversificado
+  // por comercio: 1 producto por comercio antes de repetir (nunca un solo
+  // vendedor llena la sección); los comercios con 0 ventas entran al final.
   const featuredIds = new Set(featuredProducts.map((o) => o.id));
-  const recomendados = (offers || [])
+  const recomendadosScored = (offers || [])
     .filter(
       (o) =>
         !featuredIds.has(o.id) &&
@@ -195,9 +198,12 @@ export default async function HomePage() {
         catalogAllows(o.vendors)
     )
     .map((o) => ({ o, score: rankStats[o.vendors?.id || ""]?.orders30d ?? 0 }))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 12)
-    .map((x) => x.o);
+    .sort((a, b) => b.score - a.score);
+  const recomendados = pickDiverseByGroup(recomendadosScored, {
+    limit: 12,
+    maxPerGroup: 1,
+    keyFn: (x) => x.o.vendors?.id ?? "",
+  }).map((x) => x.o);
 
   const onlineByVendor: Record<string, boolean> = {};
   for (const v of vendors || []) onlineByVendor[v.id] = vendorSellsOnline(v, plans || []);
@@ -376,14 +382,14 @@ export default async function HomePage() {
         </Section>
       )}
 
-      {/* Productos recomendados: los más pedidos de los comercios que más venden */}
+      {/* Productos recomendados: de todos los comercios, 1 por comercio */}
       {recomendados.length > 0 && (
         <Section
           id="recomendados"
           icon={PackageSearch}
           eyebrow="Para vos"
           title="Productos recomendados"
-          description={`Elegidos entre los comercios que más venden en ${zone.name}`}
+          description={`Elegidos de distintos comercios en ${zone.name}`}
           rightSlot={
             <Link href="/buscar" className="pv2-link-cta">
               Ver todo

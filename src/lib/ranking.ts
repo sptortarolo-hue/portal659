@@ -105,6 +105,76 @@ export function rankVendors<T extends RankableVendor>(
     .map(({ v }) => v);
 }
 
+/**
+ * Diversifica una lista por "dueño" (ej. comercio): **no más de `maxPerGroup`
+ * por grupo antes de repetir**, por round-robin, hasta `limit`. La lista de
+ * entrada ya debe venir ordenada por relevancia (mejor primero); se conserva
+ * ese orden por grupo y se ordenan los grupos por su mejor elemento.
+ *
+ * `keyFn` extrae el id de grupo (por defecto `id`, `vendor_id` o `vendors.id`).
+ * Grupos sin id caen en un mismo grupo "" (no se pierden, van al final
+ * relativo). Puro y determinista. Útil para "recomendados de TODOS los
+ * comercios" en vez de que un solo vendedor llene toda la sección.
+ */
+export function pickDiverseByGroup<T>(
+  list: T[],
+  opts: {
+    limit?: number;
+    maxPerGroup?: number;
+    keyFn?: (item: T) => string;
+  } = {}
+): T[] {
+  const limit = Math.max(0, opts.limit ?? list.length);
+  const maxPerGroup = Math.max(1, opts.maxPerGroup ?? 1);
+  const keyFn =
+    opts.keyFn ??
+    ((item: T) => {
+      const it = item as any;
+      if (typeof it?.id === "string") return it.id;
+      if (typeof it?.vendor_id === "string") return it.vendor_id;
+      if (typeof it?.vendors?.id === "string") return it.vendors.id;
+      return "";
+    });
+
+  if (limit === 0 || list.length === 0) return [];
+
+  // Agrupar preservando el orden de entrada; grupos en insertion order.
+  const groups = new Map<string, T[]>();
+  for (const item of list) {
+    const k = keyFn(item) ?? "";
+    const arr = groups.get(k);
+    if (arr) arr.push(item);
+    else groups.set(k, [item]);
+  }
+
+  // La lista ya viene ordenada por relevancia: el primer elemento de cada
+  // grupo es su mejor; el orden de inserción ordena los grupos por mejor.
+  const keys = [...groups.keys()];
+  const idx = new Map<string, number>(keys.map((k) => [k, 0]));
+  const perGroupCount = new Map<string, number>(keys.map((k) => [k, 0]));
+  const out: T[] = [];
+
+  // Round-robin: 1 por grupo por ronda, hasta `maxPerGroup`, hasta `limit`.
+  while (out.length < limit) {
+    let addedThisRound = false;
+    for (const k of keys) {
+      if (perGroupCount.get(k)! >= maxPerGroup) continue;
+      const arr = groups.get(k)!;
+      const i = idx.get(k)!;
+      if (i < arr.length) {
+        out.push(arr[i]);
+        idx.set(k, i + 1);
+        perGroupCount.set(k, perGroupCount.get(k)! + 1);
+        addedThisRound = true;
+        if (out.length >= limit) break;
+      }
+    }
+    if (!addedThisRound) break;
+  }
+
+  return out;
+}
+
 type OrdersRow = { vendor_id: string; n: string };
 type ReviewsRow = { vendor_id: string; avg: string; n: string };
 type OfferRow = { vendor_id: string };

@@ -432,9 +432,12 @@ html.dark .pv2-search input::placeholder { color: #64748b; }
 }
 html.dark .pv2-band { background: color-mix(in srgb, var(--pv2-surface) 60%, var(--pv2-bg)); }
 
-/* Contenedor interno de una sección (ritmo único: 40/48px). */
+/* Contenedor interno de una sección (ritmo único: 40/48px).
+   `max-width:1200px` igual que `container` (globals.css) para que nada sea
+   más ancho que las secciones preexistentes; `margin-inline:auto` centra. */
 .pv2-section-inner {
   width: 100%;
+  max-width: 1200px;
   margin-inline: auto;
   padding-inline: 1rem;
   padding-block: 2.5rem;

@@ -26,7 +26,7 @@ export function MxOrderPanel({ vendor, methods, mesaName, tableId, ordering }: P
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
   const [notes, setNotes] = useState("");
-  const [method, setMethod] = useState<"pickup" | "delivery">(methods.delivery && !methods.pickup ? "delivery" : "pickup");
+  const [method, setMethod] = useState<"pickup" | "delivery" | "mesa">(tableId && methods.mesa ? "mesa" : methods.delivery && !methods.pickup ? "delivery" : "pickup");
   const [payment, setPayment] = useState<"efectivo" | "transferencia" | "mercadopago" | "whatsapp">("efectivo");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -41,7 +41,8 @@ export function MxOrderPanel({ vendor, methods, mesaName, tableId, ordering }: P
     setError("");
     if (!ordering) { setError("Este comercio no acepta pedidos online."); return; }
     const e164 = toE164(phone);
-    if (!name.trim() || !e164) { setError("Ingresá tu nombre y un celular válido."); return; }
+    // Mesa: no exigir celular; `customerPhone` opcional. `POST /api/menu-experience/order`.
+    if (method !== "mesa" && (!name.trim() || !e164)) { setError("Ingresá tu nombre y un celular válido."); return; }
     if (method === "delivery" && !address.trim()) { setError("Ingresá la dirección de entrega."); return; }
     if (items.length === 0) { setError("Tu pedido está vacío."); return; }
     setSending(true);
@@ -51,6 +52,19 @@ export function MxOrderPanel({ vendor, methods, mesaName, tableId, ordering }: P
       unit: i.unit, package: i.package, combo_members: i.comboMembers,
     }));
     try {
+      if (method === "mesa") {
+        const res = await fetch("/api/menu-experience/order", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            vendorSlug: vendor.slug, tableId, customerName: name.trim() || null, customerPhone: e164 ?? null,
+            notes: notes.trim() || null, paymentMethod: "whatsapp", items: orderItems,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.error) { setError(data.error || "No se pudo crear el pedido."); setSending(false); return; }
+        setConfirmed({ orderId: data.orderId, total: data.total ?? subtotal, trackToken: data.trackToken, orderNumber: data.orderNumber ?? null, pickupNumber: data.pickupNumber ?? null, status: "new" });
+        clear(); setOpen(false); setSending(false); return;
+      }
       // MP: NO crear pedido antes; /api/payments + webhook MP crea el pedido server-side (como /checkout).
       if (payment === "mercadopago") {
         const mpRes = await fetch("/api/payments", {

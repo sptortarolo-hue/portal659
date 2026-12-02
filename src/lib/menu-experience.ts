@@ -70,6 +70,8 @@ export type MenuExperienceConfig = {
   hoursOverride: string | null;
   qr: Record<string, unknown>;
   locale: string;
+  /** Media propia del módulo (`menu_experience_media`); no duplica catálogo. */
+  media: unknown[];
 };
 
 /** Fila cruda de `menu_experience`. */
@@ -267,6 +269,7 @@ export function resolveMxConfig(row: MenuExperienceRow | null | undefined, vendo
     hoursOverride: typeof r.hours_override === "string" && r.hours_override.trim() ? r.hours_override.trim() : null,
     qr: obj(r.qr),
     locale: typeof r.locale === "string" && r.locale ? r.locale : "es-AR",
+    media: asArray((r as { media?: unknown }).media),
   };
 }
 

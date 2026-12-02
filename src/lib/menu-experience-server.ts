@@ -57,7 +57,16 @@ export async function loadMxConfig(vendorId: string, vertical?: string | null): 
   if (!(await mxTablesReady())) return defaultMxConfig(vendorId, vertical);
   try {
     const row = await queryOne<Record<string, unknown>>(`SELECT * FROM menu_experience WHERE vendor_id = $1 LIMIT 1`, [vendorId]);
-    return resolveMxConfig(row as never, vendorId, vertical);
+    const base = resolveMxConfig(row as never, vendorId, vertical);
+    let media: unknown[] = [];
+    try {
+      if (await hasTable(poolTx(), "menu_experience_media")) {
+        media = await queryMany<Record<string, unknown>>(
+          `SELECT * FROM menu_experience_media WHERE vendor_id = $1 ORDER BY created_at DESC`, [vendorId]
+        ).catch(() => []);
+      }
+    } catch { /* mx.media best-effort */ }
+    return { ...base, media };
   } catch { return defaultMxConfig(vendorId, vertical); }
 }
 

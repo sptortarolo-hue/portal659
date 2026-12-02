@@ -6,7 +6,7 @@ import Link from "next/link";
 type MxState = {
   enabled: boolean; published: boolean; mode: "menu_only" | "ordering" | "both";
   template: string; cardStyle: string; density: string;
-  hero: { title?: string | null; subtitle?: string | null; cta?: string | null; image_url?: string | null; video_url?: string | null; };
+  hero: { title?: string | null; subtitle?: string | null; cta?: string | null; image_url?: string | null; video_url?: string | null; poster_url?: string | null; };
   theme: { primary?: string; accent?: string; background?: string; surface?: string; text?: string; muted?: string; fontDisplay?: string | null; fontBody?: string | null; };
   orderingMethods: { pickup: boolean; delivery: boolean; mesa: boolean; mostrador?: boolean };
   hoursOverride?: string | null;
@@ -38,6 +38,34 @@ export default function MenuExperienceAdmin() {
       } catch { setMsg("No se pudo cargar"); }
     })();
   }, []);
+
+  const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadingPoster, setUploadingPoster] = useState(false);
+
+  async function uploadMedia(
+    file: File | null | undefined,
+    kind: "hero_video" | "hero_image" | "poster",
+    target: "video_url" | "image_url" | "poster_url",
+    setBusy: (v: boolean) => void
+  ) {
+    if (!file) return;
+    setBusy(true); setMsg("");
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("kind", kind);
+      form.append("folder", "menu-experience");
+      const r = await fetch("/api/vendor/menu-experience/media", { method: "POST", body: form });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.url) { setMsg(d?.error || "No se pudo subir"); setBusy(false); return; }
+      // mismo patrón que imagen: setea URL + queda `menu_experience_media`, después `Guardar`.
+      const url = d.url as string;
+      setMx((m) => ({ ...m, hero: { ...m.hero, [target]: url } }));
+      setMsg(kind === "hero_video" ? "Video subido. Tocá Guardar." : "Foto subida. Tocá Guardar.");
+    } catch { setMsg("No se pudo subir"); }
+    setBusy(false);
+  }
 
   async function save() {
     setSaving(true); setMsg("");
@@ -85,7 +113,25 @@ export default function MenuExperienceAdmin() {
         <input placeholder="Bajada" value={mx.hero.subtitle ?? ""} onChange={(e) => setMx({ ...mx, hero: { ...mx.hero, subtitle: e.target.value } })} style={{ padding: 8, borderRadius: 8, border: "1px solid #ddd" }} />
         <input placeholder="CTA" value={mx.hero.cta ?? ""} onChange={(e) => setMx({ ...mx, hero: { ...mx.hero, cta: e.target.value } })} style={{ padding: 8, borderRadius: 8, border: "1px solid #ddd" }} />
         <input placeholder="Foto URL" value={mx.hero.image_url ?? ""} onChange={(e) => setMx({ ...mx, hero: { ...mx.hero, image_url: e.target.value } })} style={{ padding: 8, borderRadius: 8, border: "1px solid #ddd" }} />
-        <input placeholder="Video URL" value={mx.hero.video_url ?? ""} onChange={(e) => setMx({ ...mx, hero: { ...mx.hero, video_url: e.target.value } })} style={{ padding: 8, borderRadius: 8, border: "1px solid #ddd" }} />
+        <label style={{ fontSize: 13, color: "#667085" }}>Subir foto (como imagen)
+          <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif" disabled={uploadingImage} onChange={(e) => uploadMedia(e.target.files?.[0], "hero_image", "image_url", setUploadingImage)} style={{ display: "block", marginTop: 4 }} />
+        </label>
+        <input placeholder="Video URL (o URL subida)" value={mx.hero.video_url ?? ""} onChange={(e) => setMx({ ...mx, hero: { ...mx.hero, video_url: e.target.value } })} style={{ padding: 8, borderRadius: 8, border: "1px solid #ddd" }} />
+        {/* Igual que imágenes: subir video. MP4/WebM/MOV/M4V, ≤25 MB. */}
+        <label style={{ fontSize: 13, color: "#667085" }}>Subir video (igual que imagen)
+          <input
+            type="file"
+            accept="video/mp4,video/webm,video/quicktime,video/x-m4v,.mp4,.webm,.mov,.m4v"
+            disabled={uploadingVideo}
+            onChange={(e) => uploadMedia(e.target.files?.[0], "hero_video", "video_url", setUploadingVideo)}
+            style={{ display: "block", marginTop: 4 }}
+          />
+        </label>
+        <p style={{ fontSize: 11, color: "#667085" }}>Video optimizado MP4 (H.264/AAC) o WebM. No YouTube necesario; YouTube/Vimeo por URL también. ≤25 MB. `Guardar` después.</p>
+        <input placeholder="Poster del video (URL) — si vacío, usa la foto de portada" value={mx.hero.poster_url ?? ""} onChange={(e) => setMx({ ...mx, hero: { ...mx.hero, poster_url: e.target.value } })} style={{ padding: 8, borderRadius: 8, border: "1px solid #ddd" }} />
+        <label style={{ fontSize: 13, color: "#667085" }}>Subir poster (igual que imagen)
+          <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif" disabled={uploadingPoster} onChange={(e) => uploadMedia(e.target.files?.[0], "poster", "poster_url", setUploadingPoster)} style={{ display: "block", marginTop: 4 }} />
+        </label>
       </section>
 
       <section style={{ display: "grid", gap: 8, marginBottom: 16 }}>

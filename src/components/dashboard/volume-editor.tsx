@@ -295,21 +295,26 @@ function GroupForm({
           <Label className="text-xs text-muted-foreground">Tramos (cantidad + precio)</Label>
           <div className="space-y-2 mt-1">
             {tiers.map((t, i) => (
-              <div key={t.id} className="flex items-center gap-2">
+              <div
+                key={t.id}
+                className="flex flex-col gap-2 rounded-lg border border-border/60 p-2 sm:flex-row sm:items-center sm:rounded-none sm:border-0 sm:p-0"
+              >
                 <Input
                   type="number"
                   min={0.1}
                   max={999}
                   step={0.1}
-                  className="w-20"
+                  className="w-full min-w-0 sm:w-20"
                   value={t.min_qty}
                   onChange={(e) => setTier(i, { min_qty: Number(e.target.value) })}
                   title="Cantidad mínima"
+                  aria-label="Cantidad mínima"
                 />
                 <select
                   value={t.kind}
                   onChange={(e) => setTier(i, { kind: e.target.value as TierRow["kind"] })}
-                  className="h-9 rounded-xl border border-border bg-background px-2 text-sm"
+                  className="h-9 w-full min-w-0 rounded-xl border border-border bg-background px-2 text-sm sm:flex-1"
+                  aria-label="Tipo de tramo"
                 >
                   <option value="fixed_total">{allKg ? "Precio fijo (total en kg)" : "Precio fijo ($)"}</option>
                   <option value="unit_price">{allKg ? "Precio por kg ($/kg)" : "Precio por unidad ($ c/u)"}</option>
@@ -319,17 +324,20 @@ function GroupForm({
                   type="number"
                   min={0}
                   step="any"
-                  className="flex-1 min-w-0"
+                  className="w-full min-w-0 sm:flex-1"
                   value={t.value || ""}
                   onChange={(e) => setTier(i, { value: Number(e.target.value) })}
                   placeholder={t.kind === "fixed_total" ? "Ej: 18000" : t.kind === "unit_price" ? "Ej: 8000" : "Ej: 10"}
+                  aria-label="Valor del tramo"
                 />
                 {tiers.length > 1 && (
                   <Button
                     type="button"
                     size="sm"
                     variant="ghost"
+                    className="self-end sm:self-auto"
                     onClick={() => setTiers((prev) => prev.filter((_, idx) => idx !== i))}
+                    aria-label="Quitar tramo"
                   >
                     ✕
                   </Button>

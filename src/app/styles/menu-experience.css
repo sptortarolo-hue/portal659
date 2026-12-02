@@ -115,3 +115,52 @@
 .mx-chip { border-radius: 999px; padding: 0.15rem 0.55rem; font-size: 0.7rem; font-weight: 700; }
 .mx-chip-primary { background: color-mix(in srgb, var(--mx-primary) 14%, transparent); color: var(--mx-primary); }
 .mx-chip-muted { background: color-mix(in srgb, var(--mx-text) 10%, transparent); color: var(--mx-muted); }
+
+/* ============================================================
+   PLANTILLAS + ESTILO DE TARJETA (mx.template / mx.cardStyle)
+   `data-template` + clase `.mx-template-*`; `.mx-card-*`. SCOPED .mx-root.
+   ============================================================ */
+
+/* --- estilos de tarjeta --- */
+.mx-root.mx-card-overlay .mx-card { position: relative; }
+.mx-root.mx-card-overlay .mx-card .mx-card-img { aspect-ratio: 4 / 5; }
+.mx-root.mx-card-overlay .mx-card > div:last-child {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 0.7rem 0.8rem 0.9rem;
+  color: #fff; background: linear-gradient(to top, rgba(0,0,0,0.85), rgba(0,0,0,0.15) 70%, transparent);
+}
+.mx-root.mx-card-overlay .mx-card > div:last-child .mx-muted { color: rgba(255,255,255,0.85); }
+
+.mx-root.mx-card-split .mx-card { display: flex; flex-direction: row; align-items: stretch; }
+.mx-root.mx-card-split .mx-card .mx-card-img { width: 38%; aspect-ratio: 1 / 1; flex-shrink: 0; }
+.mx-root.mx-card-split .mx-card > div:last-child { flex: 1; }
+
+.mx-root.mx-card-stacked .mx-card .mx-card-img { aspect-ratio: 4 / 3; }
+.mx-root.mx-card-stacked .mx-card > div:last-child { padding: 0.85rem 0.9rem 1rem; }
+
+.mx-root.mx-card-minimal .mx-card { box-shadow: none; border: 1px solid color-mix(in srgb, var(--mx-text) 10%, transparent); }
+.mx-root.mx-card-minimal .mx-card .mx-card-img { aspect-ratio: 1 / 1; }
+.mx-root.mx-card-minimal .mx-card > div:last-child { padding: 0.6rem 0.7rem 0.75rem; }
+
+/* --- plantillas --- */
+.mx-root.mx-template-immersive-hybrid .mx-hero { min-height: min(78vh, 720px); }
+
+.mx-root.mx-template-cinematic .mx-hero { min-height: min(86vh, 820px); }
+.mx-root.mx-template-cinematic .mx-hero-title { font-size: clamp(2rem, 7vw, 3.8rem); }
+.mx-root.mx-template-cinematic .mx-cat { border-radius: 999px; }
+
+.mx-root.mx-template-editorial { --mx-radius: 8px; }
+.mx-root.mx-template-editorial .mx-hero { min-height: min(58vh, 520px); }
+.mx-root.mx-template-editorial .mx-grid { grid-template-columns: 1fr; }
+.mx-root.mx-template-editorial .mx-card { display: grid; grid-template-columns: 1fr 1.2fr; }
+.mx-root.mx-template-editorial .mx-card .mx-card-img { aspect-ratio: 3 / 4; }
+.mx-root.mx-template-editorial h2 { font-size: clamp(1.3rem,4vw,1.7rem); }
+
+.mx-root.mx-template-minimal { --mx-shadow: none; }
+.mx-root.mx-template-minimal .mx-card { border: 1px solid color-mix(in srgb, var(--mx-text) 10%, transparent); box-shadow: none; }
+.mx-root.mx-template-minimal .mx-hero { min-height: min(48vh, 420px); }
+.mx-root.mx-template-minimal .mx-hero-overlay { background: linear-gradient(to top, rgba(0,0,0,0.55), transparent 60%); }
+
+.mx-root.mx-template-bold { --mx-radius: 20px; }
+.mx-root.mx-template-bold .mx-card { border: 2px solid color-mix(in srgb, var(--mx-text) 14%, transparent); }
+.mx-root.mx-template-bold h2, .mx-root.mx-template-bold .mx-hero-title { font-weight: 900; letter-spacing: -0.01em; }
+.mx-root.mx-template-bold .mx-chip { font-weight: 800; }

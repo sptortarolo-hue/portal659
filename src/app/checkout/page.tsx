@@ -893,7 +893,7 @@ const [doneWeightPending, setDoneWeightPending] = useState(false);
   }
 
   return (
-    <main className="pv2 container mx-auto px-4 py-8 max-w-md">
+    <main className="pv2 container mx-auto px-4 py-8 max-w-5xl">
       <h1 className="pv2-title font-display text-3xl font-semibold mb-2">
         Confirmar pedido
       </h1>
@@ -902,6 +902,10 @@ const [doneWeightPending, setDoneWeightPending] = useState(false);
         <span className="pv2-price font-bold text-foreground">${displayTotal.toLocaleString("es-AR")}</span>
       </p>
 
+      {/* 2 columnas en desktop: formulario a la izquierda, resumen sticky a la
+          derecha. En mobile el resumen sigue arriba (se ve qué se compra). */}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_352px] lg:items-start">
+      <aside className="lg:col-start-2 lg:row-start-1 lg:self-start lg:sticky lg:top-24">
       {/* Order summary */}
       <div className="pv2-card border border-border rounded-2xl p-4 mb-6 bg-card space-y-3">
         {(() => {
@@ -993,7 +997,9 @@ const [doneWeightPending, setDoneWeightPending] = useState(false);
           </div>
         </div>
       </div>
+      </aside>
 
+      <div className="lg:col-start-1 lg:row-start-1 min-w-0">
       <form onSubmit={handleSubmit} className="space-y-4">
         {isPreview && (
           <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
@@ -1483,6 +1489,7 @@ const [doneWeightPending, setDoneWeightPending] = useState(false);
             : "El pedido se envía al WhatsApp del local. Sin registro, sin pagar online: el local te pasa el total y coordinás el pago directo."}
         </p>
       </form>
+      </div>
 
       <OrderSummaryModal
         open={showSummary}
@@ -1512,6 +1519,7 @@ const [doneWeightPending, setDoneWeightPending] = useState(false);
         loading={loading}
         error={error}
       />
+      </div>
     </main>
   );
 }

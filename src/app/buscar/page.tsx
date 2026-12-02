@@ -185,11 +185,17 @@ export default async function BuscarPage({
     // descripción del rubro. Sin vertical, encabezado genérico.
     const activeVert = vertical ? VERTICALS.find((vt) => vt.slug === vertical) : null;
     const vertSeo = vertical ? verticalSeoName(vertical) : null;
+    // Conteo real por categoría (para la grilla de exploración).
+    const countByVert: Record<string, number> = {};
+    for (const v of allVendors) {
+      if (v.vertical) countByVert[v.vertical] = (countByVert[v.vertical] || 0) + 1;
+    }
     return (
-      <main className="pv2 container mx-auto px-4 py-10 sm:py-12 max-w-4xl">
-        <div className="mb-8">
+      <main className="pv2 container mx-auto px-4 py-10 sm:py-12 max-w-6xl">
+        <div className="mb-6 max-w-2xl">
+          <p className="pv2-eyebrow mb-2">Explorar · {zone.name}</p>
           <h1 className="pv2-title text-3xl mb-2">
-            {activeVert && vertSeo ? `${vertSeo} en ${zone.name}` : "Explorar comercios"}
+            {activeVert && vertSeo ? `${vertSeo} en ${zone.name}` : "Todo lo del barrio"}
           </h1>
           <p className="pv2-subtitle text-sm">
             {activeVert
@@ -198,10 +204,54 @@ export default async function BuscarPage({
           </p>
         </div>
 
-        {/* Vertical filters */}
-        <div className="flex flex-wrap gap-2 mb-8">
+        {/* Buscador (mismo destino que el de la home) */}
+        <form action="/buscar" method="get" className="pv2-search mb-8 max-w-2xl" role="search">
+          <input
+            type="search"
+            name="q"
+            placeholder="Buscá un comercio, producto o rubro…"
+            aria-label="Buscar en Portal 659"
+          />
+          <button type="submit" className="pv2-btn pv2-btn-primary px-5 py-2.5 text-sm">
+            Buscar
+          </button>
+        </form>
+
+        {/* Categorías: grilla navegable con conteo real */}
+        <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          <Link
+            href={hrefVertical(null)}
+            aria-current={vertical ? undefined : "page"}
+            className="pv2-cat"
+          >
+            <span className="pv2-cat-emoji" aria-hidden="true">🧺</span>
+            <span className="pv2-title text-sm">Todos</span>
+            <span className="pv2-meta"><span>{allVendors.length} comercios</span></span>
+          </Link>
+          {VERTICALS.map((vert) => {
+            const n = countByVert[vert.slug] || 0;
+            return (
+              <Link
+                key={vert.slug}
+                href={hrefVertical(vert.slug)}
+                aria-current={vertical === vert.slug ? "page" : undefined}
+                className={`pv2-cat ${n === 0 ? "pv2-cat-empty" : ""}`}
+              >
+                <span className="pv2-cat-emoji" aria-hidden="true">{vert.emoji}</span>
+                <span className="pv2-title text-sm">{vert.name}</span>
+                <span className="pv2-meta">
+                  <span>{n > 0 ? `${n} comercio${n === 1 ? "" : "s"}` : "Sin comercios aún"}</span>
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+
+        {/* Filtro de venta online */}
+        <div className="pv2-filterbar mb-6 flex flex-wrap items-center gap-2 py-3">
+          <span className="text-xs font-semibold text-muted-foreground">Filtrar:</span>
           <Link href={hrefVertical(null)} className={pillCls(!vertical)}>Todos</Link>
-          {VERTICALS.map((vert) => (
+          {VERTICALS.filter((v) => (countByVert[v.slug] || 0) > 0).map((vert) => (
             <Link
               key={vert.slug}
               href={hrefVertical(vert.slug)}
@@ -229,22 +279,30 @@ export default async function BuscarPage({
             </Link>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-            {list.map((v) => (
-              <VendorCard
-                key={v.id}
-                id={v.id}
-                slug={v.slug}
-                store_name={v.store_name}
-                image_url={v.image_url}
-                description={v.description}
-                vertical={v.vertical}
-                hours={v.hours}
-                open_override={v.open_override ?? null}
-                acceptsCart={isOnline(v)}
-              />
-            ))}
-          </div>
+          <>
+            <p className="pv2-meta mb-4">
+              <span>
+                {list.length} comercio{list.length === 1 ? "" : "s"}
+                {activeVert ? ` en ${activeVert.name}` : ` en ${zone.name}`}
+              </span>
+            </p>
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {list.map((v) => (
+                <VendorCard
+                  key={v.id}
+                  id={v.id}
+                  slug={v.slug}
+                  store_name={v.store_name}
+                  image_url={v.image_url}
+                  description={v.description}
+                  vertical={v.vertical}
+                  hours={v.hours}
+                  open_override={v.open_override ?? null}
+                  acceptsCart={isOnline(v)}
+                />
+              ))}
+            </div>
+          </>
         )}
       </main>
     );
@@ -406,11 +464,10 @@ export default async function BuscarPage({
   const totalResults = vendors.length + products.length;
 
   return (
-    <main className="pv2 container mx-auto px-4 py-10 sm:py-12 max-w-4xl">
-      <div className="mb-8">
-        <h1 className="pv2-title text-3xl mb-2">
-          Resultados para &ldquo;{query}&rdquo;
-        </h1>
+    <main className="pv2 container mx-auto px-4 py-10 sm:py-12 max-w-6xl">
+      <div className="mb-6 max-w-2xl">
+        <p className="pv2-eyebrow mb-2">Buscador</p>
+        <h1 className="pv2-title text-3xl mb-2">&ldquo;{query}&rdquo;</h1>
         <p className="pv2-subtitle text-sm">
           {totalResults === 0
             ? "No encontramos nada"
@@ -419,8 +476,26 @@ export default async function BuscarPage({
         </p>
       </div>
 
+      {/* Búsqueda corregible sin volver a la home */}
+      <form action="/buscar" method="get" className="pv2-search mb-6 max-w-2xl" role="search">
+        <input
+          type="search"
+          name="q"
+          defaultValue={query}
+          placeholder="Buscá un comercio, producto o rubro…"
+          aria-label="Buscar en Portal 659"
+        />
+        {vertical && <input type="hidden" name="vertical" value={vertical} />}
+        {onlineOnly && <input type="hidden" name="online" value="1" />}
+        <button type="submit" className="pv2-btn pv2-btn-primary px-5 py-2.5 text-sm">
+          Buscar
+        </button>
+      </form>
+
+      {/* Filtros + orden en una barra sticky (fondo sólido, sin blur) */}
+      <div className="pv2-filterbar mb-6 space-y-3 py-3">
       {/* Vertical filters */}
-      <div className="flex flex-wrap gap-2 mb-8">
+      <div className="flex flex-wrap gap-2">
         <Link href={hrefVertical(null)} className={pillCls(!vertical)}>Todos</Link>
         {VERTICALS.map((vert) => (
           <Link
@@ -440,7 +515,7 @@ export default async function BuscarPage({
 
       {/* Filtros moda (fase A): talle / color / precio desde variantes con stock */}
       {isModaSearch && (facetTalles.length > 0 || facetColors.length > 0) && (
-        <div className="space-y-2 mb-8">
+        <div className="space-y-2">
           {facetTalles.length > 0 && (
             <div className="flex flex-wrap gap-2 items-center">
               <span className="text-xs font-medium text-muted-foreground w-12">Talle</span>
@@ -504,7 +579,7 @@ export default async function BuscarPage({
       )}
 
       {/* Ordenamiento: solo reordena los resultados ya cargados, en memoria */}
-      <div className="flex flex-wrap items-center gap-2 mb-6">
+      <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium text-muted-foreground">Ordenar:</span>
         <Link href={hrefWith({ sort: null })} className={pillCls(!sortSel)}>Relevancia</Link>
         <Link href={hrefWith({ sort: "name" })} className={pillCls(sortSel === "name")}>Nombre</Link>
@@ -515,6 +590,7 @@ export default async function BuscarPage({
         <Link href={hrefWith({ sort: "price_desc" })} className={pillCls(sortSel === "price_desc")} aria-label="Ordenar por precio, mayor primero">
           Precio <ArrowDown className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
         </Link>
+      </div>
       </div>
 
       {totalResults === 0 ? (
@@ -534,7 +610,7 @@ export default async function BuscarPage({
           {vendors.length > 0 && (
             <section>
               <h2 className="pv2-title text-xl mb-5">Comercios ({vendors.length})</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
                 {vendors.map((v) => (
                   <VendorCard
                     key={v.id}

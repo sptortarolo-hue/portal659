@@ -12,8 +12,10 @@ import { SectionHeading } from "@/components/home/section-heading";
 import { VerticalIcon, verticalIconComponent } from "@/components/home/vertical-icon";
 import { SplitOffersSection, type FeaturedOfferItem } from "@/components/home/split-offers";
 import { fetchRankStats, rankVendors } from "@/lib/ranking";
-import { ArrowRight, CalendarDays, ChevronDown, Compass, Flame, LayoutGrid, MapPin, Newspaper, Sparkles, TrendingUp } from "lucide-react";
+import { ArrowRight, CalendarDays, ChevronDown, Compass, Flame, LayoutGrid, MapPin, Newspaper, PackageSearch, Sparkles, TrendingUp } from "lucide-react";
 import { itemListJsonLd, organizationJsonLd, websiteJsonLd } from "@/lib/json-ld";
+import { Section } from "@/components/public/section";
+import { OfferCard } from "@/components/offers/offer-card";
 import type { Vendor, Plan, Product } from "@/types/database";
 
 // Datos del comercio que trae el JOIN de ofertas/servicios destacados. Incluye
@@ -181,12 +183,33 @@ export default async function HomePage() {
     vendorsByVertical[vert.slug] = rankVendors(vendorsByVertical[vert.slug] || [], rankStats);
   }
 
+  // Productos recomendados: productos reales del listado ya cargado, de los
+  // comercios que más vendieron en los últimos 30 días (rankStats), sin
+  // repetir los que ya aparecen en "Ofertas del día" y sin servicios.
+  const featuredIds = new Set(featuredProducts.map((o) => o.id));
+  const recomendados = (offers || [])
+    .filter(
+      (o) =>
+        !featuredIds.has(o.id) &&
+        o.vendors?.vertical !== "servicio" &&
+        catalogAllows(o.vendors)
+    )
+    .map((o) => ({ o, score: rankStats[o.vendors?.id || ""]?.orders30d ?? 0 }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 12)
+    .map((x) => x.o);
+
   const onlineByVendor: Record<string, boolean> = {};
   for (const v of vendors || []) onlineByVendor[v.id] = vendorSellsOnline(v, plans || []);
 
   const serviceProfessionals = ["servicio", "estetica", "salud", "taller"].flatMap(
     (slug) => vendorsByVertical[slug] || []
   );
+
+  // Verticales de venta (catálogo con carrito): los de servicio se muestran
+  // todos juntos en "Servicios y profesionales" para no repetir tarjetas.
+  const SERVICE_VERTICAL_SLUGS = new Set(["servicio", "estetica", "salud", "taller"]);
+  const SALE_VERTICALS = VERTICALS.filter((v) => !SERVICE_VERTICAL_SLUGS.has(v.slug));
 
   const renderVendorCard = (v: Vendor, i: number) => (
     <div key={v.id} className="flex snap-start animate-fade-in-up" style={{ animationDelay: `${(i % 6) * 0.06}s` }}>
@@ -201,6 +224,8 @@ export default async function HomePage() {
         hours={v.hours}
         open_override={v.open_override ?? null}
         acceptsCart={onlineByVendor[v.id] ?? null}
+        address={v.address ?? null}
+        neighborhood={v.neighborhood ?? null}
       />
     </div>
   );
@@ -334,75 +359,133 @@ export default async function HomePage() {
       {/* Ofertas del día: una tarjeta por producto/servicio destacado */}
       <SplitOffersSection items={offerSectionItems} zoneName={zone.name} />
 
-      {/* Lo más pedido (ranking animado) */}
-      <div id="populares" className="scroll-mt-[112px] sm:scroll-mt-24">
-        <MostOrderedSection />
-      </div>
-
       {/* Abiertos ahora (cliente — zona horaria del usuario) */}
       <OpenNowSection vendors={rankVendors(vendors || [], rankStats)} onlineByVendor={onlineByVendor} />
 
       {/* Destacados del barrio */}
       {destacados.length > 0 && (
-        <section className="container mx-auto px-4 py-10 sm:py-12 scroll-mt-20" id="destacados">
-          <SectionHeading
-            icon={Sparkles}
-            title="Destacados del barrio"
-            description={`Comercios que la comunidad elige en ${zone.name}`}
-            count={destacados.length}
-          />
+        <Section
+          id="destacados"
+          icon={Sparkles}
+          title="Destacados del barrio"
+          description={`Comercios que la comunidad elige en ${zone.name}`}
+          count={destacados.length}
+          band
+        >
           <HorizontalCarousel>{destacados.map(renderVendorCard)}</HorizontalCarousel>
-        </section>
+        </Section>
       )}
 
-      {/* Comercios por rubro: un carrusel por vertical */}
-      {VERTICALS.map((vert) => {
-        const list = vendorsByVertical[vert.slug] || [];
-        if (list.length === 0) return null;
+      {/* Productos recomendados: los más pedidos de los comercios que más venden */}
+      {recomendados.length > 0 && (
+        <Section
+          id="recomendados"
+          icon={PackageSearch}
+          eyebrow="Para vos"
+          title="Productos recomendados"
+          description={`Elegidos entre los comercios que más venden en ${zone.name}`}
+          rightSlot={
+            <Link href="/buscar" className="pv2-link-cta">
+              Ver todo
+              <ArrowRight className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+            </Link>
+          }
+        >
+          <HorizontalCarousel>
+            {recomendados.map((o, i) => (
+              <div
+                key={o.id}
+                className="flex min-w-[220px] max-w-[270px] snap-start animate-fade-in-up"
+                style={{ animationDelay: `${(i % 6) * 0.06}s` }}
+              >
+                <OfferCard
+                  name={o.name}
+                  description={o.description}
+                  price={Number(o.price)}
+                  promoPrice={o.promo_price != null ? Number(o.promo_price) : null}
+                  category={o.category}
+                  storeName={o.vendors?.store_name || ""}
+                  storeSlug={o.vendors?.slug || ""}
+                  offerId={o.id}
+                  featured={o.featured_today}
+                  imageUrl={o.image_url}
+                  vertical={o.vendors?.vertical || null}
+                />
+              </div>
+            ))}
+          </HorizontalCarousel>
+        </Section>
+      )}
+
+      {/* Lo más pedido (ranking animado) */}
+      <div id="populares" className="scroll-mt-[112px] sm:scroll-mt-24">
+        <MostOrderedSection />
+      </div>
+
+      {/* Comercios por rubro: un carrusel por vertical de venta. Los rubros de
+          servicio no se repiten acá (ya están en "Servicios y profesionales"). */}
+      {SALE_VERTICALS.map((vert) => {
+        const all = vendorsByVertical[vert.slug] || [];
+        if (all.length === 0) return null;
+        const list = all.slice(0, 10);
         return (
-          <section
+          <Section
             key={vert.slug}
-            className="container mx-auto px-4 py-10 sm:py-12 scroll-mt-20"
             id={vert.slug}
+            icon={verticalIconComponent(vert.slug)}
+            title={vert.name}
+            description={vert.description}
+            rightSlot={
+              all.length > list.length ? (
+                <Link href={`/buscar?vertical=${vert.slug}`} className="pv2-link-cta">
+                  Ver todos ({all.length})
+                  <ArrowRight className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+                </Link>
+              ) : (
+                <span className="pv2-count">{all.length}</span>
+              )
+            }
           >
-            <SectionHeading
-              icon={verticalIconComponent(vert.slug)}
-              title={vert.name}
-              description={vert.description}
-              count={list.length}
-            />
             <HorizontalCarousel>{list.map(renderVendorCard)}</HorizontalCarousel>
-          </section>
+          </Section>
         );
       })}
 
       {/* Servicios y profesionales */}
       {serviceProfessionals.length > 0 && (
-        <section className="container mx-auto px-4 py-10 sm:py-12" id="profesionales">
-          <SectionHeading
-            icon={CalendarDays}
-            title="Servicios y profesionales"
-            description="Turnos, consultas y profesionales del barrio"
-            count={serviceProfessionals.length}
-          />
+        <Section
+          id="profesionales"
+          icon={CalendarDays}
+          title="Servicios y profesionales"
+          description="Turnos, consultas y profesionales del barrio"
+          count={serviceProfessionals.length}
+          band
+        >
           <HorizontalCarousel>
-            {serviceProfessionals.map((v) => (
-              <VendorCard
+            {serviceProfessionals.map((v, i) => (
+              <div
                 key={v.id}
-                id={v.id}
-                slug={v.slug}
-                store_name={v.store_name}
-                image_url={v.image_url}
-                logo_url={v.logo_url}
-                description={v.description}
-                vertical={v.vertical}
-                hours={v.hours}
-                open_override={v.open_override ?? null}
-                acceptsCart={onlineByVendor[v.id] ?? null}
-              />
+                className="flex snap-start animate-fade-in-up"
+                style={{ animationDelay: `${(i % 6) * 0.06}s` }}
+              >
+                <VendorCard
+                  id={v.id}
+                  slug={v.slug}
+                  store_name={v.store_name}
+                  image_url={v.image_url}
+                  logo_url={v.logo_url}
+                  description={v.description}
+                  vertical={v.vertical}
+                  hours={v.hours}
+                  open_override={v.open_override ?? null}
+                  acceptsCart={onlineByVendor[v.id] ?? null}
+                  address={v.address ?? null}
+                  neighborhood={v.neighborhood ?? null}
+                />
+              </div>
             ))}
           </HorizontalCarousel>
-        </section>
+        </Section>
       )}
 
       {/* Novedades del barrio */}

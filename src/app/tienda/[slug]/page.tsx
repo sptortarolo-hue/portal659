@@ -276,10 +276,23 @@ export default async function TiendaPage({
               )}
               <div className="min-w-0">
                 <h1 className="pv2-title text-2xl break-words sm:text-3xl">{vendor.store_name}</h1>
-                <p className="pv2-chip mt-1 w-fit">
-                  {rubro}
-                  {hood ? ` · ${hood}` : ""}
-                </p>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <span className="pv2-chip">
+                    {rubro}
+                    {hood ? ` · ${hood}` : ""}
+                  </span>
+                  {(() => {
+                    // null = el comercio no cargó horarios: no se muestra estado.
+                    const openNow = isStoreOpen(vendor as any);
+                    if (openNow === null) return null;
+                    return (
+                      <span className={`pv2-status ${openNow ? "pv2-status-open" : "pv2-status-closed"}`}>
+                        <span className="pv2-status-dot" aria-hidden="true" />
+                        {openNow ? "Abierto ahora" : "Cerrado"}
+                      </span>
+                    );
+                  })()}
+                </div>
               </div>
             </div>
             {vendor.description && (

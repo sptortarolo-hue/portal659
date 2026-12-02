@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { Clock, Scissors, Wrench } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CalendarCheck, Clock, Scissors, Wrench } from "lucide-react";
 import { ProductImage } from "@/components/product-image";
 import { servicePriceLabel } from "@/lib/service-price";
 
@@ -22,7 +21,8 @@ type ServiceOfferCardProps = {
 
 /**
  * Card de servicio para el carrusel "La oferta de hoy" del home. Mismo
- * lenguaje visual que OfferCard, con duración y etiqueta de precio ("Desde $X").
+ * patrón `pv2-tile` que OfferCard (foto, título, precio, comercio), con
+ * duración y etiqueta de precio ("Desde $X").
  */
 export function ServiceOfferCard({
   name,
@@ -39,50 +39,60 @@ export function ServiceOfferCard({
 }: ServiceOfferCardProps) {
   const priceLabel = servicePriceLabel({ price, price_from: priceFrom, price_to: priceTo });
   const FallbackIcon = vertical === "taller" ? Wrench : Scissors;
+
   return (
     <Link href={`/tienda/${storeSlug}#reservar-turno`} className="group block h-full">
-      <Card className="pv2-card flex h-full flex-col overflow-hidden">
-        <div className="relative aspect-[4/3] overflow-hidden">
+      <article className="pv2-tile">
+        <div className="pv2-tile-media">
           {imageUrl ? (
             <ProductImage
               src={imageUrl}
               name={name}
               vertical={vertical === "taller" ? "taller" : "estetica"}
               alt={name}
-              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+              className="h-full w-full object-cover"
             />
           ) : (
             <div className="flex h-full w-full items-center justify-center bg-muted">
               <FallbackIcon className="h-12 w-12 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
             </div>
           )}
+          {featured && (
+            <span className="pv2-chip absolute left-3 top-3">Hoy</span>
+          )}
         </div>
-        <CardHeader className="px-5 pb-1 pt-4">
-          <div className="flex items-start justify-between gap-2">
-            <CardTitle className="pv2-title line-clamp-2 text-lg">{name}</CardTitle>
-            {featured && <span className="pv2-chip flex-shrink-0">Hoy</span>}
-          </div>
-        </CardHeader>
-        <CardContent className="flex-1 space-y-2 px-5 pb-3">
-          <div className="flex flex-wrap items-center gap-2">
+
+        <div className="pv2-tile-body">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="pv2-chip pv2-chip-muted">
+              <CalendarCheck className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+              Servicio
+            </span>
             {durationMin != null && durationMin > 0 && (
-              <span className="pv2-chip">
+              <span className="pv2-chip pv2-chip-muted">
                 <Clock className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
                 {durationMin} min
               </span>
             )}
-            {priceLabel && <span className="pv2-price text-base">{priceLabel}</span>}
           </div>
+
+          <h3 className="pv2-title line-clamp-2 text-[0.95rem] leading-snug">{name}</h3>
           {description && (
-            <p className="pv2-subtitle line-clamp-2 min-h-[2.5rem] text-sm">{description}</p>
+            <p className="pv2-subtitle line-clamp-2 text-xs">{description}</p>
           )}
-        </CardContent>
-        <div className="mt-auto px-5 pb-5">
-          <p className="truncate text-xs text-muted-foreground">
-            {storeName} · Reservar turno
-          </p>
+
+          <div className="pv2-tile-foot">
+            <div className="flex items-baseline gap-2">
+              <span className="pv2-price" style={{ fontSize: "1.15rem" }}>
+                {priceLabel || "Consultar"}
+              </span>
+            </div>
+            <p className="pv2-meta mt-1.5">
+              <span className="truncate">{storeName}</span>
+            </p>
+          </div>
         </div>
-      </Card>
+      </article>
     </Link>
   );
 }

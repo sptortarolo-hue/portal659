@@ -244,14 +244,13 @@ export function StoreHeader({
             {/* Badges */}
             <div className="flex items-center gap-2 flex-wrap mt-3">
               {openNow !== null && (
-                <span className={`pv2-badge ${
-                  openNow ? "pv2-badge-open" : "pv2-badge-closed"
-                }`}>
+                <span className={`pv2-status ${openNow ? "pv2-status-open" : "pv2-status-closed"}`}>
+                  <span className="pv2-status-dot" aria-hidden="true" />
                   {openNow ? "Abierto ahora" : "Cerrado"}
                 </span>
               )}
               {!openNow && (v as any).accept_orders_when_closed && (
-                <span className="rounded-full bg-amber-500 text-white px-3 py-1 text-xs font-semibold">
+                <span className="rounded-full bg-amber-500 px-3 py-1 text-xs font-semibold text-white">
                   Acepta pedidos para cuando abra
                 </span>
               )}
@@ -292,20 +291,17 @@ export function StoreHeader({
           )}
           <div className="flex flex-wrap gap-2">
             {isGastro && acceptsCart && v.prep_time_min != null && Number(v.prep_time_min) > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-3 py-1 text-xs font-medium">
+              <span className="pv2-chip">
                 <Clock className="h-3 w-3" /> {v.prep_time_min} min
               </span>
             )}
             {v.neighborhood && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground capitalize">
+              <span className="pv2-chip pv2-chip-muted capitalize">
                 <MapPin className="h-3 w-3" /> {v.neighborhood}
               </span>
             )}
             {(v as any).carta_visibility === "public" && !isService && (
-              <a
-                href={`/carta/${v.slug}`}
-                className="rounded-full bg-primary/10 text-primary px-3 py-1 text-xs font-medium hover:bg-primary/20 transition-colors"
-              >
+              <a href={`/carta/${v.slug}`} className="pv2-chip">
                 {isCatalog ? "Ver catálogo" : "Ver carta de mesa"}
               </a>
             )}
@@ -438,7 +434,7 @@ export function StoreHeader({
               )}
               {isCatalog && v.delivery_options !== "retiro" && (deliveryCoordinar ? (
                 <div className="mt-2">
-                  <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-muted text-muted-foreground">
+                  <span className="pv2-chip pv2-chip-muted">
                     <Handshake className="h-3 w-3" /> Coordinamos por WhatsApp
                   </span>
                 </div>
@@ -493,7 +489,7 @@ export function StoreHeader({
             {paymentMethods.length > 0 ? (
               <div className="flex flex-wrap gap-1">
                 {paymentMethods.map((m: string) => (
-                  <span key={m} className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                  <span key={m} className="pv2-chip pv2-chip-muted">
                     {m}
                   </span>
                 ))}
@@ -518,7 +514,7 @@ export function StoreHeader({
                   href={waUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground hover:bg-accent transition-colors"
+                  className="pv2-chip pv2-chip-muted hover:opacity-80 transition-opacity"
                 >
                   <MessageCircle className="h-3 w-3" /> WhatsApp
                 </a>
@@ -529,7 +525,7 @@ export function StoreHeader({
                   href={s.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground hover:bg-accent transition-colors"
+                  className="pv2-chip pv2-chip-muted hover:opacity-80 transition-opacity"
                 >
                   <s.icon className="h-3 w-3" /> {s.label}
                 </a>
@@ -537,7 +533,7 @@ export function StoreHeader({
               {v.phone && (
                 <a
                   href={`tel:${v.phone}`}
-                  className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground hover:bg-accent transition-colors"
+                  className="pv2-chip pv2-chip-muted hover:opacity-80 transition-opacity"
                 >
                   <Phone className="h-3 w-3" /> Tel
                 </a>

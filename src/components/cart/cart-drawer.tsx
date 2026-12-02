@@ -70,6 +70,13 @@ export function CartDrawer() {
               <p className="pv2-subtitle text-xs mt-1">
                 Agregá productos de un local para empezar
               </p>
+              <Link
+                href="/buscar"
+                onClick={() => setOpen(false)}
+                className="pv2-btn pv2-btn-primary mt-5 inline-flex px-5 py-2.5 text-sm"
+              >
+                Explorar el barrio
+              </Link>
             </div>
           ) : (
             (() => {

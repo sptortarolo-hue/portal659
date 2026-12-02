@@ -32,3 +32,9 @@ promo-flyer/
 # Uploads locales (fotos de productos, comprobantes, posters de TV).
 # En produccion viven en el volumen Docker "uploads_data": NO se versionan.
 uploads/
+
+# Playwright (QA e2e del sitio público): artefactos de corrida y reporte HTML.
+test-results/
+playwright-report/
+blob-report/
+.playwright/

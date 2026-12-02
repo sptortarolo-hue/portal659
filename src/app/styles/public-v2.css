@@ -418,3 +418,210 @@ html.dark .pv2-search input::placeholder { color: #64748b; }
 /* La pista no agrega padding inferior: no desalinea el carrusel. */
 .pv2-split-carousel .snap-x { padding-bottom: 0; }
 
+/* =========================================================================
+   Fase 2 — primitivas de rediseño (mismo scope .pv2, nunca en :root)
+   ========================================================================= */
+
+/* --- Ritmo de secciones ---------------------------------------------------
+   Las secciones "en banda" (superficie blanca) cortan la extensión del
+   fondo lavanda y dan profundidad al scroll sin cambiar la identidad. */
+.pv2-band {
+  background: var(--pv2-surface);
+  border-top: 1px solid var(--pv2-line);
+  border-bottom: 1px solid var(--pv2-line);
+}
+html.dark .pv2-band { background: color-mix(in srgb, var(--pv2-surface) 60%, var(--pv2-bg)); }
+
+/* Contenedor interno de una sección (ritmo único: 40/48px). */
+.pv2-section-inner {
+  width: 100%;
+  margin-inline: auto;
+  padding-inline: 1rem;
+  padding-block: 2.5rem;
+  scroll-margin-top: 112px;
+}
+@media (min-width: 640px) {
+  .pv2-section-inner {
+    padding-inline: 1rem;
+    padding-block: 3rem;
+    scroll-margin-top: 6rem;
+  }
+}
+
+/* --- Fila meta de tarjeta (horario / ubicación / rubro) ------------------- */
+.pv2-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  color: var(--pv2-muted);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+.pv2-meta svg { flex-shrink: 0; }
+.pv2-meta > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- Estado de atención con punto ---------------------------------------- */
+.pv2-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 9999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.3rem 0.65rem;
+  white-space: nowrap;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.pv2-status-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+.pv2-status-open { background: rgba(236, 252, 203, 0.92); color: #3f6212; }
+.pv2-status-open .pv2-status-dot { background: #65a30d; }
+.pv2-status-closed { background: rgba(241, 245, 249, 0.92); color: #475569; }
+.pv2-status-closed .pv2-status-dot { background: #94a3b8; }
+html.dark .pv2-status-open { background: rgba(31, 42, 18, 0.92); color: #bef264; }
+html.dark .pv2-status-closed { background: rgba(37, 48, 74, 0.92); color: #cbd5e1; }
+
+/* --- Tile de producto (patrón ecommerce único) --------------------------- */
+.pv2-tile {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--pv2-surface);
+  border: 1px solid var(--pv2-line);
+  border-radius: 16px;
+  box-shadow: var(--pv2-shadow);
+  transition: box-shadow 200ms ease, transform 200ms ease, border-color 200ms ease;
+}
+.pv2-tile:hover {
+  box-shadow: var(--pv2-shadow-hover);
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--pv2-accent) 40%, var(--pv2-line));
+}
+.pv2-tile:active { transform: translateY(-1px) scale(0.995); }
+
+.pv2-tile-media {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--pv2-muted) 45%, var(--pv2-surface));
+}
+.pv2-tile:hover .pv2-tile-media img {
+  transform: scale(1.06);
+}
+.pv2-tile-media img { transition: transform 400ms ease; }
+
+.pv2-tile-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1rem;
+}
+.pv2-tile-foot { margin-top: auto; padding-top: 0.75rem; }
+
+/* Grilla de productos (2 en mobile → 5 en desktop). */
+.pv2-grid-products {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+@media (min-width: 640px) { .pv2-grid-products { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1024px) { .pv2-grid-products { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 1280px) { .pv2-grid-products { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+
+/* --- Microinteracciones --------------------------------------------------- */
+.pv2-press { transition: transform 150ms ease; }
+.pv2-press:active { transform: scale(0.97); }
+
+.pv2-link-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--pv2-ink);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  transition: gap 180ms ease, color 180ms ease;
+}
+.pv2-link-cta:hover { gap: 0.6rem; color: var(--pv2-ink-strong); }
+
+/* Sombra de borde inferior en imágenes con texto superpuesto (legibilidad). */
+.pv2-scrim {
+  background: linear-gradient(
+    180deg,
+    rgba(49, 46, 129, 0) 0%,
+    rgba(49, 46, 129, 0.08) 45%,
+    rgba(49, 46, 129, 0.62) 100%
+  );
+}
+
+/* --- Explorar: tile de categoría ---------------------------------------- */
+.pv2-cat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1rem;
+  background: var(--pv2-surface);
+  border: 1px solid var(--pv2-line);
+  border-radius: 16px;
+  box-shadow: var(--pv2-shadow);
+  transition: box-shadow 180ms ease, transform 180ms ease, border-color 180ms ease;
+}
+.pv2-cat:hover {
+  box-shadow: var(--pv2-shadow-hover);
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--pv2-accent) 45%, var(--pv2-line));
+}
+.pv2-cat:active { transform: scale(0.98); }
+.pv2-cat[aria-current="page"] {
+  border-color: var(--pv2-accent);
+  background: color-mix(in srgb, var(--pv2-accent) 14%, var(--pv2-surface));
+}
+.pv2-cat-emoji {
+  font-size: 1.5rem;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--pv2-accent) 18%, var(--pv2-surface));
+}
+.pv2-cat-empty { opacity: 0.55; }
+
+/* --- Barra de filtros sticky (Explorar) ----------------------------------
+   Fondo SÓLIDO: las barras sticky con backdrop-blur desaparecen durante el
+   scroll en Chrome/WebView Android (regla del repo). */
+.pv2-filterbar {
+  position: sticky;
+  top: 64px;
+  z-index: 30;
+  background: var(--pv2-bg);
+  border-bottom: 1px solid var(--pv2-line);
+  margin-inline: -1rem;
+  padding-inline: 1rem;
+}
+@media (min-width: 640px) { .pv2-filterbar { top: 4.5rem; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .pv2-tile,
+  .pv2-tile-media img,
+  .pv2-press,
+  .pv2-link-cta,
+  .pv2-cat { transition: none; }
+  .pv2-tile:hover { transform: none; }
+  .pv2-tile:hover .pv2-tile-media img { transform: none; }
+  .pv2-cat:hover { transform: none; }
+}
+

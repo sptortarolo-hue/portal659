@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ProductImage } from "@/components/product-image";
 
 type OfferCardProps = {
@@ -17,6 +16,11 @@ type OfferCardProps = {
   vertical?: string | null;
 };
 
+/**
+ * Tile de producto del portal (patrón ecommerce único: foto, promo, título,
+ * comercio y precio). Misma estructura que `pv2-tile` en el CSS público.
+ * Solo presentación: la lógica de promo es la misma de siempre.
+ */
 export function OfferCard({
   name,
   description,
@@ -35,16 +39,18 @@ export function OfferCard({
     promoPrice != null && Number(promoPrice) > 0 && Number(promoPrice) < Number(price)
       ? Number(promoPrice)
       : null;
-  const pct = promo != null && Number(price) > 0
-    ? Math.round((1 - promo / Number(price)) * 100)
-    : null;
+  const pct =
+    promo != null && Number(price) > 0
+      ? Math.round((1 - promo / Number(price)) * 100)
+      : null;
   const href = offerId
     ? `/tienda/${storeSlug}?menu=1&oferta=${encodeURIComponent(offerId)}`
     : `/tienda/${storeSlug}?menu=1`;
+
   return (
     <Link href={href} className="group block h-full">
-      <Card className="pv2-card flex h-full flex-col overflow-hidden">
-        <div className="relative aspect-[4/3] overflow-hidden bg-muted">
+      <article className="pv2-tile">
+        <div className="pv2-tile-media">
           {imageUrl ? (
             <ProductImage
               src={imageUrl}
@@ -52,7 +58,7 @@ export function OfferCard({
               category={category}
               vertical={vertical}
               alt={name}
-              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+              className="h-full w-full object-cover"
             />
           ) : (
             <ProductImage
@@ -65,38 +71,40 @@ export function OfferCard({
               iconClassName="h-12 w-12"
             />
           )}
-          {pct != null && <span className="pv2-discount">-{pct}%</span>}
+          <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
+            {pct != null && <span className="pv2-discount static">-{pct}%</span>}
+            {featured && pct == null && <span className="pv2-chip">Hoy</span>}
+          </div>
         </div>
-        <CardHeader className="px-5 pb-1 pt-4">
+
+        <div className="pv2-tile-body">
           <div className="flex items-center gap-2">
-            {featured && <span className="pv2-chip">Hoy</span>}
             {category && (
-              <span className="text-xs text-muted-foreground capitalize">
-                {category}
-              </span>
+              <span className="pv2-chip pv2-chip-muted capitalize">{category}</span>
             )}
           </div>
-          <CardTitle className="pv2-title mt-2 line-clamp-2 text-lg">{name}</CardTitle>
-        </CardHeader>
-        <CardContent className="flex-1 px-5 pb-3">
-          <p className="pv2-subtitle line-clamp-2 min-h-[2.5rem] text-sm">
-            {description}
-          </p>
-        </CardContent>
-        <div className="mt-auto px-5 pb-5">
-          <div className="flex items-baseline gap-2">
-            {promo != null && (
-              <span className="pv2-price-old">
-                ${Number(price).toLocaleString("es-AR")}
+          <h3 className="pv2-title line-clamp-2 text-[0.95rem] leading-snug">{name}</h3>
+          {description && (
+            <p className="pv2-subtitle line-clamp-2 text-xs">{description}</p>
+          )}
+
+          <div className="pv2-tile-foot">
+            <div className="flex items-baseline gap-2">
+              {promo != null && (
+                <span className="pv2-price-old">
+                  ${Number(price).toLocaleString("es-AR")}
+                </span>
+              )}
+              <span className="pv2-price" style={{ fontSize: "1.15rem" }}>
+                ${(promo ?? Number(price)).toLocaleString("es-AR")}
               </span>
-            )}
-            <span className="pv2-price">
-              ${(promo ?? Number(price)).toLocaleString("es-AR")}
-            </span>
+            </div>
+            <p className="pv2-meta mt-1.5">
+              <span className="truncate">{storeName}</span>
+            </p>
           </div>
-          <p className="mt-1 truncate text-xs text-muted-foreground">{storeName}</p>
         </div>
-      </Card>
+      </article>
     </Link>
   );
 }

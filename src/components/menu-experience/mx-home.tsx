@@ -6,6 +6,7 @@ import { ProductImage } from "@/components/product-image";
 import type { MenuExperienceConfig, MxProductOverride } from "@/lib/menu-experience";
 import { isValidPromo } from "@/lib/promo";
 import { MxPrice } from "./mx-price";
+import { resolveMxVideo } from "@/lib/mx-video";
 
 type Props = {
   mx: MenuExperienceConfig;
@@ -42,7 +43,7 @@ export function MxHome({ mx, vendorName, rubro, logoUrl, coverUrl, vertical, ope
   const hero = mx.hero;
   const heroImage = hero.image_url || coverUrl || hero.poster_url || null;
   const [videoFailed, setVideoFailed] = useState(false);
-  const heroVideo = !reduced && !videoFailed ? hero.video_url : null;
+  const heroVideo = !reduced && !videoFailed ? resolveMxVideo(hero.video_url) : null;
   const logo = mx.brand.logo_url || logoUrl || null;
   useEffect(() => { setVideoFailed(false); }, [hero.video_url]);
 
@@ -72,16 +73,29 @@ export function MxHome({ mx, vendorName, rubro, logoUrl, coverUrl, vertical, ope
       {/* Portada inmersiva */}
       <section ref={heroRef} className="mx-hero mx-fade-in" aria-label="Portada">
         {heroVideo ? (
-          <video
-            ref={mediaRef as React.RefObject<HTMLVideoElement>}
-            className="mx-hero-media mx-parallax"
-            src={heroVideo}
-            poster={hero.poster_url || heroImage || undefined}
-            autoPlay muted loop playsInline preload="metadata"
-            aria-hidden="true"
-            onError={() => setVideoFailed(true)}
-            onLoadedData={() => setVideoFailed(false)}
-          />
+          heroVideo.kind === "direct" ? (
+            <video
+              ref={mediaRef as React.RefObject<HTMLVideoElement>}
+              className="mx-hero-media mx-parallax"
+              src={heroVideo.src}
+              poster={hero.poster_url || heroImage || undefined}
+              autoPlay muted loop playsInline preload="metadata"
+              aria-hidden="true"
+              onError={() => setVideoFailed(true)}
+              onLoadedData={() => setVideoFailed(false)}
+            />
+          ) : (
+            <iframe
+              ref={mediaRef as React.RefObject<HTMLIFrameElement>}
+              className="mx-hero-media mx-parallax"
+              src={heroVideo.embed ?? undefined}
+              title="Video de portada"
+              allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+              allowFullScreen
+              style={{ border: 0, pointerEvents: "none" }}
+              aria-hidden="true"
+            />
+          )
         ) : heroImage ? (
           <img ref={mediaRef as React.RefObject<HTMLImageElement>} className="mx-hero-media mx-parallax" src={heroImage} alt="" aria-hidden="true" loading="eager" />
         ) : (

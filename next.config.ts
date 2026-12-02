@@ -52,6 +52,8 @@ const nextConfig: NextConfig = {
               // `media-src 'self' blob: https:`: `<video>` hero MX con URL http(s) directa; `<source>` no fallback por sí solo.
               "media-src 'self' blob: https:",
               "connect-src 'self'",
+              // iframe `<video>` hero: YouTube nocookie + Vimeo (no afecta `frame-ancestors`).
+              "frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com",
               "worker-src 'self' blob:",
               "manifest-src 'self'",
               "frame-ancestors 'self'",

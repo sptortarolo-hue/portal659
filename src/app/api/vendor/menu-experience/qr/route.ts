@@ -1,0 +1,34 @@
+import { NextResponse } from "next/server";
+import QRCode from "qrcode";
+import { gateRequest, gateError } from "@/lib/subscription-gate";
+import { getSiteUrl } from "@/lib/site-url";
+
+export const dynamic = "force-dynamic";
+
+/** F8 — QR inteligente para /menu/[slug]. Compatibilidad QR /carta + /tienda (no se invalidan). */
+export async function GET(request: Request) {
+  const gate = await gateRequest(request);
+  if (!gate.ok) return gateError(gate);
+  if (gate.staffRole === "delivery" || gate.staffRole === "staff") return NextResponse.json({ error: "No autorizado" }, { status: 403 });
+
+  const url = new URL(request.url);
+  const slug = gate.vendor.slug ?? "";
+  if (!slug) return NextResponse.json({ error: "Sin slug" }, { status: 400 });
+
+  const base = getSiteUrl().replace(/\/$/, "");
+  const target = new URL(`/menu/${slug}`, base);
+  // contexto
+  const table = url.searchParams.get("table") ?? url.searchParams.get("mesa");
+  const src = url.searchParams.get("src") ?? url.searchParams.get("mode");
+  const campaign = url.searchParams.get("campaign") ?? url.searchParams.get("ref");
+  const category = url.searchParams.get("category");
+  const product = url.searchParams.get("product");
+  if (table) target.searchParams.set("table", table);
+  if (src) target.searchParams.set("src", src);
+  if (campaign) target.searchParams.set("campaign", campaign);
+  if (category) target.searchParams.set("category", category);
+  if (product) target.searchParams.set("product", product);
+
+  const dataUrl = await QRCode.toDataURL(target.toString(), { width: 1200, margin: 3, errorCorrectionLevel: "H" });
+  return NextResponse.json({ url: target.toString(), dataUrl });
+}

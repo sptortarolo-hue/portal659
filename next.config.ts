@@ -43,13 +43,14 @@ const nextConfig: NextConfig = {
             value: [
               "default-src 'self'",
               "img-src 'self' data: blob: https:",
-              "media-src 'self' blob:",
               // 'unsafe-inline': los scripts pre-paint del layout (tema, panel-ui)
               // son inline; quitarlos (nonce/hash) es trabajo de la fase enforce.
               // 'unsafe-eval' solo se necesita en dev, se quita al enforzar.
               "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
               "style-src 'self' 'unsafe-inline'",
               "font-src 'self' data:",
+              // `media-src 'self' blob: https:`: `<video>` hero MX con URL http(s) directa; `<source>` no fallback por sí solo.
+              "media-src 'self' blob: https:",
               "connect-src 'self'",
               "worker-src 'self' blob:",
               "manifest-src 'self'",

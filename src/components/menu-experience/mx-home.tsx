@@ -40,9 +40,11 @@ export function MxHome({ mx, vendorName, rubro, logoUrl, coverUrl, vertical, ope
   const heroRef = useRef<HTMLDivElement | null>(null);
   const mediaRef = useRef<HTMLElement | null>(null);
   const hero = mx.hero;
-  const heroImage = hero.image_url || coverUrl || null;
-  const heroVideo = !reduced ? hero.video_url : null;
+  const heroImage = hero.image_url || coverUrl || hero.poster_url || null;
+  const [videoFailed, setVideoFailed] = useState(false);
+  const heroVideo = !reduced && !videoFailed ? hero.video_url : null;
   const logo = mx.brand.logo_url || logoUrl || null;
+  useEffect(() => { setVideoFailed(false); }, [hero.video_url]);
 
   useEffect(() => {
     if (reduced || !mediaRef.current) return;
@@ -77,6 +79,8 @@ export function MxHome({ mx, vendorName, rubro, logoUrl, coverUrl, vertical, ope
             poster={hero.poster_url || heroImage || undefined}
             autoPlay muted loop playsInline preload="metadata"
             aria-hidden="true"
+            onError={() => setVideoFailed(true)}
+            onLoadedData={() => setVideoFailed(false)}
           />
         ) : heroImage ? (
           <img ref={mediaRef as React.RefObject<HTMLImageElement>} className="mx-hero-media mx-parallax" src={heroImage} alt="" aria-hidden="true" loading="eager" />

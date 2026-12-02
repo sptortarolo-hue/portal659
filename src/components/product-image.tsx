@@ -107,6 +107,7 @@ function pickIcon(name: string, category?: string | null, vertical?: string | nu
 }
 
 import { getProductEmojiImage } from "@/lib/product-emoji";
+import { imageVariant } from "@/lib/image-variants";
 
 export function ProductImage({
   src,
@@ -243,16 +244,21 @@ export function ProductImage({
     return (
       <div className={`${positioned ? "" : "relative "}overflow-hidden ${className ?? "w-full h-full"}`}>
         {!loaded && <div className="absolute inset-0 bg-muted animate-pulse" />}
-        <img
-          ref={imgRef}
-          src={shownSrc}
-          alt={alt}
-          loading={eager ? "eager" : "lazy"}
-          decoding="async"
-          onLoad={() => setLoaded(true)}
-          onError={handleError}
-          className={`${fit === "contain" ? "object-contain" : "object-cover"} w-full h-full transition-opacity duration-300 ${loaded ? "opacity-100" : "opacity-0"} ${imgClassName ?? ""}`}
-        />
+        {/* WebP/AVIF variantes (si existen) + original fallback; next/image sigue off. */}
+        <picture className="block w-full h-full">
+          {imageVariant(shownSrc, "avif") && <source srcSet={imageVariant(shownSrc, "avif")!} type="image/avif" />}
+          {imageVariant(shownSrc, "webp") && <source srcSet={imageVariant(shownSrc, "webp")!} type="image/webp" />}
+          <img
+            ref={imgRef}
+            src={shownSrc}
+            alt={alt}
+            loading={eager ? "eager" : "lazy"}
+            decoding="async"
+            onLoad={() => setLoaded(true)}
+            onError={handleError}
+            className={`${fit === "contain" ? "object-contain" : "object-cover"} w-full h-full transition-opacity duration-300 ${loaded ? "opacity-100" : "opacity-0"} ${imgClassName ?? ""}`}
+          />
+        </picture>
       </div>
     );
   }

@@ -98,5 +98,18 @@ export async function saveUploadedFile({ file, folder, vendorId }: SaveUploadPar
   const outFilename = filename.replace(/\.[a-z0-9]+$/, `.${outExt}`);
   await mkdir(dir, { recursive: true });
   await writeFile(path.join(dir, outFilename), outBuffer);
+  // Variantes WebP/AVIF (aditivo, best-effort): `name.webp` + `name.avif`.
+  // `ProductImage` las usa vía <picture>; si faltan, original es fallback. `next/image` sigue off.
+  try {
+    const sharp = (await import("sharp")).default;
+    const baseName = outFilename.replace(/\.[a-z0-9]+$/, "");
+    const pipe = sharp(outBuffer).rotate().resize({ width: 1200, withoutEnlargement: true });
+    const [webp, avif] = await Promise.all([
+      pipe.clone().webp({ quality: 80 }).toBuffer().catch(() => null),
+      pipe.clone().avif({ quality: 60 }).toBuffer().catch(() => null),
+    ]);
+    if (webp) await writeFile(path.join(dir, `${baseName}.webp`), webp).catch(() => {});
+    if (avif) await writeFile(path.join(dir, `${baseName}.avif`), avif).catch(() => {});
+  } catch (e) { logApiError("upload/variants", e); }
   return `${getSiteUrl()}/uploads/${safeFolder}/${vendorId}/${outFilename}`;
 }

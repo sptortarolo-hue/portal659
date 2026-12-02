@@ -12,7 +12,7 @@ import { catalogPublicFor, vendorSellsOnline, resolveVendorPlan, type EffectiveP
 import type { Plan, Vendor } from "@/types/database";
 import { isStoreOpen } from "@/lib/open-hours";
 import {
-  resolveMxConfig, defaultMxConfig, mxOrderedCategories, mxFeaturedIds, MX_PUBLIC_PRODUCT_OMIT,
+  resolveMxConfig, defaultMxConfig, mxOrderedCategories, mxFeaturedIds, mxOrderingEnabled, MX_PUBLIC_PRODUCT_OMIT,
   type MenuExperienceConfig, type MxProductOverride, type MxProduct, type MxContext,
 } from "@/lib/menu-experience";
 
@@ -177,7 +177,7 @@ export async function buildMxPublicModel(opts: {
   const cats = (carta.cats || []).map((c: any) => ({ id: String(c.id ?? ""), name: String(c.name ?? ""), position: Number(c.position) || 0 }));
   const categories = mxOrderedCategories(cats, mx);
 
-  const ordering = mx.mode !== "menu_only" && sells === true;
+  const ordering = mxOrderingEnabled({ mode: mx.mode, canCart: sells, vendorSellsOnline: sells, enabled: mx.enabled, published: mx.published });
   const methods = {
     pickup: mx.orderingMethods.pickup && (vendor.delivery_options == null || String(vendor.delivery_options).includes("retiro") || String(vendor.delivery_options) === "ambos"),
     delivery: mx.orderingMethods.delivery && (vendor.delivery_options == null || String(vendor.delivery_options).includes("domicilio") || String(vendor.delivery_options) === "ambos"),

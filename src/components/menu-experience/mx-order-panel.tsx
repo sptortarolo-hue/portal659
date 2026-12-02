@@ -45,35 +45,37 @@ export function MxOrderPanel({ vendor, methods, mesaName, tableId, ordering }: P
     if (method === "delivery" && !address.trim()) { setError("Ingresá la dirección de entrega."); return; }
     if (items.length === 0) { setError("Tu pedido está vacío."); return; }
     setSending(true);
+    const orderItems = items.map((i) => ({
+      offerId: i.offerId, variantId: i.variantId, qty: i.qty,
+      modifiers: (i.modifiers || []).map((m) => ({ label: m.label, group: m.group })),
+      unit: i.unit, package: i.package, combo_members: i.comboMembers,
+    }));
     try {
-      const res = await fetch("/api/orders", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          vendorId: vendor.id, customerName: name.trim(), customerPhone: e164,
-          customerAddress: method === "delivery" ? address.trim() : null,
-          method, paymentMethod: payment, notes: notes.trim() || null,
-          items: items.map((i) => ({
-            offerId: i.offerId, variantId: i.variantId, qty: i.qty,
-            modifiers: (i.modifiers || []).map((m) => ({ label: m.label, group: m.group })),
-            unit: i.unit, package: i.package, combo_members: i.comboMembers,
-          })),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || data.error) { setError(data.error || "No se pudo crear el pedido."); setSending(false); return; }
-      // Pago online MP: reusar /api/payments como /checkout (no reimplementar)
+      // MP: NO crear pedido antes; /api/payments + webhook MP crea el pedido server-side (como /checkout).
       if (payment === "mercadopago") {
         const mpRes = await fetch("/api/payments", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             vendorId: vendor.id,
             items: items.map((i) => ({ offerId: i.offerId, variantId: i.variantId, name: i.name, price: i.price + (i.modifiers || []).reduce((s, m) => s + m.price_mod, 0), qty: i.qty, unit: i.unit, package: i.package, combo_members: i.comboMembers })),
-            total: data.total ?? subtotal, customerName: name.trim(), customerPhone: e164, customerAddress: method === "delivery" ? address.trim() : null, method,
+            total: subtotal, customerName: name.trim(), customerPhone: e164, customerAddress: method === "delivery" ? address.trim() : null, method,
           }),
         }).catch(() => null);
         const mp = await mpRes?.json().catch(() => ({}));
+        if (mp?.error) { setError(mp.error); setSending(false); return; }
         if (mp?.initPoint) { clear(); window.location.href = mp.initPoint; return; }
+        setError("No se pudo iniciar el pago con Mercado Pago. Probá de nuevo."); setSending(false); return;
       }
+      const res = await fetch("/api/orders", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vendorId: vendor.id, customerName: name.trim(), customerPhone: e164,
+          customerAddress: method === "delivery" ? address.trim() : null,
+          method, paymentMethod: payment, notes: notes.trim() || null, items: orderItems,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.error) { setError(data.error || "No se pudo crear el pedido."); setSending(false); return; }
       setConfirmed({ orderId: data.orderId, total: data.total ?? subtotal, trackToken: data.trackToken, orderNumber: data.orderNumber ?? null, pickupNumber: data.pickupNumber ?? null, status: "new" });
       clear(); setOpen(false);
     } catch { setError("Sin conexión. Probá de nuevo."); }

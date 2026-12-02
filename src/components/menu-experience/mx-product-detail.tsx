@@ -1,13 +1,16 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { X, Check } from "lucide-react";
+import { X } from "lucide-react";
 import { ProductImage } from "@/components/product-image";
 import type { ProductModifier, ProductVariant } from "@/types/database";
 import type { MxProductOverride } from "@/lib/menu-experience";
 import { activeOptions, isTotalMode, effectiveOptionPrice } from "@/lib/modifier-select";
 import { dimSuffix } from "@/lib/variant-utils";
 import { MxPrice } from "./mx-price";
+import { AddToCartButton } from "@/components/offers/add-to-cart-button";
+import { VariantSelector } from "@/components/store/variant-selector";
+import type { CartVendor } from "@/lib/cart";
 
 type Props = {
   product: Record<string, unknown> & { id: string; name: string; description?: string | null; image_url?: string | null; category?: string | null; price: number | string; promo_price?: number | string | null; unit?: string | null; pack_size?: number | null; packPrice?: number | string | null; has_variants?: boolean; featured_today?: boolean | null; };
@@ -17,12 +20,13 @@ type Props = {
   override?: MxProductOverride | null;
   vertical?: string | null;
   ordering?: boolean;
-  onAdd?: () => void; // F6: wire to cart; F3 menu_only no-op
+  vendor?: CartVendor | null; // F5/F6: agregar al pedido reutilizando carrito + server revalida
+  onAdd?: () => void;
   onClose: () => void;
 };
 
 /** Ficha inmersiva contextual. Preserva contexto (no navega profundo). */
-export function MxProductDetail({ product, variants = [], modifiers = [], images = [], override, vertical, ordering = false, onAdd, onClose }: Props) {
+export function MxProductDetail({ product, variants = [], modifiers = [], images = [], override, vertical, ordering = false, vendor = null, onAdd, onClose }: Props) {
   const gallery = useMemo(() => {
     const seen = new Set<string>();
     const arr = [
@@ -143,10 +147,43 @@ export function MxProductDetail({ product, variants = [], modifiers = [], images
             </section>
           )}
 
-          {ordering ? (
-            <button onClick={onAdd} className="mx-bg-primary mx-add-pop" style={{ marginTop: 18, width: "100%", padding: "0.9rem 1rem", borderRadius: 14, fontWeight: 700, border: 0, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-              <Check size={18} /> Agregar al pedido
-            </button>
+          {/* F5/F6 personalización + agregar; server revalida precio/stock/mods. */}
+          {ordering && vendor ? (
+            variants.length > 0 ? (
+              <div style={{ marginTop: 18 }}>
+                <VariantSelector
+                  productId={product.id}
+                  name={product.name}
+                  variants={variants}
+                  vendor={vendor}
+                  stockControl={product.stock_control !== false}
+                  cashExcluded={product.cash_discount_excluded === true}
+                  image={currentImg}
+                  sizeGuide={(product.size_guide as string | null) ?? null}
+                  allowQty
+                  modifiers={modifiers}
+                  onAdded={() => { onAdd?.(); onClose(); }}
+                />
+              </div>
+            ) : (
+              <div style={{ marginTop: 18 }}>
+                <AddToCartButton
+                  offerId={product.id}
+                  name={product.name}
+                  price={product.promo_price != null ? Number(product.promo_price) : Number(product.price ?? 0)}
+                  vendor={vendor}
+                  modifiers={modifiers}
+                  cashExcluded={product.cash_discount_excluded === true}
+                  origPrice={Number(product.price ?? 0)}
+                  hasPromo={product.promo_price != null}
+                  packSize={packSize ?? undefined}
+                  packPrice={packSize ? Number((product as { packPrice?: number | string | null }).packPrice ?? product.price ?? 0) : undefined}
+                  image={currentImg}
+                  onAdded={() => { onAdd?.(); onClose(); }}
+                  showPickerQty
+                />
+              </div>
+            )
           ) : (
             <p className="mx-muted" style={{ marginTop: 16, fontSize: 13 }}>Vista de menú. {product.name} se puede pedir por WhatsApp con el local.</p>
           )}

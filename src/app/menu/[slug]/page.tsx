@@ -92,8 +92,6 @@ export default async function MenuExperiencePage({
     throw e;
   }
 
-  // FASE 3 (prototipo visual funcional): menu_only. Ordering se enchufa en F6.
-  model.ordering = false;
-
+  // F6 MODALIDAD BOTH: `ordering` = mx.mode!=='menu_only' && vendorSellsOnline. Server re-valida.
   return <MxApp model={model} initialProductId={context.product ?? null} />;
 }

@@ -6,17 +6,19 @@ import { MxHome } from "./mx-home";
 import { MxExplore } from "./mx-explore";
 import { MxProductDetail } from "./mx-product-detail";
 import { MxBottomNav } from "./mx-bottom-nav";
+import { MxOrderPanel } from "./mx-order-panel";
 import type { MxPublicModel } from "@/lib/menu-experience-server";
 import type { MxProductOverride } from "@/lib/menu-experience";
 import { rubroLabel, verticalDisplayName } from "@/lib/config";
+import { useCart, type CartVendor } from "@/lib/cart";
 
 type View = "home" | "menu" | "search";
 
 export function MxApp({ model, initialProductId }: { model: MxPublicModel; initialProductId?: string | null }) {
-  const { vendor, mx, products, sections, promos, categories, featuredIds, overrides, ordering, vertical, open, hours, table } = model;
+  const { vendor, mx, products, sections, promos, categories, featuredIds, overrides, ordering, vertical, open, table, methods } = model;
   const [view, setView] = useState<View>("home");
   const [openProduct, setOpenProduct] = useState<any | null>(null);
-  const [orderCount] = useState(0); // F6: wire to cart
+  const { count: orderCount } = useCart();
 
   const featuredSet = useMemo(() => new Set(featuredIds), [featuredIds]);
   const featured = useMemo(() => products.filter((p) => featuredSet.has(String(p.id))), [products, featuredSet]);
@@ -25,6 +27,22 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
   const logoUrl = (vendor.logo_url as string | null) ?? (vendor.image_url as string | null) ?? null;
   const coverUrl = mx.brand.cover_url ?? (vendor.image_url as string | null) ?? null;
   const overridesTyped = overrides as Record<string, MxProductOverride>;
+
+  const cartVendor: CartVendor = {
+    id: String(vendor.id ?? ""),
+    slug: String(vendor.slug ?? ""),
+    storeName: vendorName,
+    whatsapp: String(vendor.whatsapp ?? ""),
+    vertical: (vertical as string | null) ?? null,
+    deliveryFee: (vendor.delivery_fee as number | null) ?? null,
+    freeDeliveryMin: (vendor.free_delivery_min as number | null) ?? null,
+    deliveryOptions: (vendor.delivery_options as string | null) ?? null,
+    paymentMethods: (vendor.payment_methods as string | null) ?? null,
+    cashDiscountPct: (vendor.cash_discount_pct as number | null) ?? null,
+    hours: (vendor.hours as string | null) ?? null,
+    openOverride: (vendor.open_override as boolean | null) ?? null,
+    acceptOrdersWhenClosed: (vendor as { accept_orders_when_closed?: boolean }).accept_orders_when_closed === true,
+  };
 
   // Preservar contexto: producto inicial por ?product=
   useEffect(() => {
@@ -61,6 +79,16 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
         ordering={ordering} orderCount={orderCount} mesa={!!table}
       />
 
+      {ordering && (
+        <MxOrderPanel
+          vendor={{ id: cartVendor.id, slug: cartVendor.slug, storeName: cartVendor.storeName, whatsapp: cartVendor.whatsapp, vertical: cartVendor.vertical ?? null, hours: cartVendor.hours ?? null }}
+          methods={methods ?? { pickup: true, delivery: true, mesa: false }}
+          mesaName={table?.name ?? null}
+          tableId={table?.id ?? null}
+          ordering={ordering}
+        />
+      )}
+
       {openProduct && (
         <MxProductDetail
           product={openProduct}
@@ -68,7 +96,7 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
           modifiers={(model.modifiersByProduct[String(openProduct.id)] as any) || []}
           images={(model.imagesByProduct[String(openProduct.id)] as any) || []}
           override={overridesTyped[String(openProduct.id)] || null}
-          vertical={vertical} ordering={ordering} onClose={() => setOpenProduct(null)}
+          vertical={vertical} ordering={ordering} vendor={cartVendor} onClose={() => setOpenProduct(null)}
         />
       )}
     </MxRoot>

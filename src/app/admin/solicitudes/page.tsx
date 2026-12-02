@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { InviteIncompleteButton } from "@/components/admin/invite-incomplete-button";
 
 type Req = {
   id: string;
@@ -65,10 +66,13 @@ export default function AdminSolicitudesPage() {
           <h1 className="font-display text-xl font-semibold">Solicitudes de escalamiento</h1>
           <p className="text-sm text-muted-foreground">Comercios que quieren subir de plan / hablar con un asesor.</p>
         </div>
-        <select value={filter} onChange={(e) => setFilter(e.target.value)} className="h-9 rounded-md border border-input bg-background px-3 text-sm">
-          <option value="">Todas</option>
-          {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-        </select>
+        <div className="flex items-center gap-2">
+          <select value={filter} onChange={(e) => setFilter(e.target.value)} className="h-9 rounded-md border border-input bg-background px-3 text-sm">
+            <option value="">Todas</option>
+            {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+          <InviteIncompleteButton />
+        </div>
       </div>
 
       {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}

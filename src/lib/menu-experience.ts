@@ -17,7 +17,9 @@ import { isPromoListed, isValidPromo, discountOf } from "@/lib/promo";
 /* ------------------------------------------------------------------ */
 
 export type MxMode = "menu_only" | "ordering" | "both";
-export type MxTemplate = "immersive-hybrid" | "cinematic" | "editorial" | "minimal" | "bold";
+export type MxTemplate =
+  | "immersive-hybrid" | "cinematic" | "editorial" | "minimal" | "bold"
+  | "tasting-menu" | "fast-kitchen" | "mesa-qr" | "night-lounge" | "color-pop" | "clean-grid";
 export type MxCardStyle = "overlay" | "split" | "stacked" | "minimal";
 export type MxDensity = "comfortable" | "compact";
 
@@ -117,7 +119,10 @@ export type MxProductOverride = {
 
 export const MX_DEFAULT_TEMPLATE: MxTemplate = "immersive-hybrid";
 export const MX_MODES: MxMode[] = ["menu_only", "ordering", "both"];
-export const MX_TEMPLATES: MxTemplate[] = ["immersive-hybrid", "cinematic", "editorial", "minimal", "bold"];
+export const MX_TEMPLATES: MxTemplate[] = [
+  "immersive-hybrid", "cinematic", "editorial", "minimal", "bold",
+  "tasting-menu", "fast-kitchen", "mesa-qr", "night-lounge", "color-pop", "clean-grid",
+];
 export const MX_CARD_STYLES: MxCardStyle[] = ["overlay", "split", "stacked", "minimal"];
 
 const DEFAULT_HERO: MxHero = {

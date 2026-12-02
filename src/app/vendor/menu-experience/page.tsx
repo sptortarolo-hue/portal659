@@ -2,12 +2,14 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { MX_TEMPLATES, MX_CARD_STYLES, type MxTemplate, type MxCardStyle, type MxDensity } from "@/lib/menu-experience";
+import { mxPresetFor } from "@/lib/mx-presets";
 
 type MxState = {
   enabled: boolean; published: boolean; mode: "menu_only" | "ordering" | "both";
-  template: string; cardStyle: string; density: string;
+  template: MxTemplate; cardStyle: MxCardStyle; density: MxDensity;
   hero: { title?: string | null; subtitle?: string | null; cta?: string | null; image_url?: string | null; video_url?: string | null; poster_url?: string | null; overlay?: number; align?: "left" | "center"; media_type?: "image" | "video" | null; };
-  theme: { primary?: string; accent?: string; background?: string; surface?: string; text?: string; muted?: string; fontDisplay?: string | null; fontBody?: string | null; };
+  theme: { mode?: "light" | "dark" | "brand"; primary?: string; accent?: string; background?: string; surface?: string; text?: string; muted?: string; fontDisplay?: string | null; fontBody?: string | null; radius?: string; shadow?: string; };
   orderingMethods: { pickup: boolean; delivery: boolean; mesa: boolean; mostrador?: boolean };
   hoursOverride?: string | null;
   locale?: string;
@@ -50,6 +52,57 @@ export default function MenuExperienceAdmin() {
       } catch { setMsg("No se pudo cargar"); }
     })();
   }, []);
+
+  function applyPreset(template: MxTemplate) {
+    const p = mxPresetFor(template);
+    setMx((m) => ({
+      ...m,
+      template,
+      cardStyle: p.cardStyle,
+      density: p.density,
+      hero: { ...m.hero, ...(p.suggested?.hero ?? {}) },
+      theme: { ...m.theme, ...(p.suggested?.theme ?? {}) },
+      orderingMethods: { ...m.orderingMethods, ...(p.suggested?.orderingMethods ?? {}) },
+    }));
+  }
+
+  // mx.product: platos de la app + enriquecimiento (no duplica precio/catálogo)
+  const [products, setProducts] = useState<{ id: string; name: string }[]>([]);
+  const [selProduct, setSelProduct] = useState<string>("");
+  const [prod, setProd] = useState({ featured: false, recommended: false, hiddenInMx: false, badge: "", sort: 0, heroImageUrl: "", heroVideoUrl: "", ingredients: "", allergens: "" });
+  const [savingProd, setSavingProd] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await fetch("/api/vendor/offers");
+        const d = await r.json().catch(() => ({}));
+        const list = (d.offers || d.products || []) as { id: string; name: string }[];
+        setProducts(list.map((p) => ({ id: String(p.id), name: String(p.name ?? "") })));
+      } catch { /* sin productos */ }
+    })();
+  }, []);
+
+  async function saveProduct() {
+    if (!selProduct) return;
+    setSavingProd(true); setMsg("");
+    try {
+      const r = await fetch(`/api/vendor/menu-experience/product/${selProduct}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          featured: prod.featured, recommended: prod.recommended, hiddenInMx: prod.hiddenInMx,
+          badge: prod.badge.trim() || null, sort: prod.sort,
+          heroImageUrl: prod.heroImageUrl.trim() || null, heroVideoUrl: prod.heroVideoUrl.trim() || null,
+          ingredients: prod.ingredients.trim() || null,
+          allergens: prod.allergens.split(",").map((s) => s.trim()).filter(Boolean),
+        }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { setMsg(d?.error || "No se pudo guardar el plato"); setSavingProd(false); return; }
+      setMsg("Plato guardado");
+    } catch { setMsg("No se pudo guardar el plato"); }
+    setSavingProd(false);
+  }
 
   const [uploadingVideo, setUploadingVideo] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -117,13 +170,18 @@ export default function MenuExperienceAdmin() {
           </select>
         </label>
         <label>Plantilla
-          <select value={mx.template} onChange={(e) => setMx({ ...mx, template: e.target.value })} style={{ marginLeft: 8, padding: 6 }}>
-            {["immersive-hybrid", "cinematic", "editorial", "minimal", "bold"].map((t) => <option key={t} value={t}>{t}</option>)}
+          <select value={mx.template} onChange={(e) => applyPreset(e.target.value as MxTemplate)} style={{ marginLeft: 8, padding: 6 }}>
+            {MX_TEMPLATES.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
         </label>
         <label>Estilo de tarjeta
-          <select value={mx.cardStyle} onChange={(e) => setMx({ ...mx, cardStyle: e.target.value })} style={{ marginLeft: 8, padding: 6 }}>
-            {["overlay", "split", "stacked", "minimal"].map((t) => <option key={t} value={t}>{t}</option>)}
+          <select value={mx.cardStyle} onChange={(e) => setMx({ ...mx, cardStyle: e.target.value as MxCardStyle })} style={{ marginLeft: 8, padding: 6 }}>
+            {MX_CARD_STYLES.map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+        </label>
+        <label>Densidad
+          <select value={mx.density} onChange={(e) => setMx({ ...mx, density: e.target.value as MxDensity })} style={{ marginLeft: 8, padding: 6 }}>
+            <option value="comfortable">comfortable</option><option value="compact">compact</option>
           </select>
         </label>
       </section>
@@ -157,12 +215,40 @@ export default function MenuExperienceAdmin() {
 
       <section style={{ display: "grid", gap: 8, marginBottom: 16 }}>
         <h2 style={{ fontWeight: 700 }}>Paleta</h2>
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>Modo
+          <select value={mx.theme.mode ?? "light"} onChange={(e) => setMx({ ...mx, theme: { ...mx.theme, mode: e.target.value as "light" | "dark" | "brand" } })} style={{ padding: 6 }}>
+            <option value="light">light</option><option value="dark">dark</option><option value="brand">brand</option>
+          </select>
+        </label>
         {(["primary", "accent", "background", "surface", "text", "muted"] as const).map((k) => (
           <label key={k} style={{ display: "flex", gap: 8, alignItems: "center", textTransform: "capitalize" }}>{k}
             <input type="color" value={/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(mx.theme[k] ?? "") ? (mx.theme[k] ?? "#000000") : "#000000"} onChange={(e) => setMx({ ...mx, theme: { ...mx.theme, [k]: e.target.value } })} />
             <input value={mx.theme[k] ?? ""} onChange={(e) => setMx({ ...mx, theme: { ...mx.theme, [k]: e.target.value } })} style={{ padding: 6, borderRadius: 8, border: "1px solid #ddd", width: 120 }} />
           </label>
         ))}
+      </section>
+
+      <section style={{ display: "grid", gap: 8, marginBottom: 16 }}>
+        <h2 style={{ fontWeight: 700 }}>Por plato (mx.product)</h2>
+        <p style={{ fontSize: 11, color: "#667085" }}>Toma los platos de tu app. No duplica nombre/precio/stock; enriquece.</p>
+        <select value={selProduct} onChange={(e) => setSelProduct(e.target.value)} style={{ padding: 8, borderRadius: 8, border: "1px solid #ddd" }}>
+          <option value="">Elegí un plato…</option>
+          {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+        {selProduct && (
+          <>
+            <label style={{ display: "flex", gap: 8 }}><input type="checkbox" checked={prod.featured} onChange={(e) => setProd({ ...prod, featured: e.target.checked })} /> Destacado</label>
+            <label style={{ display: "flex", gap: 8 }}><input type="checkbox" checked={prod.recommended} onChange={(e) => setProd({ ...prod, recommended: e.target.checked })} /> Recomendado</label>
+            <label style={{ display: "flex", gap: 8 }}><input type="checkbox" checked={prod.hiddenInMx} onChange={(e) => setProd({ ...prod, hiddenInMx: e.target.checked })} /> Ocultar en MENU EXPERIENCE</label>
+            <input placeholder="Badge (Recomendado/Promo/Nuevo…)" value={prod.badge} onChange={(e) => setProd({ ...prod, badge: e.target.value })} style={{ padding: 8, borderRadius: 8, border: "1px solid #ddd" }} />
+            <input type="number" placeholder="Orden" value={prod.sort} onChange={(e) => setProd({ ...prod, sort: Number(e.target.value) || 0 })} style={{ padding: 8, borderRadius: 8, border: "1px solid #ddd", width: 120 }} />
+            <input placeholder="Hero image URL" value={prod.heroImageUrl} onChange={(e) => setProd({ ...prod, heroImageUrl: e.target.value })} style={{ padding: 8, borderRadius: 8, border: "1px solid #ddd" }} />
+            <input placeholder="Hero video URL" value={prod.heroVideoUrl} onChange={(e) => setProd({ ...prod, heroVideoUrl: e.target.value })} style={{ padding: 8, borderRadius: 8, border: "1px solid #ddd" }} />
+            <input placeholder="Ingredientes" value={prod.ingredients} onChange={(e) => setProd({ ...prod, ingredients: e.target.value })} style={{ padding: 8, borderRadius: 8, border: "1px solid #ddd" }} />
+            <input placeholder="Alérgenos (coma)" value={prod.allergens} onChange={(e) => setProd({ ...prod, allergens: e.target.value })} style={{ padding: 8, borderRadius: 8, border: "1px solid #ddd" }} />
+            <button onClick={saveProduct} disabled={savingProd} style={{ padding: "0.6rem 1rem", borderRadius: 12, background: "#4f46e5", color: "#fff", border: 0, fontWeight: 700 }}>{savingProd ? "Guardando…" : "Guardar plato"}</button>
+          </>
+        )}
       </section>
 
       <section style={{ display: "grid", gap: 8, marginBottom: 16 }}>
@@ -189,15 +275,7 @@ export default function MenuExperienceAdmin() {
         <label style={{ fontSize: 13, color: "#667085" }}>Orden de categorías (ids, uno por línea)
           <textarea value={(mx.categoryOrder ?? []).join("\n")} onChange={(e) => setMx({ ...mx, categoryOrder: e.target.value.split("\n").map((s) => s.trim()).filter(Boolean) })} rows={2} style={{ display: "block", width: "100%", marginTop: 4, padding: 8, borderRadius: 8, border: "1px solid #ddd", fontFamily: "monospace", fontSize: 12 }} />
         </label>
-        <label style={{ fontSize: 13, color: "#667085" }}>Featured (JSON)
-          <textarea value={JSON.stringify(mx.featured ?? [], null, 2)} onChange={(e) => { try { setMx((m) => ({ ...m, featured: JSON.parse(e.target.value || "[]") })); } catch { /* JSON inválido: no tocar */ } }} rows={3} style={{ display: "block", width: "100%", marginTop: 4, padding: 8, borderRadius: 8, border: "1px solid #ddd", fontFamily: "monospace", fontSize: 12 }} />
-        </label>
-        <label style={{ fontSize: 13, color: "#667085" }}>Sections (JSON)
-          <textarea value={JSON.stringify(mx.sections ?? [], null, 2)} onChange={(e) => { try { setMx((m) => ({ ...m, sections: JSON.parse(e.target.value || "[]") })); } catch { /* JSON inválido */ } }} rows={3} style={{ display: "block", width: "100%", marginTop: 4, padding: 8, borderRadius: 8, border: "1px solid #ddd", fontFamily: "monospace", fontSize: 12 }} />
-        </label>
-        <label style={{ fontSize: 13, color: "#667085" }}>QR (JSON)
-          <textarea value={JSON.stringify(mx.qr ?? {}, null, 2)} onChange={(e) => { try { setMx((m) => ({ ...m, qr: JSON.parse(e.target.value || "{}") })); } catch { /* JSON inválido */ } }} rows={3} style={{ display: "block", width: "100%", marginTop: 4, padding: 8, borderRadius: 8, border: "1px solid #ddd", fontFamily: "monospace", fontSize: 12 }} />
-        </label>
+        <p style={{ fontSize: 11, color: "#667085" }}>Sin JSON. Las promos y orden se editan con listas; `mx.featured`, `mx.sections`, `mx.qr`, `mx.promoIds`, `mx.categoryOrder`, `mx.locale`, `mx.hours` se guardan por `PUT`. Por plato usá `mx.product`.</p>
       </section>
 
       <section style={{ display: "grid", gap: 6, marginBottom: 16 }}>

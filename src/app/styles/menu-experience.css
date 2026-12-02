@@ -164,3 +164,33 @@
 .mx-root.mx-template-bold .mx-card { border: 2px solid color-mix(in srgb, var(--mx-text) 14%, transparent); }
 .mx-root.mx-template-bold h2, .mx-root.mx-template-bold .mx-hero-title { font-weight: 900; letter-spacing: -0.01em; }
 .mx-root.mx-template-bold .mx-chip { font-weight: 800; }
+
+
+/* Nuevas plantillas (mx.template). SCOPED .mx-root. */
+.mx-root.mx-template-tasting-menu { --mx-radius: 8px; }
+.mx-root.mx-template-tasting-menu .mx-hero { min-height: min(56vh, 520px); }
+.mx-root.mx-template-tasting-menu .mx-grid { grid-template-columns: 1fr; }
+.mx-root.mx-template-tasting-menu .mx-card { display: grid; grid-template-columns: 1fr 1.4fr; }
+.mx-root.mx-template-tasting-menu h2 { font-size: clamp(1.3rem,4vw,1.7rem); }
+
+.mx-root.mx-template-fast-kitchen { --mx-radius: 12px; }
+.mx-root.mx-template-fast-kitchen .mx-hero { min-height: min(38vh, 360px); }
+.mx-root.mx-template-fast-kitchen .mx-card-img { aspect-ratio: 1 / 1; }
+.mx-root.mx-template-fast-kitchen .mx-card > div:last-child { padding: 0.6rem 0.7rem 0.75rem; }
+
+.mx-root.mx-template-mesa-qr .mx-hero { min-height: min(44vh, 400px); }
+.mx-root.mx-template-mesa-qr .mx-card { border: 1px solid color-mix(in srgb, var(--mx-text) 10%, transparent); }
+.mx-root.mx-template-mesa-qr .mx-bottom-nav { bottom: 0; }
+
+.mx-root.mx-template-night-lounge { --mx-radius: 16px; background: var(--mx-background); color: var(--mx-text); }
+.mx-root.mx-template-night-lounge .mx-card-img { aspect-ratio: 4 / 5; }
+.mx-root.mx-template-night-lounge .mx-hero-title { font-size: clamp(2rem, 6vw, 3.4rem); }
+
+.mx-root.mx-template-color-pop { --mx-radius: 20px; }
+.mx-root.mx-template-color-pop .mx-card { border: 2px solid color-mix(in srgb, var(--mx-text) 14%, transparent); }
+.mx-root.mx-template-color-pop .mx-chip { font-weight: 800; }
+.mx-root.mx-template-color-pop h2 { font-weight: 900; }
+
+.mx-root.mx-template-clean-grid .mx-card { box-shadow: none; border: 1px solid color-mix(in srgb, var(--mx-text) 10%, transparent); }
+.mx-root.mx-template-clean-grid .mx-card-img { aspect-ratio: 1 / 1; }
+

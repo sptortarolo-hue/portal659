@@ -605,7 +605,7 @@ export type Vendor = {
   /** Visibilidad de la carta de mesa (/carta/[slug]): "public" o "qr_only" (default). */
   carta_visibility?: string | null;
   /** Destino del QR del cartel imprimible: "carta" (mesa) o "tienda" (micrositio). NULL = automático por vertical. */
-  carta_qr_target?: "carta" | "tienda" | null;
+  carta_qr_target?: "carta" | "tienda" | "menu" | null;
   /** Conciliación bancaria por email: activada. */
   bank_conciliation_enabled?: boolean | null;
   /** Bancos configurados para conciliación. */

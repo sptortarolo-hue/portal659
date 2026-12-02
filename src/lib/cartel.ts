@@ -10,7 +10,7 @@
  * falla si alguien cambia un color de un lado y no del otro.
  */
 
-export type CartelTarget = "carta" | "tienda";
+export type CartelTarget = "carta" | "tienda" | "menu";
 export type CartelTemplate = "colorido" | "foto" | "minimal";
 export type CartelSize = "a4" | "a5" | "sticker" | "hoja2x2";
 
@@ -33,13 +33,14 @@ export function cartelTarget(
   vertical: string | null | undefined,
   stored: string | null | undefined
 ): CartelTarget {
-  if (stored === "tienda" || stored === "carta") return stored;
+  if (stored === "tienda" || stored === "carta" || stored === "menu") return stored;
   return isCartelServiceVertical(vertical) ? "tienda" : "carta";
 }
 
 /** URL a la que apunta el QR del cartel. */
 export function cartelTargetUrl(slug: string, target: CartelTarget, siteUrl: string): string {
   const base = (siteUrl || "").replace(/\/$/, "");
+  if (target === "menu") return `${base}/menu/${slug}`;
   return target === "tienda" ? `${base}/tienda/${slug}` : `${base}/carta/${slug}`;
 }
 
@@ -85,7 +86,7 @@ export type CartelCopy = {
 
 const step = (full: string, short: string): CartelStep => ({ full, short });
 
-const CARTEL_COPY: Record<string, Record<CartelTarget, CartelCopy>> = {
+const CARTEL_COPY: Record<string, Partial<Record<CartelTarget, CartelCopy>> & { carta: CartelCopy; tienda: CartelCopy }> = {
   gastronomia: {
     carta: {
       title: "Escaneá y mirá la carta",
@@ -202,7 +203,8 @@ const CARTEL_COPY: Record<string, Record<CartelTarget, CartelCopy>> = {
 
 export function cartelCopy(vertical: string | null | undefined, target: CartelTarget): CartelCopy {
   const byVertical = CARTEL_COPY[vertical || ""] || CARTEL_COPY.otro;
-  return byVertical[target] || byVertical.carta;
+  // 'menu' no tiene copy propio en el cartel: reusar tienda/carta.
+  return byVertical[target] || (target === "menu" ? byVertical.tienda : undefined) || byVertical.carta;
 }
 
 /* ------------------------------------------------------------------ */

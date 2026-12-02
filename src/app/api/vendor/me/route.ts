@@ -519,7 +519,7 @@ export async function POST(request: Request) {
   // (micrositio). null = automático por vertical (servicios → tienda).
   if ((body as Record<string, unknown>).carta_qr_target !== undefined) {
     const tq = (body as Record<string, unknown>).carta_qr_target;
-    payload.carta_qr_target = tq === "tienda" ? "tienda" : tq === "carta" ? "carta" : null;
+    payload.carta_qr_target = tq === "tienda" ? "tienda" : tq === "carta" ? "carta" : tq === "menu" ? "menu" : null;
   }
   if (kitchen_strict_close !== undefined) payload.kitchen_strict_close = kitchen_strict_close !== false;
   // Vista del catálogo online (comercio): lista o vidriera (grilla visual).

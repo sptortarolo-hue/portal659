@@ -107,7 +107,8 @@ function pickIcon(name: string, category?: string | null, vertical?: string | nu
 }
 
 import { getProductEmojiImage } from "@/lib/product-emoji";
-import { imageVariant } from "@/lib/image-variants";
+// En Fase A#1 no se emiten <source> de variantes desde este componente.
+// `imageVariant` sigue exportado por @/lib/image-variants (Fase B), no se usa aquí.
 
 export function ProductImage({
   src,
@@ -197,7 +198,9 @@ export function ProductImage({
     // misma URL rota no sirve. Apagamos las variantes y recargamos el original
     // con un anti-caché fresco. No consume reintentos ni dispara telemetría:
     // si el original también falla, el ciclo normal de abajo lo maneja.
-    const usesVariants = !variantsOff && !!src && !!imageVariant(src, "avif");
+    // Fase A#1: no se emiten <source> de variantes, así que no hay falla de
+    // variante que descartar; el reintento normal maneja si el ORIGINAL falla.
+    const usesVariants = false;
     if (usesVariants) {
       setVariantsOff(true);
       setLoaded(false);
@@ -258,12 +261,16 @@ export function ProductImage({
     // Las subidas ya vienen achicadas a 1200px al subir y /_next/image
     // demostró ser frágil (400 por validación, cachés, doble rama).
     // Un <img> clásico carga cualquier src válido sin validación previa.
-    // Original + anti-caché. Si la variante se apagó (caída), se usa un
-    // parámetro fresco para que el navegador no reutilice el recurso roto.
-    const shownSrc = (withRetryParam(src, variantsOff ? attempt + 1 : attempt) ?? src);
-    // Si cambia la URL, volver a estado de carga.
-    const avifSrc = variantsOff ? null : imageVariant(shownSrc, "avif");
-    const webpSrc = variantsOff ? null : imageVariant(shownSrc, "webp");
+    // Original + anti-caché. 
+    const shownSrc = (withRetryParam(src, attempt) ?? src);
+    // Fase A#1 (perf medida en prod): NO se declaran variantes .avif/.webp
+    // que no se sabe que existan. Antes se pedían `name.avif` (y `.webp`) y
+    // en producción son 404 (no hay backfill; solo subidas nuevas las
+    // generan), cada 404 ~1s + una 2ª carga del original. La foto se ve igual
+    // con el `<img>` original; la optimización AVIF/WebP vuelve cuando las
+    // variantes existen de verdad (Fase B servidor on-demand / backfill).
+    const avifSrc = null;
+    const webpSrc = null;
     // Si el caller trae posicionamiento propio no se agrega `relative`
     // (si no, pelean por `position` y se rompe el overlay).
     const positioned = /(^|\s)(absolute|fixed|sticky)(\s|$)/.test(className ?? "");

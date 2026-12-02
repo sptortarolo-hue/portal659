@@ -6,15 +6,23 @@ import Link from "next/link";
 type MxState = {
   enabled: boolean; published: boolean; mode: "menu_only" | "ordering" | "both";
   template: string; cardStyle: string; density: string;
-  hero: { title?: string | null; subtitle?: string | null; cta?: string | null; image_url?: string | null; video_url?: string | null; poster_url?: string | null; };
+  hero: { title?: string | null; subtitle?: string | null; cta?: string | null; image_url?: string | null; video_url?: string | null; poster_url?: string | null; overlay?: number; align?: "left" | "center"; media_type?: "image" | "video" | null; };
   theme: { primary?: string; accent?: string; background?: string; surface?: string; text?: string; muted?: string; fontDisplay?: string | null; fontBody?: string | null; };
   orderingMethods: { pickup: boolean; delivery: boolean; mesa: boolean; mostrador?: boolean };
   hoursOverride?: string | null;
+  locale?: string;
+  brand?: { logo_url?: string | null; cover_url?: string | null };
+  promoIds?: string[];
+  featured?: unknown[];
+  categoryOrder?: string[];
+  sections?: unknown[];
+  qr?: Record<string, unknown>;
 };
 
 const DEFAULTS: MxState = {
   enabled: true, published: true, mode: "both", template: "immersive-hybrid", cardStyle: "overlay", density: "comfortable",
   hero: {}, theme: {}, orderingMethods: { pickup: true, delivery: true, mesa: false, mostrador: false }, hoursOverride: null,
+  locale: "es-AR", brand: {}, promoIds: [], featured: [], categoryOrder: [], sections: [], qr: {},
 };
 
 /** F7 — MENU EXPERIENCE admin. `gateRequest`. Preview real + publicar. */
@@ -142,6 +150,41 @@ export default function MenuExperienceAdmin() {
             <input value={mx.theme[k] ?? ""} onChange={(e) => setMx({ ...mx, theme: { ...mx.theme, [k]: e.target.value } })} style={{ padding: 6, borderRadius: 8, border: "1px solid #ddd", width: 120 }} />
           </label>
         ))}
+      </section>
+
+      <section style={{ display: "grid", gap: 8, marginBottom: 16 }}>
+        <h2 style={{ fontWeight: 700 }}>Avanzado</h2>
+        <label style={{ fontSize: 13, color: "#667085" }}>Horarios propios (si vacío, usa horarios del comercio)
+          <input value={mx.hoursOverride ?? ""} onChange={(e) => setMx({ ...mx, hoursOverride: e.target.value || null })} placeholder='lun: 09:00-22:00' style={{ display: "block", width: "100%", marginTop: 4, padding: 8, borderRadius: 8, border: "1px solid #ddd" }} />
+        </label>
+        <label style={{ fontSize: 13, color: "#667085" }}>Idioma
+          <input value={mx.locale ?? "es-AR"} onChange={(e) => setMx({ ...mx, locale: e.target.value })} style={{ display: "block", width: 140, marginTop: 4, padding: 8, borderRadius: 8, border: "1px solid #ddd" }} />
+        </label>
+        <label style={{ fontSize: 13, color: "#667085" }}>Logo (URL)
+          <input value={mx.brand?.logo_url ?? ""} onChange={(e) => setMx({ ...mx, brand: { ...mx.brand, logo_url: e.target.value || null } })} style={{ display: "block", width: "100%", marginTop: 4, padding: 8, borderRadius: 8, border: "1px solid #ddd" }} />
+        </label>
+        <label style={{ fontSize: 13, color: "#667085" }}>Cover (URL)
+          <input value={mx.brand?.cover_url ?? ""} onChange={(e) => setMx({ ...mx, brand: { ...mx.brand, cover_url: e.target.value || null } })} style={{ display: "block", width: "100%", marginTop: 4, padding: 8, borderRadius: 8, border: "1px solid #ddd" }} />
+        </label>
+        <label style={{ fontSize: 13, color: "#667085" }}>Oscurecimiento portada (0–1)
+          <input type="number" min={0} max={1} step={0.05} value={mx.hero.overlay ?? 0.45} onChange={(e) => setMx({ ...mx, hero: { ...mx.hero, overlay: Number(e.target.value) } })} style={{ display: "block", width: 100, marginTop: 4, padding: 8, borderRadius: 8, border: "1px solid #ddd" }} />
+        </label>
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={mx.hero.align === "center"} onChange={(e) => setMx({ ...mx, hero: { ...mx.hero, align: e.target.checked ? "center" : "left" } })} /> Portada centrada</label>
+        <label style={{ fontSize: 13, color: "#667085" }}>IDs promos destacados (uno por línea)
+          <textarea value={(mx.promoIds ?? []).join("\n")} onChange={(e) => setMx({ ...mx, promoIds: e.target.value.split("\n").map((s) => s.trim()).filter(Boolean) })} rows={2} style={{ display: "block", width: "100%", marginTop: 4, padding: 8, borderRadius: 8, border: "1px solid #ddd", fontFamily: "monospace", fontSize: 12 }} />
+        </label>
+        <label style={{ fontSize: 13, color: "#667085" }}>Orden de categorías (ids, uno por línea)
+          <textarea value={(mx.categoryOrder ?? []).join("\n")} onChange={(e) => setMx({ ...mx, categoryOrder: e.target.value.split("\n").map((s) => s.trim()).filter(Boolean) })} rows={2} style={{ display: "block", width: "100%", marginTop: 4, padding: 8, borderRadius: 8, border: "1px solid #ddd", fontFamily: "monospace", fontSize: 12 }} />
+        </label>
+        <label style={{ fontSize: 13, color: "#667085" }}>Featured (JSON)
+          <textarea value={JSON.stringify(mx.featured ?? [], null, 2)} onChange={(e) => { try { setMx((m) => ({ ...m, featured: JSON.parse(e.target.value || "[]") })); } catch { /* JSON inválido: no tocar */ } }} rows={3} style={{ display: "block", width: "100%", marginTop: 4, padding: 8, borderRadius: 8, border: "1px solid #ddd", fontFamily: "monospace", fontSize: 12 }} />
+        </label>
+        <label style={{ fontSize: 13, color: "#667085" }}>Sections (JSON)
+          <textarea value={JSON.stringify(mx.sections ?? [], null, 2)} onChange={(e) => { try { setMx((m) => ({ ...m, sections: JSON.parse(e.target.value || "[]") })); } catch { /* JSON inválido */ } }} rows={3} style={{ display: "block", width: "100%", marginTop: 4, padding: 8, borderRadius: 8, border: "1px solid #ddd", fontFamily: "monospace", fontSize: 12 }} />
+        </label>
+        <label style={{ fontSize: 13, color: "#667085" }}>QR (JSON)
+          <textarea value={JSON.stringify(mx.qr ?? {}, null, 2)} onChange={(e) => { try { setMx((m) => ({ ...m, qr: JSON.parse(e.target.value || "{}") })); } catch { /* JSON inválido */ } }} rows={3} style={{ display: "block", width: "100%", marginTop: 4, padding: 8, borderRadius: 8, border: "1px solid #ddd", fontFamily: "monospace", fontSize: 12 }} />
+        </label>
       </section>
 
       <section style={{ display: "grid", gap: 6, marginBottom: 16 }}>

@@ -291,6 +291,7 @@ export type MxVendorBrief = {
  * ¿Está ordering habilitado? `mode !== menu_only` + `can('cart')`/`vendorSellsOnline`
  * resuelto por el caller (server re-valida igual). `vendorSellsOnline` se pasa
  * ya computado para no importar `pg`. `menu_only` SIEMPRE apaga ordering.
+ * MENU EXPERIENCE solo para gastronomía por ahora (`mxVerticalEnabled`).
  */
 export function mxOrderingEnabled(opts: {
   mode: MxMode;
@@ -298,17 +299,26 @@ export function mxOrderingEnabled(opts: {
   vendorSellsOnline?: boolean | null;
   published?: boolean;
   enabled?: boolean;
+  vertical?: string | null;
 }): boolean {
   if (opts.mode === "menu_only") return false;
   if (opts.published === false || opts.enabled === false) return false;
+  if (opts.vertical != null && !mxVerticalEnabled(opts.vertical)) return false;
   if (opts.vendorSellsOnline != null) return opts.vendorSellsOnline === true;
   return opts.canCart === true;
 }
 
-/** Verticales con carrito hoy (micrositio `noCart` excluye el resto). */
+/** MENU EXPERIENCE: único rubro habilitado por ahora = gastronomía. */
+export const MX_ONLY_VERTICAL = "gastronomia";
+
+/** ¿Este rubro puede usar MENU EXPERIENCE? Hoy solo `gastronomia`. */
+export function mxVerticalEnabled(vertical?: string | null): boolean {
+  return (vertical || "").toLowerCase() === MX_ONLY_VERTICAL;
+}
+
+/** Compat: vertical con carrito + experiencia habilitada. Hoy = gastronomía. */
 export function mxCartVertical(vertical?: string | null): boolean {
-  const v = (vertical || "").toLowerCase();
-  return v === "gastronomia" || v === "comercio" || v === "moda" || v === "estetica" || v === "taller";
+  return mxVerticalEnabled(vertical);
 }
 
 /* ------------------------------------------------------------------ */

@@ -56,6 +56,10 @@ export default async function MenuExperiencePage({
   const vendor = await loadVendor(slug);
   if (!vendor) notFound();
 
+  // MENU EXPERIENCE por ahora solo para gastronomía; otros rubros no.
+  const { mxVerticalEnabled } = await import("@/lib/menu-experience");
+  if (!mxVerticalEnabled(vendor.vertical as string | null)) notFound();
+
   // No exponer comercios ocultos (salvo preview; F8 añade token validado).
   const vis = (vendor as { visibility?: string | null }).visibility;
   const visible = (vendor as { visible?: boolean | null }).visible;

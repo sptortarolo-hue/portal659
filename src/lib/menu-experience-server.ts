@@ -192,7 +192,7 @@ export async function buildMxPublicModel(opts: {
   const cats = (carta.cats || []).map((c: any) => ({ id: String(c.id ?? ""), name: String(c.name ?? ""), position: Number(c.position) || 0 }));
   const categories = mxOrderedCategories(cats, mx);
 
-  const ordering = mxOrderingEnabled({ mode: mx.mode, canCart: sells, vendorSellsOnline: sells, enabled: mx.enabled, published: mx.published });
+  const ordering = mxOrderingEnabled({ mode: mx.mode, canCart: sells, vendorSellsOnline: sells, enabled: mx.enabled, published: mx.published, vertical });
   const methods = {
     pickup: mx.orderingMethods.pickup && (vendor.delivery_options == null || String(vendor.delivery_options).includes("retiro") || String(vendor.delivery_options) === "ambos"),
     delivery: mx.orderingMethods.delivery && (vendor.delivery_options == null || String(vendor.delivery_options).includes("domicilio") || String(vendor.delivery_options) === "ambos"),

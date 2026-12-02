@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { withRateLimit } from "@/lib/api-wrapper";
 import { loadVendorBySlug, validateMxTable } from "@/lib/menu-experience-server";
+import { mxVerticalEnabled } from "@/lib/menu-experience";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +10,7 @@ export const GET = withRateLimit(async (req: Request, context: { params: Promise
   const { slug, tableId } = await context.params;
   const vendor = await loadVendorBySlug(slug);
   if (!vendor) return NextResponse.json({ error: "Comercio no encontrado" }, { status: 404 });
+  if (!mxVerticalEnabled(vendor.vertical)) return NextResponse.json({ error: "MENU EXPERIENCE no disponible en este rubro" }, { status: 404 });
   const token = new URL(req.url).searchParams.get("tableToken") ?? new URL(req.url).searchParams.get("token");
   const table = await validateMxTable(vendor.id, tableId, token);
   if (!table) return NextResponse.json({ error: "Mesa no encontrada" }, { status: 404 });

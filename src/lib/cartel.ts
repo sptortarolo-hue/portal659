@@ -33,7 +33,9 @@ export function cartelTarget(
   vertical: string | null | undefined,
   stored: string | null | undefined
 ): CartelTarget {
-  if (stored === "tienda" || stored === "carta" || stored === "menu") return stored;
+  if (stored === "tienda" || stored === "carta") return stored;
+  // MENU EXPERIENCE por ahora solo gastronomía.
+  if (stored === "menu" && (vertical || "").toLowerCase() === "gastronomia") return "menu";
   return isCartelServiceVertical(vertical) ? "tienda" : "carta";
 }
 

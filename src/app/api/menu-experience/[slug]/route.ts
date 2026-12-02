@@ -3,7 +3,7 @@ import { queryMany } from "@/lib/db";
 import { catalogPublicFor } from "@/lib/plans";
 import type { Plan } from "@/types/database";
 import { withRateLimit } from "@/lib/api-wrapper";
-import { parseMxContext } from "@/lib/menu-experience";
+import { parseMxContext, mxVerticalEnabled } from "@/lib/menu-experience";
 import {
   loadVendorBySlug, buildMxPublicModel, MxNotFoundError,
 } from "@/lib/menu-experience-server";
@@ -24,6 +24,7 @@ export const GET = withRateLimit(async (request: Request, context: { params: Pro
 
   const vendor = await loadVendorBySlug(slug);
   if (!vendor) return NextResponse.json({ error: "Comercio no encontrado" }, { status: 404 });
+  if (!mxVerticalEnabled(vendor.vertical)) return NextResponse.json({ error: "MENU EXPERIENCE no disponible en este rubro" }, { status: 404 });
 
   const vis = (vendor as { visibility?: string | null }).visibility;
   const visible = (vendor as { visible?: boolean | null }).visible;

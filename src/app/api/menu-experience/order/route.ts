@@ -10,6 +10,7 @@ import { toE164 } from "@/lib/phone";
 import {
   loadVendorBySlug, loadMxConfig, validateMxTable, mxTablesReady, mxRequireMigration,
 } from "@/lib/menu-experience-server";
+import { mxVerticalEnabled } from "@/lib/menu-experience";
 import { randomBytes } from "crypto";
 
 export const dynamic = "force-dynamic";
@@ -36,6 +37,7 @@ export const POST = withRateLimit(async (request: Request) => {
   if (!(await mxTablesReady())) { try { mxRequireMigration(); } catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 503 }); } }
 
   const v = vendor as unknown as Vendor;
+  if (!mxVerticalEnabled(vendor.vertical as string | null)) return NextResponse.json({ error: "MENU EXPERIENCE no disponible en este rubro" }, { status: 403 });
   const mx = await loadMxConfig(vendor.id, (vendor.vertical as string | null) ?? null);
   if (!mx.published || !mx.enabled) return NextResponse.json({ error: "MENU EXPERIENCE no está publicado" }, { status: 403 });
   if (mx.mode === "menu_only") return NextResponse.json({ error: "Pedidos no habilitados" }, { status: 403 });

@@ -3,6 +3,7 @@ import { gateRequest, gateError } from "@/lib/subscription-gate";
 import { hasTable, getPool } from "@/lib/db";
 import { saveUploadedFile } from "@/lib/upload-file";
 import { MxMigrationError } from "@/lib/menu-experience-server";
+import { mxVerticalEnabled } from "@/lib/menu-experience";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,7 @@ export async function POST(request: Request) {
   if (!gate.ok) return gateError(gate);
   if (gate.staffRole === "delivery" || gate.staffRole === "staff") return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   const vendorId = gate.vendor.id;
+  if (!mxVerticalEnabled((gate.vendor as { vertical?: string | null }).vertical ?? null)) return NextResponse.json({ error: "MENU EXPERIENCE no disponible en este rubro" }, { status: 403 });
 
   const form = await request.formData();
   const file = form.get("file") as File | null;
@@ -51,6 +53,7 @@ export async function GET(request: Request) {
   if (!gate.ok) return gateError(gate);
   if (gate.staffRole === "delivery" || gate.staffRole === "staff") return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   const vendorId = gate.vendor.id;
+  if (!mxVerticalEnabled((gate.vendor as { vertical?: string | null }).vertical ?? null)) return NextResponse.json({ error: "MENU EXPERIENCE no disponible en este rubro" }, { status: 403 });
   if (!(await hasTable(poolTx(), "menu_experience_media"))) return NextResponse.json({ media: [] });
   const media = await poolTx().query(`SELECT * FROM menu_experience_media WHERE vendor_id=$1 ORDER BY created_at DESC`, [vendorId]);
   return NextResponse.json({ media });

@@ -584,13 +584,15 @@ export default function VendorSidebar({
                       {canInventory && (
                         <NavButton active={currentTab === "inventario"} onClick={() => handleTab("inventario")} icon={Boxes} label="Inventario" />
                       )}
-                      {/* MENU EXPERIENCE (F7): ruta propia; no es tab del dashboard. */}
-                      <NavButton
-                        active={false}
-                        onClick={() => { window.location.href = "/vendor/menu-experience"; }}
-                        icon={Sparkles}
-                        label="MENU EXPERIENCE"
-                      />
+                      {/* MENU EXPERIENCE (F7): ruta propia; no es tab. Solo gastronomía por ahora. */}
+                      {isGastro && (
+                        <NavButton
+                          active={false}
+                          onClick={() => { window.location.href = "/vendor/menu-experience"; }}
+                          icon={Sparkles}
+                          label="MENU EXPERIENCE"
+                        />
+                      )}
                       {!isEmployee && (
                         <NavButton
                           active={false}
@@ -767,8 +769,8 @@ export default function VendorSidebar({
                       {canInventory && (
                         <NavButton active={currentTab === "inventario"} onClick={() => handleTab("inventario")} icon={Boxes} label="Inventario" />
                       )}
-                      {/* MENU EXPERIENCE (F7): ruta propia; no es tab del dashboard. */}
-                      {!isEmployee && (
+                      {/* MENU EXPERIENCE (F7): ruta propia; no es tab. Solo gastronomía por ahora. */}
+                      {!isEmployee && isGastro && (
                         <NavButton
                           active={false}
                           onClick={() => { window.location.href = "/vendor/menu-experience"; }}

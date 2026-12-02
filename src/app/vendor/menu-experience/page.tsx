@@ -28,6 +28,7 @@ const DEFAULTS: MxState = {
 /** F7 — MENU EXPERIENCE admin. `gateRequest`. Preview real + publicar. */
 export default function MenuExperienceAdmin() {
   const [vendorSlug, setVendorSlug] = useState<string | null>(null);
+  const [notAvailable, setNotAvailable] = useState(false);
   const [mx, setMx] = useState<MxState>(DEFAULTS);
   const [ready, setReady] = useState<boolean | null>(null);
   const [msg, setMsg] = useState("");
@@ -38,6 +39,9 @@ export default function MenuExperienceAdmin() {
       try {
         const me = await fetch("/api/vendor/me").then((r) => r.json()).catch(() => ({}));
         setVendorSlug(me?.vendor?.slug ?? null);
+        // MENU EXPERIENCE por ahora solo para gastronomía.
+        const vt = String(me?.vendor?.vertical ?? "").toLowerCase();
+        if (vt && vt !== "gastronomia") { setNotAvailable(true); return; }
         const r = await fetch("/api/vendor/menu-experience");
         const d = await r.json().catch(() => ({}));
         if (!r.ok) { setMsg(d?.error || "No se pudo cargar"); return; }
@@ -87,6 +91,15 @@ export default function MenuExperienceAdmin() {
   }
 
   const previewUrl = vendorSlug ? `/menu/${vendorSlug}?preview=1` : null;
+
+  if (notAvailable) {
+    return (
+      <main className="ts-ui app-ui" style={{ maxWidth: 880, margin: "0 auto", padding: "1.25rem" }}>
+        <h1 style={{ fontSize: 24, fontWeight: 800, marginBottom: 4 }}>MENU EXPERIENCE</h1>
+        <p style={{ color: "#667085" }}>Por ahora MENU EXPERIENCE está solo para gastronomía. No disponible en este rubro.</p>
+      </main>
+    );
+  }
 
   return (
     <main className="ts-ui app-ui" style={{ maxWidth: 880, margin: "0 auto", padding: "1.25rem" }}>

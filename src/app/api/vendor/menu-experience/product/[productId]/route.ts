@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { gateRequest, gateError } from "@/lib/subscription-gate";
 import { hasTable, getPool, queryOne } from "@/lib/db";
 import { MxMigrationError } from "@/lib/menu-experience-server";
+import { mxVerticalEnabled } from "@/lib/menu-experience";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,7 @@ export async function PATCH(request: Request, ctx: { params: Promise<{ productId
   if (gate.staffRole === "delivery" || gate.staffRole === "staff") return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   const { productId } = await ctx.params;
   const vendorId = gate.vendor.id;
+  if (!mxVerticalEnabled((gate.vendor as { vertical?: string | null }).vertical ?? null)) return NextResponse.json({ error: "MENU EXPERIENCE no disponible en este rubro" }, { status: 403 });
 
   // producto del comercio
   const prod = await queryOne<{ id: string }>(`SELECT id FROM products WHERE id = $1 AND vendor_id = $2 LIMIT 1`, [productId, vendorId]);

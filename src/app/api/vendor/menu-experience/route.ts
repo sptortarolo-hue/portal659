@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { gateRequest, gateError } from "@/lib/subscription-gate";
 import { upsertMxConfig, loadMxConfig, MxMigrationError, mxTablesReady, type MxWriteInput } from "@/lib/menu-experience-server";
+import { mxVerticalEnabled } from "@/lib/menu-experience";
 import { queryMany } from "@/lib/db";
 import { resolveVendorPlan } from "@/lib/plans";
 import type { Plan } from "@/types/database";
@@ -21,6 +22,7 @@ export async function GET(request: Request) {
   const r = await requireOwner(request);
   if ("error" in r) return r.error;
   const vendor = r.gate.vendor;
+  if (!mxVerticalEnabled((vendor as { vertical?: string | null }).vertical ?? null)) return NextResponse.json({ error: "MENU EXPERIENCE no disponible en este rubro" }, { status: 403 });
   const plans = await queryMany<Plan>(`SELECT * FROM plans ORDER BY sort ASC`).catch(() => [] as Plan[]);
   const plan = resolveVendorPlan(vendor, plans || []);
   const mx = await loadMxConfig(vendor.id, (vendor as { vertical?: string | null }).vertical ?? null);
@@ -31,6 +33,7 @@ export async function PUT(request: Request) {
   const r = await requireOwner(request);
   if ("error" in r) return r.error;
   const vendor = r.gate.vendor;
+  if (!mxVerticalEnabled((vendor as { vertical?: string | null }).vertical ?? null)) return NextResponse.json({ error: "MENU EXPERIENCE no disponible en este rubro" }, { status: 403 });
 
   let body: MxWriteInput;
   try { body = await request.json(); } catch { return NextResponse.json({ error: "JSON inválido" }, { status: 400 }); }

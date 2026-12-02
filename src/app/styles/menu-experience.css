@@ -1,0 +1,117 @@
+/* ============================================================
+   MENU EXPERIENCE — IMMERSIVE HYBRID
+   Tokens SCOPED bajo .mx-root. NUNCA pisar :root. Aislamiento por comercio.
+   ============================================================ */
+.mx-root {
+  --mx-primary: #ff6b4a;
+  --mx-accent: #b93a1d;
+  --mx-background: #ffffff;
+  --mx-surface: #f5f6f8;
+  --mx-text: #101623;
+  --mx-muted: #667085;
+  --mx-radius: 16px;
+  --mx-shadow: 0 8px 30px rgba(0, 0, 0, 0.12);
+  --mx-font-display: var(--font-display), Georgia, serif;
+  --mx-font-body: var(--font-sans), system-ui, sans-serif;
+
+  color: var(--mx-text);
+  background: var(--mx-background);
+  font-family: var(--mx-font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+.mx-root h1, .mx-root h2, .mx-root h3 { font-family: var(--mx-font-display); }
+
+/* Categorías horizontales persistentes */
+.mx-cats {
+  position: sticky; top: 0; z-index: 30;
+  display: flex; gap: 0.5rem; overflow-x: auto; padding: 0.6rem 1rem;
+  background: color-mix(in srgb, var(--mx-background) 92%, transparent);
+  backdrop-filter: saturate(140%); /* NO backdrop-blur en barras sticky (bug Chrome/Android): fondo sólido */
+  border-bottom: 1px solid color-mix(in srgb, var(--mx-text) 10%, transparent);
+  scrollbar-width: none;
+}
+.mx-cats::-webkit-scrollbar { display: none; }
+.mx-cat {
+  white-space: nowrap; border-radius: 999px; padding: 0.4rem 0.9rem; font-size: 0.85rem; font-weight: 600;
+  border: 1px solid color-mix(in srgb, var(--mx-text) 12%, transparent); background: var(--mx-surface); color: var(--mx-text);
+  transition: transform 120ms ease, background 120ms ease, color 120ms ease; cursor: pointer;
+}
+.mx-cat:hover { transform: translateY(-1px); }
+.mx-cat[aria-current="true"], .mx-cat.is-active { background: var(--mx-primary); color: #fff; border-color: transparent; }
+
+/* Portada inmersiva */
+.mx-hero {
+  position: relative; min-height: min(72vh, 640px); display: flex; align-items: flex-end;
+  overflow: hidden; isolation: isolate;
+}
+.mx-hero-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; will-change: transform; }
+.mx-hero-overlay { position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,0.75), rgba(0,0,0,0.15) 55%, rgba(0,0,0,0.25)); }
+.mx-hero-content { position: relative; z-index: 1; color: #fff; padding: 2rem 1.25rem 2.5rem; max-width: 48rem; }
+.mx-hero-title { font-size: clamp(1.8rem, 6vw, 3.2rem); line-height: 1.05; font-weight: 800; }
+.mx-hero-sub { margin-top: 0.5rem; opacity: 0.9; font-size: clamp(0.95rem, 2.5vw, 1.15rem); }
+
+/* Cards */
+.mx-grid { display: grid; gap: 0.9rem; grid-template-columns: 1fr; }
+@media (min-width: 560px) { .mx-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 900px) { .mx-grid { grid-template-columns: repeat(3, 1fr); } }
+.mx-density-compact .mx-grid { gap: 0.6rem; }
+
+.mx-card {
+  position: relative; border-radius: var(--mx-radius); overflow: hidden; background: var(--mx-surface);
+  box-shadow: var(--mx-shadow); border: 1px solid color-mix(in srgb, var(--mx-text) 8%, transparent);
+  transition: transform 160ms ease, box-shadow 160ms ease; cursor: pointer; text-align: left;
+}
+.mx-card:hover { transform: translateY(-2px); }
+.mx-card:focus-visible { outline: 3px solid var(--mx-primary); outline-offset: 2px; }
+.mx-card-img { aspect-ratio: 4 / 3; width: 100%; }
+
+/* Animaciones: NO permanentes; respetar prefers-reduced-motion */
+.mx-fade-up { opacity: 0; transform: translateY(12px); animation: mx-fade-up 420ms ease forwards; }
+.mx-fade-in { opacity: 0; animation: mx-fade-in 420ms ease forwards; }
+@keyframes mx-fade-up { to { opacity: 1; transform: translateY(0); } }
+@keyframes mx-fade-in { to { opacity: 1; } }
+.mx-parallax { transform: translate3d(0, var(--mx-parallax, 0px), 0); }
+
+/* Aparición progresiva imágenes */
+.mx-img-reveal { opacity: 0; transition: opacity 320ms ease; }
+.mx-img-reveal.is-loaded { opacity: 1; }
+
+/* Pedido / add-to-order */
+.mx-add-pop { animation: mx-pop 220ms ease; }
+@keyframes mx-pop { 0% { transform: scale(0.96); } 100% { transform: scale(1); } }
+
+/* Barra inferior */
+.mx-bottom-nav {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+  display: grid; grid-auto-flow: column; gap: 0.25rem; padding: 0.5rem 0.5rem calc(0.5rem + env(safe-area-inset-bottom));
+  background: color-mix(in srgb, var(--mx-background) 96%, transparent); /* sólido: no backdrop-blur */
+  border-top: 1px solid color-mix(in srgb, var(--mx-text) 12%, transparent);
+}
+.mx-bottom-nav a, .mx-bottom-nav button {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 0.7rem; font-weight: 600;
+  color: var(--mx-muted); padding: 0.35rem; border-radius: 10px; text-decoration: none;
+}
+.mx-bottom-nav a[aria-current="page"], .mx-bottom-nav a.is-active, .mx-bottom-nav button.is-active { color: var(--mx-primary); }
+
+/* Accesibilidad + reduced motion */
+.mx-root :focus-visible { outline: 3px solid var(--mx-primary); outline-offset: 2px; border-radius: 6px; }
+.mx-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mx-root *, .mx-root *::before, .mx-root *::after {
+    animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important;
+  }
+  .mx-fade-up, .mx-fade-in { opacity: 1; transform: none; }
+  .mx-parallax { transform: none !important; }
+  .mx-card:hover { transform: none; }
+}
+
+/* Utilidades de color MX (vars scoped; no Tailwind tokens) */
+.mx-text { color: var(--mx-text); }
+.mx-muted { color: var(--mx-muted); }
+.mx-primary { color: var(--mx-primary); }
+.mx-bg-primary { background: var(--mx-primary); color: #fff; }
+.mx-chip { border-radius: 999px; padding: 0.15rem 0.55rem; font-size: 0.7rem; font-weight: 700; }
+.mx-chip-primary { background: color-mix(in srgb, var(--mx-primary) 14%, transparent); color: var(--mx-primary); }
+.mx-chip-muted { background: color-mix(in srgb, var(--mx-text) 10%, transparent); color: var(--mx-muted); }

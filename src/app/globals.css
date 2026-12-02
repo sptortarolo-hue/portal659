@@ -9,6 +9,8 @@
 /* Paneles admin y de comercios: identidad pública bajo .ts-ui.app-ui,
    activa cuando el switch está en "tasty" (default). */
 @import "./styles/app-ui.css";
+/* MENU EXPERIENCE (/menu/[slug]): tokens scoped bajo .mx-root. No pisa nada. */
+@import "./styles/menu-experience.css";
 
 @theme {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;

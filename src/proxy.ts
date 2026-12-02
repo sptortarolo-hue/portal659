@@ -10,7 +10,8 @@ import { DEVICE_COOKIE, newDeviceId, deviceCookieOptions } from "@/lib/device";
  * El repartidor (login propio, sin el claim) no se ve afectado.
  */
 const STAFF_HOME = "/vendor/dashboard";
-const STAFF_ALLOWED = ["/perfil", "/manuales"];
+// /menu (MENU EXPERIENCE) permitido: staff puede ver el menú inmersivo público.
+const STAFF_ALLOWED = ["/perfil", "/manuales", "/menu"];
 /** Dentro de /vendor, secciones que son solo del dueño (plata y bot). */
 const STAFF_BLOCKED = ["/vendor/suscripcion", "/vendor/wa-bot"];
 /** Rutas que no son páginas: nunca se redirige (los fetch del panel pasan). */

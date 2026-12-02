@@ -10,10 +10,18 @@
  */
 export const IMMERSIVE_ROUTE_PREFIX = "/pantalla";
 
+/**
+ * MENU EXPERIENCE (/menu/[slug]) también es inmersivo: módulo propio con su
+ * navegación; no debe heredar la nav/footer/carrito/bottom-nav del portal.
+ */
+export const MENU_EXPERIENCE_ROUTE_PREFIX = "/menu";
+
 export function isImmersivePath(pathname: string | null | undefined): boolean {
   if (!pathname) return false;
   return (
     pathname === IMMERSIVE_ROUTE_PREFIX ||
-    pathname.startsWith(`${IMMERSIVE_ROUTE_PREFIX}/`)
+    pathname.startsWith(`${IMMERSIVE_ROUTE_PREFIX}/`) ||
+    pathname === MENU_EXPERIENCE_ROUTE_PREFIX ||
+    pathname.startsWith(`${MENU_EXPERIENCE_ROUTE_PREFIX}/`)
   );
 }

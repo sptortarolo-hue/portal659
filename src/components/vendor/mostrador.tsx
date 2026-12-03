@@ -45,6 +45,11 @@ import {
   type ParsedScaleLabel,
   type ScaleLabelConfig,
 } from "@/lib/scale-barcode";
+import { MostradorViewSwitch } from "@/components/vendor/mostrador-view-switch";
+import { PosView } from "@/components/vendor/pos-view";
+import { PosPriceCheck } from "@/components/vendor/pos-price-check";
+import { readMostradorView, persistMostradorView, type MostradorView } from "@/lib/mostrador-view";
+import { useOnlineStatus, usePendingSyncCount, usePendingPrintsCount } from "@/hooks/use-online-status";
 
 const OFFLINE_PAYMENT_LABELS: Record<string, string> = {
   efectivo: "Efectivo",
@@ -320,7 +325,7 @@ export function Mostrador({
   const [saving, setSaving] = useState(false);
   // Switch "exigir caja abierta": sin turno no se cobra (el servidor lo
   // valida igual: 409). Banner + botones deshabilitados.
-  const { shift: cashShift, requireOpenShift, loading: cashShiftLoading } = useCashShift(true);
+  const { shift: cashShift, requireOpenShift, loading: cashShiftLoading, disponible: cashDisponible } = useCashShift(true);
   const shiftBlocked = requireOpenShift && !cashShiftLoading && !cashShift;
   const [msg, setMsg] = useState("");
   // El mensaje vive dentro del sheet mobile: al cambiar, se scrollea a la
@@ -349,6 +354,30 @@ export function Mostrador({
   const [recent, setRecent] = useState<MostradorOrder[]>([]);
   const [query, setQuery] = useState("");
   const [activeCat, setActiveCat] = useState<string | null>(null);
+  // ── Vista de Mostrador: classic (default, sin cambios) + pos (densa/visual + atajos) ──
+  const [view, setView] = useState<MostradorView>("classic");
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [posPriceCheckOpen, setPosPriceCheckOpen] = useState(false);
+  const [cashierName, setCashierName] = useState<string | null>(null);
+  const online = useOnlineStatus();
+  const pendingSync = usePendingSyncCount(vendorId);
+  const pendingPrints = usePendingPrintsCount(vendorId);
+  useEffect(() => {
+    setView(readMostradorView());
+  }, []);
+  function changeView(v: MostradorView) {
+    setView(v);
+    persistMostradorView(v);
+  }
+  useEffect(() => {
+    fetch("/api/auth/me")
+      .then((r) => r.json().catch(() => null))
+      .then((d) => {
+        const name = d?.staff?.display_name || d?.user?.full_name || d?.user?.name || d?.user?.email || null;
+        setCashierName(typeof name === "string" ? name : null);
+      })
+      .catch(() => {});
+  }, []);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [modifiersMap, setModifiersMap] = useState<Record<string, ProductModifier[]>>({});
   const [pickerProduct, setPickerProduct] = useState<Product | null>(null);
@@ -649,6 +678,9 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         setVendorVertical(vertical);
         setScaleCfg(readScaleLabelConfig((me?.vendor as any)?.scale_label_config));
         setBankAccounts(Array.isArray(me?.bank_accounts) ? me.bank_accounts : []);
+        const vName = (me?.vendor as any)?.store_name ?? null;
+        const vLogo = (me?.vendor as any)?.logo_url ?? null;
+        setStoreBrand((prev) => (prev?.name || prev?.logo ? prev : { name: vName, logo: vLogo }));
         setIsRetail(vertical === "comercio" || vertical === "moda" || vertical === "estetica" || vertical === "salud" || vertical === "taller");
         // Retail: la venta directa es el caso común (retiro con pedido queda opcional).
         if (vertical === "comercio" || vertical === "moda" || vertical === "estetica" || vertical === "salud" || vertical === "taller") {
@@ -1732,6 +1764,85 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [active, finePointer]);
+
+  // ── Vista "Mostrador POS": atajos adicionales conservando los existentes ──
+  // Se suman F2/F4/F5/Supr/F8/+/-/↑↓. NO se saca nada (Enter escáner, Enter×2,
+  // Espacio balanza, CustomerPicker, PosSuccessModal siguen). No dispara si hay
+  // modal abierto, si el foco está en un campo (salvo kg/qty propios) o si hay
+  // una ráfaga de escáner en curso. Todo reusa handlers ya existentes.
+  useEffect(() => {
+    if (!active || view !== "pos") return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.isComposing) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.querySelector("div.fixed.inset-0")) return; // modal/sheet abierto
+      const t = e.target as HTMLElement | null;
+      const tag = t?.tagName;
+      const inField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || !!t?.isContentEditable;
+      const key = e.key;
+      const b = scanBurstRef.current;
+      const scanInProgress = b.code.length >= 4 && Date.now() - b.lastAt <= SCAN_BURST_MS;
+      if (scanInProgress) return; // el escáner procesa su Enter
+
+      if (key === "F2") {
+        e.preventDefault();
+        if (qcOpen || posPriceCheckOpen) return; // no cobrar mientras se edita algo
+        const st = chargeStateRef.current;
+        if (st.hasItems && !st.saving && !st.blocked && !paymentBlocked) chargeFnRef.current(true);
+        return;
+      }
+      if (key === "F4") {
+        e.preventDefault();
+        if (inField) return;
+        if (items.length > 0 && !window.confirm("¿Iniciar una nueva venta? Se limpia la venta actual.")) return;
+        clearSaleForm();
+        setSelectedKey(null);
+        return;
+      }
+      if (key === "F5") {
+        e.preventDefault(); // no recargar la página
+        if (inField) return;
+        setPosPriceCheckOpen(true);
+        return;
+      }
+      if (key === "Delete") {
+        if (inField) return;
+        e.preventDefault();
+        if (selectedKey) removeLine(selectedKey);
+        return;
+      }
+      if (key === "F8") {
+        if (inField) return;
+        e.preventDefault();
+        const line = selectedKey ? items.find((i) => lineKey(i.product_id, i.variant_id, i.modifiers, i._sig) === selectedKey) : undefined;
+        if (line && line.unit !== "kg") changeQty(selectedKey!, 1);
+        return;
+      }
+      const isPlus = key === "+" || key === "Add" || key === "NumpadAdd";
+      const isMinus = key === "-" || key === "Subtract" || key === "NumpadSubtract";
+      if (isPlus || isMinus) {
+        if (inField) return; // no pisar tipeo numérico
+        e.preventDefault();
+        const line = selectedKey ? items.find((i) => lineKey(i.product_id, i.variant_id, i.modifiers, i._sig) === selectedKey) : undefined;
+        if (line && line.unit !== "kg" && selectedKey) changeQty(selectedKey, isPlus ? 1 : -1);
+        return;
+      }
+      if (key === "ArrowUp" || key === "ArrowDown") {
+        if (inField) return;
+        e.preventDefault();
+        const keys = items.map((i) => lineKey(i.product_id, i.variant_id, i.modifiers, i._sig));
+        if (keys.length === 0) return;
+        const cur = selectedKey ? keys.indexOf(selectedKey) : -1;
+        let next: number;
+        if (key === "ArrowUp") next = cur <= 0 ? 0 : cur - 1;
+        else next = cur < 0 ? 0 : Math.min(keys.length - 1, cur + 1);
+        setSelectedKey(keys[next]);
+        return;
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [active, view, items, selectedKey, paymentBlocked, qcOpen, posPriceCheckOpen]);
 
   async function chargeInner(payment: string, withReceipt: boolean, defer?: boolean) {
     if (items.length === 0) return;
@@ -3329,8 +3440,65 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       </>
     );
 
+  const posKeyOf = (i: LineItem) => lineKey(i.product_id, i.variant_id, i.modifiers, i._sig);
+  const posCodeOf = (i: LineItem) => {
+    if (i.manual) return "";
+    const p = products.find((pp) => pp.id === i.product_id);
+    const v = i.variant_id ? (variantsMap[i.product_id] || []).find((vv) => vv.id === i.variant_id) : undefined;
+    return (v?.sku || p?.sku || "").trim();
+  };
+  const posImageOf = (i: LineItem) => {
+    if (i.manual) return null;
+    const p = products.find((pp) => pp.id === i.product_id) as (Product & { image_url?: string | null }) | undefined;
+    return p?.image_url ?? null;
+  };
+  const posSale = {
+    storeName: storeBrand?.name ?? null,
+    storeLogo: storeBrand?.logo ?? null,
+    caja: {
+      active: !!cashShift,
+      openedAt: cashShift?.opened_at ?? null,
+      openedByName: cashShift?.opened_by_name ?? null,
+      disponible: cashDisponible,
+      requireOpenShift,
+    },
+    cashierName,
+    online,
+    pendingSync,
+    pendingPrints,
+    items,
+    selectedKey,
+    onSelect: setSelectedKey,
+    keyOf: posKeyOf,
+    codeOf: posCodeOf,
+    imageOf: posImageOf,
+    onQtyDelta: changeQty,
+    onKg: setLineKg,
+    onPesar: readScaleInto,
+    onRemove: (key: string) => { removeLine(key); setSelectedKey((cur) => (cur === key ? null : cur)); },
+    kgReading: scaleReading,
+    onDiscount: () => setDiscountOpen((v) => !v),
+    onChangeQty: () => {
+      const line = selectedKey ? items.find((i) => posKeyOf(i) === selectedKey) : undefined;
+      if (line && line.unit !== "kg" && selectedKey) changeQty(selectedKey, 1);
+    },
+    productsGrid,
+    saleDetailsFields,
+    orderFooter,
+    showKeyboardHints: true,
+  };
+
   return (
     <div className="space-y-4">
+      <div className="flex items-center justify-between gap-2">
+        <MostradorViewSwitch view={view} onChange={changeView} />
+        <span className="text-[11px] text-muted-foreground">
+          {view === "pos" ? "Mostrador POS" : "Mostrador clásico"}
+        </span>
+      </div>
+      {view === "pos" ? <PosView {...posSale} /> : null}
+      {view !== "pos" && (
+        <>
       {fiscalPrintId && (
         <Button
           variant="outline"
@@ -3552,6 +3720,8 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
           </div>
         </div>
       )}
+        </>
+      )}
 
       {pickerProduct && (
         <ModifierPicker
@@ -3730,6 +3900,12 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
           }
           clearSaleForm();
         }}
+      />
+      <PosPriceCheck
+        open={posPriceCheckOpen}
+        onClose={() => setPosPriceCheckOpen(false)}
+        products={products}
+        variantsMap={variantsMap}
       />
     </div>
   );

@@ -1,0 +1,179 @@
+"use client";
+
+/**
+ * PosItemGrid — grilla densa de ítems para la vista Mostrador POS.
+ * Solo re-presenta `LineItem[]`; no calcula ni persiste nada nuevo.
+ * columnas `# / Código / Descripción / Cantidad / Unitario / Importe`.
+ * fila activa (clic + ↑/↓ externo), scroll interno, `tabular-nums`, moneda.
+ */
+import { ProductImage } from "@/components/product-image";
+
+export type PosLineItem = {
+  product_id: string;
+  variant_id?: string;
+  name: string;
+  price: number;
+  qty: number;
+  requires_prep: boolean;
+  modifiers?: { group: string; label: string; price_mod: number }[];
+  hasPromo: boolean;
+  cashExcluded: boolean;
+  packSize?: number;
+  unit?: string;
+  manual?: boolean;
+  label?: boolean;
+  _sig?: string;
+};
+
+function money(n: number) {
+  return `$${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString("es-AR")}`;
+}
+
+function lineTotal(i: PosLineItem) {
+  return Math.round((Number(i.price) || 0) * (Number(i.qty) || 0) * 100) / 100;
+}
+
+export function PosItemGrid({
+  items,
+  selectedKey,
+  keyOf,
+  codeOf,
+  imageOf,
+  onSelect,
+  onQtyDelta,
+  onKg,
+  onPesar,
+  onRemove,
+  kgReading,
+}: {
+  items: PosLineItem[];
+  selectedKey: string | null;
+  keyOf: (i: PosLineItem) => string;
+  codeOf: (i: PosLineItem) => string;
+  imageOf?: (i: PosLineItem) => string | null;
+  onSelect: (key: string) => void;
+  onQtyDelta: (key: string, delta: number) => void;
+  onKg: (key: string, kg: number) => void;
+  onPesar?: (key: string) => void;
+  onRemove: (key: string) => void;
+  kgReading?: boolean;
+}) {
+  if (items.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+        Tocá productos o escaneá un código para armar la venta
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-border bg-card">
+      <table className="w-full border-collapse text-sm">
+        <thead className="sticky top-0 z-10 bg-muted/60 text-[11px] uppercase tracking-wide text-muted-foreground">
+          <tr>
+            <th className="w-8 px-2 py-2 text-right font-semibold">#</th>
+            <th className="w-24 px-2 py-2 text-left font-semibold">Código</th>
+            <th className="px-2 py-2 text-left font-semibold">Descripción</th>
+            <th className="w-28 px-2 py-2 text-right font-semibold">Cantidad</th>
+            <th className="w-24 px-2 py-2 text-right font-semibold">Unitario</th>
+            <th className="w-28 px-2 py-2 text-right font-semibold">Importe</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((i, idx) => {
+            const key = keyOf(i);
+            const active = key === selectedKey;
+            const isKg = i.unit === "kg";
+            const code = codeOf(i) || "—";
+            const img = imageOf ? imageOf(i) : null;
+            return (
+              <tr
+                key={key}
+                onClick={() => onSelect(key)}
+                className={`cursor-pointer border-t border-border ${
+                  active ? "bg-primary/10 outline outline-1 -outline-offset-1 outline-primary/40" : "hover:bg-muted/50"
+                }`}
+              >
+                <td className="px-2 py-1.5 text-right tabular-nums text-muted-foreground">{idx + 1}</td>
+                <td className="px-2 py-1.5 font-mono text-[11px] text-muted-foreground break-all">{code}</td>
+                <td className="px-2 py-1.5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    {img ? (
+                      <ProductImage src={img} name={i.name} alt={i.name} className="h-8 w-8 shrink-0 rounded object-cover" />
+                    ) : (
+                      <span className="h-8 w-8 shrink-0 rounded bg-muted" aria-hidden />
+                    )}
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{i.name}</p>
+                      <div className="flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
+                        {i.label && <span className="rounded bg-emerald-100 px-1 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">🏷️</span>}
+                        {isKg && <span className="rounded bg-muted px-1">$/kg</span>}
+                        {i.manual && <span className="rounded bg-muted px-1">manual</span>}
+                        {(i.modifiers || []).length > 0 && (
+                          <span className="truncate">{(i.modifiers || []).map((m) => m.label).join(", ")}</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </td>
+                <td className="px-2 py-1.5 text-right" onClick={(e) => e.stopPropagation()}>
+                  {isKg ? (
+                    <div className="inline-flex items-center justify-end gap-1">
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="0.001"
+                        value={i.qty}
+                        onChange={(e) => onKg(key, Number(e.target.value))}
+                        className="h-8 w-16 rounded-md border border-input bg-background px-1 text-center tabular-nums"
+                        aria-label={`Peso en kilos de ${i.name}`}
+                        data-kg-line={key}
+                      />
+                      <span className="text-[10px] text-muted-foreground">kg</span>
+                      {onPesar && (
+                        <button
+                          type="button"
+                          onClick={() => onPesar(key)}
+                          disabled={kgReading}
+                          className="h-8 rounded-md bg-primary/10 px-1.5 text-[11px] font-semibold text-primary hover:bg-primary/20"
+                          title="Leer peso de la balanza"
+                        >
+                          {kgReading ? "…" : "Pesar"}
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="inline-flex items-center justify-end gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onQtyDelta(key, -1)}
+                        className="h-7 w-7 rounded-md bg-muted hover:bg-accent"
+                        aria-label="Restar"
+                      >
+                        −
+                      </button>
+                      <span className="w-8 text-center tabular-nums">{i.qty}</span>
+                      <button
+                        type="button"
+                        onClick={() => onQtyDelta(key, 1)}
+                        className="h-7 w-7 rounded-md bg-muted hover:bg-accent"
+                        aria-label="Sumar"
+                      >
+                        +
+                      </button>
+                    </div>
+                  )}
+                </td>
+                <td className="px-2 py-1.5 text-right tabular-nums text-muted-foreground">
+                  {money(i.price)}
+                </td>
+                <td className="px-2 py-1.5 text-right font-semibold tabular-nums">{money(lineTotal(i))}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}

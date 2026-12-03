@@ -17,9 +17,7 @@ import { isPromoListed, isValidPromo, discountOf } from "@/lib/promo";
 /* ------------------------------------------------------------------ */
 
 export type MxMode = "menu_only" | "ordering" | "both";
-export type MxTemplate =
-  | "immersive-hybrid" | "cinematic" | "editorial" | "minimal" | "bold"
-  | "tasting-menu" | "fast-kitchen" | "mesa-qr" | "night-lounge" | "color-pop" | "clean-grid";
+export type MxTemplate = "immersive-hybrid" | "editorial" | "minimal" | "fast-kitchen";
 export type MxCardStyle = "overlay" | "split" | "stacked" | "minimal";
 export type MxDensity = "comfortable" | "compact";
 
@@ -119,10 +117,17 @@ export type MxProductOverride = {
 
 export const MX_DEFAULT_TEMPLATE: MxTemplate = "immersive-hybrid";
 export const MX_MODES: MxMode[] = ["menu_only", "ordering", "both"];
-export const MX_TEMPLATES: MxTemplate[] = [
-  "immersive-hybrid", "cinematic", "editorial", "minimal", "bold",
-  "tasting-menu", "fast-kitchen", "mesa-qr", "night-lounge", "color-pop", "clean-grid",
-];
+export const MX_TEMPLATES: MxTemplate[] = ["immersive-hybrid", "editorial", "minimal", "fast-kitchen"];
+/** Backwards compatibility for existing database values; not exposed in the admin. */
+export const MX_TEMPLATE_ALIASES: Record<string, MxTemplate> = {
+  cinematic: "immersive-hybrid",
+  "night-lounge": "immersive-hybrid",
+  bold: "editorial",
+  "color-pop": "editorial",
+  "tasting-menu": "minimal",
+  "clean-grid": "minimal",
+  "mesa-qr": "fast-kitchen",
+};
 export const MX_CARD_STYLES: MxCardStyle[] = ["overlay", "split", "stacked", "minimal"];
 
 const DEFAULT_HERO: MxHero = {
@@ -243,7 +248,10 @@ function resolveHero(raw: unknown): MxHero {
 export function resolveMxConfig(row: MenuExperienceRow | null | undefined, vendorId: string, vertical?: string | null): MenuExperienceConfig {
   const r = obj(row) as MenuExperienceRow;
   const mode: MxMode = (MX_MODES as string[]).includes(String(r.mode)) ? (r.mode as MxMode) : "both";
-  const template: MxTemplate = (MX_TEMPLATES as string[]).includes(String(r.template)) ? (r.template as MxTemplate) : MX_DEFAULT_TEMPLATE;
+  const rawTemplate = String(r.template ?? "");
+  const template: MxTemplate = (MX_TEMPLATES as string[]).includes(rawTemplate)
+    ? rawTemplate as MxTemplate
+    : MX_TEMPLATE_ALIASES[rawTemplate] ?? MX_DEFAULT_TEMPLATE;
   const cardStyle: MxCardStyle = (MX_CARD_STYLES as string[]).includes(String(r.card_style)) ? (r.card_style as MxCardStyle) : "overlay";
   const om = obj(r.ordering_methods);
   const brand = obj(r.brand);

@@ -10,7 +10,6 @@ type MxState = {
   template: MxTemplate; cardStyle: MxCardStyle; density: MxDensity;
   hero: { title?: string | null; subtitle?: string | null; cta?: string | null; image_url?: string | null; video_url?: string | null; poster_url?: string | null; overlay?: number; align?: "left" | "center"; media_type?: "image" | "video" | null; };
   theme: { mode?: "light" | "dark" | "brand"; primary?: string; accent?: string; background?: string; surface?: string; text?: string; muted?: string; fontDisplay?: string | null; fontBody?: string | null; radius?: string; shadow?: string; };
-  /** MENU EXPERIENCE: pedidos solo por mesa. */
   orderingMethods: { pickup: boolean; delivery: boolean; mesa: boolean; mostrador: boolean };
   hoursOverride?: string | null;
   locale?: string;
@@ -22,12 +21,12 @@ type MxState = {
   qr?: Record<string, unknown>;
 };
 
-const MESA_ONLY = { pickup: false, delivery: false, mesa: true, mostrador: false };
-const onlyMesa = (m?: Partial<MxState["orderingMethods"]> | null): MxState["orderingMethods"] => ({ ...MESA_ONLY, ...(m || {}), pickup: false, delivery: false, mostrador: false, mesa: true });
+const DEFAULT_ORDERING_METHODS = { pickup: false, delivery: false, mesa: true, mostrador: false };
+const mergeOrderingMethods = (m?: Partial<MxState["orderingMethods"]> | null): MxState["orderingMethods"] => ({ ...DEFAULT_ORDERING_METHODS, ...(m || {}) });
 
 const DEFAULTS: MxState = {
   enabled: true, published: true, mode: "both", template: "immersive-hybrid", cardStyle: "overlay", density: "comfortable",
-  hero: {}, theme: {}, orderingMethods: MESA_ONLY, hoursOverride: null,
+  hero: {}, theme: {}, orderingMethods: DEFAULT_ORDERING_METHODS, hoursOverride: null,
   locale: "es-AR", brand: {}, promoIds: [], featured: [], categoryOrder: [], sections: [], qr: {},
 };
 
@@ -52,7 +51,7 @@ export default function MenuExperienceAdmin() {
         const d = await r.json().catch(() => ({}));
         if (!r.ok) { setMsg(d?.error || "No se pudo cargar"); return; }
         setReady(d.ready ?? null);
-        if (d.mx) setMx({ ...DEFAULTS, ...d.mx, hero: { ...d.mx.hero }, theme: { ...d.mx.theme }, orderingMethods: onlyMesa(d.mx.orderingMethods) });
+        if (d.mx) setMx({ ...DEFAULTS, ...d.mx, hero: { ...d.mx.hero }, theme: { ...d.mx.theme }, orderingMethods: mergeOrderingMethods(d.mx.orderingMethods) });
       } catch { setMsg("No se pudo cargar"); }
     })();
   }, []);
@@ -66,7 +65,7 @@ export default function MenuExperienceAdmin() {
       density: p.density,
       hero: { ...m.hero, ...(p.suggested?.hero ?? {}) },
       theme: { ...m.theme, ...(p.suggested?.theme ?? {}) },
-      orderingMethods: onlyMesa({ ...m.orderingMethods, ...(p.suggested?.orderingMethods ?? {}) }),
+      orderingMethods: mergeOrderingMethods({ ...m.orderingMethods, ...(p.suggested?.orderingMethods ?? {}) }),
     }));
   }
 
@@ -139,11 +138,11 @@ export default function MenuExperienceAdmin() {
   async function save() {
     setSaving(true); setMsg("");
     try {
-      const payload = { ...mx, orderingMethods: onlyMesa(mx.orderingMethods) };
+      const payload = { ...mx, orderingMethods: mergeOrderingMethods(mx.orderingMethods) };
       const r = await fetch("/api/vendor/menu-experience", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setMsg(d?.error || "No se pudo guardar"); setSaving(false); return; }
-      setMsg("Guardado"); if (d.mx) setMx({ ...DEFAULTS, ...d.mx, hero: { ...d.mx.hero }, theme: { ...d.mx.theme }, orderingMethods: { ...DEFAULTS.orderingMethods, ...(d.mx.orderingMethods || {}) } });
+      setMsg("Guardado"); if (d.mx) setMx({ ...DEFAULTS, ...d.mx, hero: { ...d.mx.hero }, theme: { ...d.mx.theme }, orderingMethods: mergeOrderingMethods({ ...DEFAULTS.orderingMethods, ...(d.mx.orderingMethods || {}) }) });
     } catch { setMsg("No se pudo guardar"); }
     setSaving(false);
   }
@@ -173,6 +172,22 @@ export default function MenuExperienceAdmin() {
           <select value={mx.mode} onChange={(e) => setMx({ ...mx, mode: e.target.value as MxState["mode"] })} style={{ marginLeft: 8, padding: 6 }}>
             <option value="menu_only">MENU ONLY</option><option value="ordering">MENU + ORDERING</option><option value="both">BOTH</option>
           </select>
+        </label>
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input
+            type="checkbox"
+            checked={mx.orderingMethods.mesa}
+            onChange={(e) => setMx({ ...mx, orderingMethods: { ...mx.orderingMethods, mesa: e.target.checked } })}
+          />
+          Pedido por mesa / QR
+        </label>
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input
+            type="checkbox"
+            checked={mx.orderingMethods.mostrador}
+            onChange={(e) => setMx({ ...mx, orderingMethods: { ...mx.orderingMethods, mostrador: e.target.checked } })}
+          />
+          Pedido sin mesero / Mostrador
         </label>
         <label>Plantilla
           <select value={mx.template} onChange={(e) => applyPreset(e.target.value as MxTemplate)} style={{ marginLeft: 8, padding: 6 }}>

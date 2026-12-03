@@ -1,4 +1,4 @@
-import { resolveMxConfig, mxOrderingEnabled, safeColor, safeUrl, parseMxContext, mxOrderedCategories } from "@/lib/menu-experience";
+import { resolveMxConfig, mxOrderingEnabled, safeColor, safeUrl, parseMxContext, mxOrderedCategories, MX_TEMPLATES } from "@/lib/menu-experience";
 
 test("defaults BOTH + immersive-hybrid", () => {
   const mx = resolveMxConfig(null, "v1", "gastronomia");
@@ -9,6 +9,22 @@ test("defaults BOTH + immersive-hybrid", () => {
 
 test("menu_only apaga ordering", () => {
   expect(mxOrderingEnabled({ mode: "menu_only", canCart: true, vendorSellsOnline: true, enabled: true, published: true })).toBe(false);
+});
+
+test("se mantienen solo 4 plantillas activas", () => {
+  expect(MX_TEMPLATES).toEqual(["immersive-hybrid", "editorial", "minimal", "fast-kitchen"]);
+});
+
+test("plantillas antiguas caen a alias equivalente", () => {
+  expect(resolveMxConfig({ template: "tasting-menu" }, "v", "gastronomia").template).toBe("minimal");
+  expect(resolveMxConfig({ template: "mesa-qr" }, "v", "gastronomia").template).toBe("fast-kitchen");
+  expect(resolveMxConfig({ template: "cinematic" }, "v", "gastronomia").template).toBe("immersive-hybrid");
+});
+
+test("orderingMethods permite mesa y mostrador sin borrarse", () => {
+  expect(resolveMxConfig({ ordering_methods: { pickup: false, delivery: false, mesa: true, mostrador: true } }, "v", "gastronomia").orderingMethods).toEqual({
+    pickup: false, delivery: false, mesa: true, mostrador: true,
+  });
 });
 
 test("BOTH requiere canCart + enabled + published", () => {

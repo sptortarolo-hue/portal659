@@ -55,7 +55,8 @@ export const POST = withRateLimit(async (request: Request) => {
   if (mode === "mostrador" && !vendorSellsOnline(v as never, plans || [])) {
     return NextResponse.json({ error: "Este comercio no acepta pedidos online por ahora." }, { status: 403 });
   }
-  if (!isStoreOpen({ hours: vendor.hours as string | null, open_override: (vendor.open_override as boolean | null) ?? null }) && (vendor as { accept_orders_when_closed?: boolean }).accept_orders_when_closed !== true) {
+  const orderingHours = mx.hoursOverride ?? (vendor.hours as string | null) ?? null;
+  if (!isStoreOpen({ hours: orderingHours, open_override: (vendor.open_override as boolean | null) ?? null }) && (vendor as { accept_orders_when_closed?: boolean }).accept_orders_when_closed !== true) {
     return NextResponse.json({ error: "El comercio está cerrado en este momento." }, { status: 409 });
   }
 

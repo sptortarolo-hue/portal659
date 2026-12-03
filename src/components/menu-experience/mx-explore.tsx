@@ -50,9 +50,12 @@ export function MxExplore({
       .map((s) => ({
         name: s.name,
         items: (s.items || []).filter((p) => {
-          const sectionMatchesCategory = filterCat != null && norm(s.name) === norm(filterCat);
-          if (filterCat && !sectionMatchesCategory && norm(p.category) !== norm(filterCat)) return false;
-          if (!q) return true;
+          // Search is always global; category filtering applies only without a query.
+          if (!q) {
+            const sectionMatchesCategory = filterCat != null && norm(s.name) === norm(filterCat);
+            if (filterCat && !sectionMatchesCategory && norm(p.category) !== norm(filterCat)) return false;
+            return true;
+          }
           return (
             norm(p.name).includes(q) ||
             norm(p.description).includes(q) ||
@@ -81,6 +84,7 @@ export function MxExplore({
   function prefersReduced() { return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
 
 function scrollToSection(name: string | null) {
+    setQuery("");
     setFilterCat(name);
     setActiveCat(name);
     const reduced = prefersReduced();
@@ -97,6 +101,12 @@ function scrollToSection(name: string | null) {
     .filter((n, i, arr) => arr.findIndex((x) => norm(x) === norm(n)) === i);
   const activeKey = norm(filterCat ?? activeCat ?? "");
   const isTodoActive = !filterCat && (!activeCat || !catNames.some((n) => norm(n) === activeKey));
+  const totalResults = filtered.reduce((n, s) => n + s.items.length, 0);
+  const searchStatus = query
+    ? `${totalResults} ${totalResults === 1 ? "resultado" : "resultados"} en todo el menú`
+    : filterCat
+      ? `Categoría ${filterCat}`
+      : `${totalResults} productos en todo el menú`;
 
   return (
     <div className="mx-menu-shell">
@@ -106,7 +116,7 @@ function scrollToSection(name: string | null) {
           <Search size={18} className="mx-muted" aria-hidden="true" />
           <input
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => { setQuery(e.target.value); setFilterCat(null); setActiveCat(null); }}
             placeholder="Buscar café, desayuno, merienda…"
             aria-label="Buscar en el menú"
           />
@@ -142,6 +152,10 @@ function scrollToSection(name: string | null) {
           );
         })}
       </nav>
+
+      <div className="mx-search-status" aria-live="polite">
+        {searchStatus}
+      </div>
 
       <div className="mx-menu-content">
         {filtered.length === 0 ? (

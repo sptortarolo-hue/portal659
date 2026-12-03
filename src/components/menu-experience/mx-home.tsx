@@ -266,9 +266,18 @@ export function MxHome({
                   </div>
                   <div className="mx-feature-body">
                     <p className="mx-product-name">{p.name}</p>
+                    {typeof p.description === "string" && p.description.trim() ? (
+                      <p className="mx-feature-desc">{p.description.trim()}</p>
+                    ) : (
+                      <p className="mx-feature-desc">Ver ficha del producto.</p>
+                    )}
                     <div className="mx-product-price">
                       <MxPrice price={p.price ?? null} promo={p.promo_price ?? null} size="sm" />
                     </div>
+                    <span className="mx-product-action">
+                      Ver ficha
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </span>
                   </div>
                 </button>
               );

@@ -196,15 +196,21 @@ export async function buildMxPublicModel(opts: {
     mx.orderingMethods.pickup === false &&
     mx.orderingMethods.delivery === false &&
     mx.orderingMethods.mostrador === false;
-  // Pedidos de mesa = servicio en salón, no venta online: requiere plan con mesas,
-  // no el toggle `accepts_online_orders`. El resto de canales sigue igual.
-  const ordering = mxOrderingEnabled({ mode: mx.mode, canCart: sells, vendorSellsOnline: sells, enabled: mx.enabled, published: mx.published, vertical }) ||
-    (mesaOnly && mx.enabled && mx.published && mx.mode !== "menu_only" && plan.can("mesas") === true);
+  // `mesa` es servicio en salón: no depende de `accepts_online_orders`. Los otros
+  // canales sí dependen de venta online y de su `orderingMethods` habilitado.
+  // Importante: activar `mostrador` ya no debe desactivar una mesa existente.
+  const onlineOrdering = mxOrderingEnabled({ mode: mx.mode, canCart: sells, vendorSellsOnline: sells, enabled: mx.enabled, published: mx.published, vertical });
+  const mesaOrdering = mx.orderingMethods.mesa === true &&
+    mx.enabled === true && mx.published === true && mx.mode !== "menu_only" && plan.can("mesas") === true;
+  const orderingHours = mx.hoursOverride ?? (vendor.hours as string | null) ?? null;
+  const storeOpen = isStoreOpen({ hours: orderingHours, open_override: (vendor.open_override as boolean | null) ?? null });
+  const acceptOrdersWhenClosed = (vendor as { accept_orders_when_closed?: boolean }).accept_orders_when_closed === true;
+  const ordering = (onlineOrdering || mesaOnly || mesaOrdering) && (storeOpen || acceptOrdersWhenClosed);
   const methods = {
     pickup: mx.orderingMethods.pickup && (vendor.delivery_options == null || String(vendor.delivery_options).includes("retiro") || String(vendor.delivery_options) === "ambos"),
     delivery: mx.orderingMethods.delivery && (vendor.delivery_options == null || String(vendor.delivery_options).includes("domicilio") || String(vendor.delivery_options) === "ambos"),
     mesa: mx.orderingMethods.mesa && plan.can("mesas") === true,
-    mostrador: mx.orderingMethods.mostrador === true && plan.can("pos") === true,
+    mostrador: mx.orderingMethods.mostrador === true && plan.can("pos") === true && sells,
   };
 
   const table = await validateMxTable(vendorId, opts.context.table, opts.context.tableToken);
@@ -217,9 +223,9 @@ export async function buildMxPublicModel(opts: {
     mx,
     catalogPublic,
     ordering,
-    open: isStoreOpen({ hours: mx.hoursOverride ?? (vendor.hours as string | null) ?? null, open_override: (vendor.open_override as boolean | null) ?? null }),
+    open: storeOpen,
     methods,
-    hours: mx.hoursOverride ?? (vendor.hours as string | null) ?? null,
+    hours: orderingHours,
     vertical,
     products,
     categories,

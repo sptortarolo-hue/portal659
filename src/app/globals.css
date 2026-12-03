@@ -13,6 +13,8 @@
 @import "./styles/menu-experience.css";
 /* AZAHAR menu premium scoped .mx-azahar */
 @import "./styles/azahar-menu.css";
+/* Capa dinámica reusable para 4 plantillas; mantiene los tokens/scoped de MX. */
+@import "./styles/menu-experience-premium.css";
 
 @theme {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;

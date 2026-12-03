@@ -48,6 +48,19 @@ function hasRealPhoto(p: any, ov: MxProductOverride | null): boolean {
   return typeof src === "string" && src.trim() !== "";
 }
 
+/** Fallback for uploads already recorded in menu_experience_media. */
+function mxMediaUrl(media: unknown[], kind: string): string | null {
+  for (const item of media || []) {
+    if (!item || typeof item !== "object") continue;
+    const record = item as Record<string, unknown>;
+    if (record.kind !== kind || typeof record.url !== "string") continue;
+    const url = record.url.trim();
+    if (!url) continue;
+    if (url.startsWith("/uploads/") || /^https?:\/\//i.test(url)) return url;
+  }
+  return null;
+}
+
 export function MxHome({
   mx,
   vendorName,
@@ -70,11 +83,17 @@ export function MxHome({
   const heroRef = useRef<HTMLDivElement | null>(null);
   const mediaRef = useRef<HTMLElement | null>(null);
   const hero = mx.hero;
-  const heroImage = hero.image_url || coverUrl || hero.poster_url || null;
+  const mediaPoster = mxMediaUrl(mx.media, "poster");
+  const mediaVideo = mxMediaUrl(mx.media, "hero_video");
+  const heroVideoSource = hero.media_type === "image"
+    ? null
+    : hero.video_url || mediaVideo;
+  const heroImage = hero.image_url || hero.poster_url || mediaPoster || coverUrl || null;
+  const heroVideoPoster = hero.poster_url || mediaPoster || heroImage || undefined;
   const [videoFailed, setVideoFailed] = useState(false);
-  const heroVideo = !reduced && !videoFailed ? resolveMxVideo(hero.video_url) : null;
+  const heroVideo = !videoFailed ? resolveMxVideo(heroVideoSource) : null;
   const logo = mx.brand.logo_url || logoUrl || null;
-  useEffect(() => { setVideoFailed(false); }, [hero.video_url]);
+  useEffect(() => { setVideoFailed(false); }, [heroVideoSource]);
 
   useEffect(() => {
     if (reduced || !mediaRef.current) return;
@@ -126,13 +145,14 @@ export function MxHome({
                 ref={mediaRef as React.RefObject<HTMLVideoElement>}
                 className="mx-hero-media mx-parallax"
                 src={heroVideo.src}
-                poster={hero.poster_url || heroImage || undefined}
-                autoPlay
+                poster={heroVideoPoster}
+                autoPlay={!reduced}
                 muted
                 loop
                 playsInline
+                controls
                 preload="metadata"
-                aria-hidden="true"
+                aria-label="Video de portada"
                 onError={() => setVideoFailed(true)}
                 onLoadedData={() => setVideoFailed(false)}
               />

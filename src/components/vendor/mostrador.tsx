@@ -23,6 +23,7 @@ import { checkOfflineAllowed, offlineDeniedMsg } from "@/lib/offline-plan";
 import { describePrintError, dispatchOfflinePrint, markPrintsDone } from "@/lib/local-print";
 import { printsAdd } from "@/lib/offline-db";
 import { saveDraft, loadDraft, clearDraft } from "@/lib/draft";
+import { cameraAvailable, cameraError } from "@/lib/camera-error";
 import { fetchWithAuthRefresh } from "@/lib/auth-refresh";
 import type { ContingencyKind } from "@/lib/offline-print";
 import { useCashShift } from "@/lib/use-cash-shift";
@@ -1178,6 +1179,10 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     }
     scanStopRef.current = false;
     setScanning(true);
+    if (!cameraAvailable()) {
+      setScanError(cameraError({ name: "SecurityError" }, "usá el lector USB o escribí el código"));
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "environment" },
@@ -1211,8 +1216,9 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         }
         await new Promise((r) => setTimeout(r, 250));
       }
-    } catch {
-      if (!scanStopRef.current) setScanError("No se pudo abrir la cámara (revisá el permiso)");
+    } catch (err) {
+      console.warn("[mostrador] cámara no abrió", (err as { name?: string })?.name, err);
+      if (!scanStopRef.current) setScanError(cameraError(err, "usá el lector USB o escribí el código"));
     }
     await stopScan();
   }

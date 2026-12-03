@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
 import { PhotoPicker } from "@/components/ui/photo-picker";
 import { clearDraft, loadDraft, saveDraft } from "@/lib/draft";
+import { cameraAvailable, cameraError } from "@/lib/camera-error";
 import { isValidGtin, parseScaleLabel, readScaleLabelConfig } from "@/lib/scale-barcode";
 import type { ProductLabelFields } from "@/lib/product-label-extract";
 import type { Product as DBProduct } from "@/types/database";
@@ -187,10 +188,16 @@ export function QuickCapture({
     if (videoRef.current) (videoRef.current as any).srcObject = null;
   }
 
+  /** Mensaje accionable según por qué falló getUserMedia (helper compartido
+   *  con el Mostrador y el editor de SKU): cada causa tiene una salida distinta. */
   async function startScan() {
     const Detector = (window as any).BarcodeDetector;
     if (!Detector) {
       setError("Este navegador no escanea códigos con la cámara. Escribí el SKU o fotografiá la etiqueta.");
+      return;
+    }
+    if (!cameraAvailable()) {
+      setError("Este navegador no da acceso a la cámara (o el sitio no es HTTPS). Usá 📷 Foto etiqueta o escribí el SKU.");
       return;
     }
     setError("");
@@ -224,8 +231,9 @@ export function QuickCapture({
         }
         await new Promise((r) => setTimeout(r, 250));
       }
-    } catch {
-      if (!stopRef.current) setError("No se pudo abrir la cámara. Revisá el permiso y probá de nuevo.");
+    } catch (err) {
+      console.warn("[quick-capture] cámara no abrió", (err as { name?: string })?.name, err);
+      if (!stopRef.current) setError(cameraError(err));
       await stopScan();
     }
   }

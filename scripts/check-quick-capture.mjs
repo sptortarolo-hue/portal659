@@ -15,6 +15,9 @@ const files = {
   route: read("src/app/api/vendor/products/label-extract/route.ts"),
   label: read("src/lib/product-label-extract.ts"),
   vision: read("src/lib/invoice-extract.ts"),
+  camera: read("src/lib/camera-error.ts"),
+  mostrador: read("src/components/vendor/mostrador.tsx"),
+  skuForm: read("src/components/dashboard/shared.tsx"),
 };
 
 let failures = 0;
@@ -50,6 +53,16 @@ check("componente: completa foto por PATCH offers", has("component", '`/api/vend
 check("componente: lookup de código existente", has("component", "/api/vendor/barcode-lookup?code="));
 check("componente: OCR de etiqueta", has("component", '"/api/vendor/products/label-extract"'));
 check("componente: anti-duplicados por SKU", has("component", "Ya tenés un producto con este código"));
+// --- Cámara: cada causa tiene una salida, no un "revisá el permiso" genérico ---
+check("cámara: helper compartido", has("camera", "export function cameraError(") && has("camera", "export function cameraAvailable("));
+check("cámara: permiso denegado", has("camera", '"NotAllowedError"') && has("camera", "candado"));
+check("cámara: cámara en uso", has("camera", '"NotReadableError"'));
+check("cámara: sin cámara", has("camera", '"NotFoundError"'));
+check("cámara: navegador no expone mediaDevices / sitio no HTTPS", has("camera", "navigator.mediaDevices") && has("component", "no es HTTPS"));
+check("cámara: nunca deja sin salida (foto/manual)", has("camera", "fallback"));
+check("alta rápida usa el helper", has("component", 'cameraError(err') && has("component", "cameraAvailable()"));
+check("mostrador usa el helper", has("mostrador", "cameraError(err") && has("mostrador", "cameraAvailable()"));
+check("editor de SKU usa el helper", has("skuForm", "cameraError(err") && has("skuForm", "cameraAvailable()"));
 check("componente: etiquetas de balanza", has("component", "parseScaleLabel(code, scaleLabelConfig)"));
 check("componente: borrador 24h", has("component", 'loadDraft<Partial<Draft>>(vendorId, "quick-capture")'));
 check("componente: confirma la foto subida", has("component", "Foto lista ✓"));

@@ -14,6 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { isGiftProductRow } from "@/lib/gift-card-share";
 import { GiftcardManageButton } from "@/components/dashboard/giftcard-manage-button";
 import { saveDraft, loadDraft, clearDraft } from "@/lib/draft";
+import { cameraAvailable, cameraError } from "@/lib/camera-error";
 import { getPricingStatus } from "@/lib/pricing-status";
 import { marginListRuleLabel } from "@/lib/cost-reprice";
 import { gainFromPriceCost } from "@/lib/price-rounding";
@@ -443,6 +444,10 @@ export function OfferForm({
     }
     scanSkuStopRef.current = false;
     setScanningSku(true);
+    if (!cameraAvailable()) {
+      setScanSkuError(cameraError({ name: "SecurityError" }, "escribí el código a mano"));
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "environment" },
@@ -474,8 +479,9 @@ export function OfferForm({
         }
         await new Promise((r) => setTimeout(r, 250));
       }
-    } catch {
-      if (!scanSkuStopRef.current) setScanSkuError("No se pudo abrir la cámara (revisá el permiso)");
+    } catch (err) {
+      console.warn("[catalogo] cámara no abrió", (err as { name?: string })?.name, err);
+      if (!scanSkuStopRef.current) setScanSkuError(cameraError(err, "escribí el código a mano"));
     }
     await stopSkuScan();
   }

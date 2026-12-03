@@ -227,6 +227,10 @@ export async function POST(
       counted.volumeGroups = await wipe(tx, "volume_groups");
       // --- Listas de margen ---
       counted.marginLists = await wipe(tx, "margin_lists");
+      // --- Listas de precios por proveedor: si no se borran antes, el ON DELETE
+      // SET NULL de product_id/variant_id deja num_nonnulls() = 0 y viola el
+      // CHECK pricelist_one_target (23514). ---
+      counted.supplierPricelists = await wipe(tx, "supplier_pricelists");
       // --- Categorías del comercio ---
       counted.vendorCategories = await wipe(tx, "vendor_categories");
       // --- Productos (cascada al resto) ---

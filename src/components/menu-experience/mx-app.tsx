@@ -120,6 +120,7 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
             vertical={vertical}
             azahar={isAzahar}
             ordering={effectiveOrdering}
+            vendor={canAddToOrder ? cartVendor : null}
             onOpenProduct={openById}
           />
         )}

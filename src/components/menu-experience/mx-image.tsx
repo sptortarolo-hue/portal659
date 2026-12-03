@@ -8,7 +8,7 @@ import { MxNoPhoto } from "./mx-no-photo";
  * Sin relleno aleatorio, sin emoji, sin ilustraciones. Lazy por defecto.
  */
 export function MxImage({
-  src, alt, name, className, eager = false, fit = "cover",
+  src, alt, name, className, eager = false, fit = "cover", category = null,
 }: {
   src?: string | null;
   alt?: string;
@@ -16,13 +16,14 @@ export function MxImage({
   className?: string;
   eager?: boolean;
   fit?: "cover" | "contain";
+  category?: string | null;
 }) {
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const clean = typeof src === "string" ? src.trim() : "";
 
   if (!clean || failed) {
-    return <MxNoPhoto name={name ?? alt ?? null} className={className} />;
+    return <MxNoPhoto name={name ?? alt ?? null} category={category} className={className} />;
   }
 
   return (

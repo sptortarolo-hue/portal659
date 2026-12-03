@@ -128,9 +128,9 @@ export function MxProductDetail({
 
         <div className="mx-sheet-media">
           {currentImg ? (
-            azahar ? <MxImage src={currentImg} name={product.name} alt={product.name} className="w-full h-full" eager /> : <ProductImage src={currentImg} name={product.name} category={product.category ?? null} vertical={vertical} alt={product.name} className="w-full h-full" eager />
+            azahar ? <MxImage src={currentImg} name={product.name} alt={product.name} category={product.category ?? null} className="w-full h-full" eager /> : <ProductImage src={currentImg} name={product.name} category={product.category ?? null} vertical={vertical} alt={product.name} className="w-full h-full" eager />
           ) : (
-            <MxNoPhoto name={product.name} />
+            <MxNoPhoto name={product.name} category={product.category ?? null} />
           )}
 
           {gallery.length > 1 && (

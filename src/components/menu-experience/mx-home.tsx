@@ -256,9 +256,9 @@ export function MxHome({
                 >
                   <div className="mx-feature-img">
                     {photo ? (
-                      azahar ? <MxImage src={photo} name={p.name} alt={p.name} className="w-full h-full" /> : <ProductImage src={photo} name={p.name} category={p.category} vertical={vertical} alt={p.name} className="w-full h-full" />
+                      azahar ? <MxImage src={photo} name={p.name} alt={p.name} category={p.category} className="w-full h-full" /> : <ProductImage src={photo} name={p.name} category={p.category} vertical={vertical} alt={p.name} className="w-full h-full" />
                     ) : (
-                      <MxNoPhoto name={p.name} />
+                      <MxNoPhoto name={p.name} category={p.category} />
                     )}
                     {!promo && recommended ? <span className="mx-card-badge">Recomendado</span> : null}
                     {promo ? <span className="mx-card-badge">Promo</span> : null}

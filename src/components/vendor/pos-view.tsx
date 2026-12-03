@@ -4,10 +4,11 @@
  * PosView — vista adicional "Mostrador POS" (densa/visual + atajos).
  *
  * NO agrega nada nuevo: reutiliza los mismos estados/handlers de `Mostrador`.
- * `productsGrid` ya trae barra de escaneo + buscador + categorías + catálogo
- * + alta rápida; `orderFooter` ya trae totales + cobro + pagos + fiscal +
- * `BankAccountPickerModal`; `saleDetailsFields` ya trae cliente. Aquí solo
- * cambia la disposición (densa, 2 columnas ~68/32, header + footer de estado).
+ * `scanAndCommandSlot` trae buscador/escáner + alta rápida y, en POS, la
+ * referencia de teclas en lugar del catálogo de tarjetas; `orderFooter` ya
+ * trae totales + cobro + pagos + fiscal + `BankAccountPickerModal`;
+ * `saleDetailsFields` ya trae cliente. Aquí solo cambia la disposición
+ * (densa, 2 columnas ~68/32, header + footer de estado).
  */
 import type { ReactNode } from "react";
 import { PosItemGrid, type PosLineItem } from "@/components/vendor/pos-item-grid";
@@ -34,10 +35,10 @@ export type PosSale = {
   kgReading?: boolean;
   onDiscount: () => void;
   onChangeQty: () => void;
-  productsGrid: ReactNode;
+  /** Buscador/escáner + (en POS) referencia de teclas; en clásico, catálogo. */
+  scanAndCommandSlot: ReactNode;
   saleDetailsFields: ReactNode;
   orderFooter: ReactNode;
-  showKeyboardHints?: boolean;
 };
 
 function money(n: number | null | undefined) {
@@ -101,7 +102,7 @@ export function PosView(s: PosSale) {
               Cambiar cantidad <span className="opacity-60">F8 ±</span>
             </button>
           </div>
-          <div className="min-h-0 flex-1 overflow-auto">{s.productsGrid}</div>
+          <div className="min-h-0 flex-1 overflow-auto">{s.scanAndCommandSlot}</div>
         </section>
 
         <aside className="flex min-w-0 flex-[3] flex-col gap-2 overflow-auto">
@@ -114,9 +115,6 @@ export function PosView(s: PosSale) {
         <span>Caja: {s.caja?.active ? "abierta" : s.caja?.requireOpenShift ? "cerrada" : "—"}</span>
         <span>Cajero: {s.cashierName || "—"}</span>
         <span>{s.online ? "🟢 En línea" : "🔴 Sin conexión"}{s.pendingSync > 0 ? ` · ${s.pendingSync} pend.` : ""}{s.pendingPrints > 0 ? ` · ${s.pendingPrints} impr.` : ""}</span>
-        {s.showKeyboardHints && (
-          <span className="hidden lg:inline">F2 cobrar · F4 nueva · F5 precio · Supr quitar · F8/± cant. · ↑↓ fila · Enter código</span>
-        )}
       </footer>
     </div>
   );

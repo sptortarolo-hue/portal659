@@ -49,6 +49,7 @@ import {
 import { MostradorViewSwitch } from "@/components/vendor/mostrador-view-switch";
 import { PosView } from "@/components/vendor/pos-view";
 import { PosPriceCheck } from "@/components/vendor/pos-price-check";
+import { PosShortcutsReference } from "@/components/vendor/pos-shortcuts-reference";
 import { readMostradorView, persistMostradorView, type MostradorView } from "@/lib/mostrador-view";
 import { useOnlineStatus, usePendingSyncCount, usePendingPrintsCount } from "@/hooks/use-online-status";
 
@@ -370,6 +371,15 @@ export function Mostrador({
     setView(v);
     persistMostradorView(v);
   }
+  const posMode = view === "pos";
+  // En POS las opciones de Descuento y Monto arrancan desplegadas y bien
+  // separadas; Giftcard queda cerrada. La vista clásica conserva sus estados.
+  useEffect(() => {
+    if (!posMode) return;
+    setDiscountOpen(true);
+    setManualOpen(true);
+    setGiftcardOpen(false);
+  }, [posMode]);
   useEffect(() => {
     fetch("/api/auth/me")
       .then((r) => r.json().catch(() => null))
@@ -2433,6 +2443,34 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
 
   if (loading) return <p className="text-sm text-muted-foreground">Cargando mostrador...</p>;
 
+  // Catálogo en tarjetas (vista clásica). En POS se reemplaza por la referencia
+  // de teclas rápidas, pero el buscador/escáner/alta rápida se mantienen.
+  const catalogCards = (
+    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2">
+      {filtered.map((p) => (
+        <ProductPickCard
+          key={p.id}
+          product={p}
+          hasModifiers={(modifiersMap[p.id] || []).length > 0}
+          isCombo={(comboMap[p.id] || []).length > 0}
+          comboMembers={comboMap[p.id]}
+          vertical={vendorVertical}
+          disabled={p.available === false || Number(p.price) === 0}
+          disabledLabel={Number(p.price) === 0 ? "Sin precio" : "Agotado"}
+          onAdd={() => {
+            if (p.available === false || Number(p.price) === 0) return;
+            if (Array.isArray((p as any).presentations) && (p as any).presentations.length > 0) {
+              setPresPicker(p);
+            } else {
+              add(p);
+            }
+          }}
+        />
+      ))}
+      {filtered.length === 0 && <p className="text-xs text-muted-foreground col-span-full text-center py-6">Sin productos</p>}
+    </div>
+  );
+
   const productsGrid = (
     <div className="space-y-2">
       {/* Buscador + categorías fijas arriba en mobile (debajo del header del dashboard) */}
@@ -2529,7 +2567,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             </div>
           </div>
         )}
-        {categories.length > 1 && (
+        {!posMode && categories.length > 1 && (
           <div className="flex gap-1.5 overflow-x-auto pb-1 pt-2 scrollbar-hide">
             <button
               onClick={() => setActiveCat(null)}
@@ -2552,35 +2590,13 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             ))}
           </div>
         )}
-        {products.length > 0 && !products.some((p) => (p as any).unit === "kg") && (
+        {!posMode && products.length > 0 && !products.some((p) => (p as any).unit === "kg") && (
           <p className="text-[11px] text-muted-foreground">
             Tip: marcá productos “Por peso” en el Catálogo para pesar con balanza o cargar kilos acá.
           </p>
         )}
       </div>
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2">
-        {filtered.map((p) => (
-          <ProductPickCard
-            key={p.id}
-            product={p}
-            hasModifiers={(modifiersMap[p.id] || []).length > 0}
-            isCombo={(comboMap[p.id] || []).length > 0}
-            comboMembers={comboMap[p.id]}
-            vertical={vendorVertical}
-            disabled={p.available === false || Number(p.price) === 0}
-            disabledLabel={Number(p.price) === 0 ? "Sin precio" : "Agotado"}
-            onAdd={() => {
-              if (p.available === false || Number(p.price) === 0) return;
-              if (Array.isArray((p as any).presentations) && (p as any).presentations.length > 0) {
-                setPresPicker(p);
-              } else {
-                add(p);
-              }
-            }}
-          />
-        ))}
-        {filtered.length === 0 && <p className="text-xs text-muted-foreground col-span-full text-center py-6">Sin productos</p>}
-      </div>
+      {posMode ? <PosShortcutsReference /> : catalogCards}
       {scanning && (
         <div className="fixed inset-0 z-[70] bg-black/80 flex flex-col items-center justify-center gap-3 p-4" onClick={stopScan}>
           <p className="text-white text-sm font-medium">Apuntá al código de barras</p>
@@ -2850,7 +2866,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     // Pie fijo: totales + Cobrar siempre visibles (desktop y sheet mobile).
     const orderFooter = (
       <>
-        <div className="space-y-1 pt-1">
+        <div className={posMode ? "space-y-2 pt-1" : "space-y-1 pt-1"}>
           {/* Total prominente (siempre visible) */}
           <div className="flex items-center justify-between">
             <span className="text-base font-semibold">Total</span>
@@ -2945,7 +2961,9 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
               )}
             </div>
           )}
-          {/* 3 desplegables independientes, uno al lado del otro */}
+          {/* 3 desplegables independientes. En clásico: pills. En POS: arrancan
+              abiertos (Descuento y Monto) con paneles separados por tono. */}
+          {!posMode && (
           <div className="flex flex-wrap gap-1.5 pt-1">
             <button
               type="button"
@@ -2969,8 +2987,19 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
               ＋ Monto {manualOpen ? "▲" : "▼"}
             </button>
           </div>
+          )}
           {giftcardOpen && (
-            <div className="mt-2 space-y-2">
+            <div className={posMode ? "mt-2 rounded-xl border border-[var(--ts-success)]/40 bg-[var(--ts-success)]/10 p-2.5" : "mt-2 space-y-2"}>
+              {posMode && (
+                <button
+                  type="button"
+                  onClick={() => setGiftcardOpen((v) => !v)}
+                  className="mb-1.5 flex w-full items-center justify-between gap-2 text-left text-[11px] font-semibold text-[var(--ts-success)]"
+                >
+                  🎁 Giftcard — desconta saldo de una tarjeta
+                  <span aria-hidden>{giftcardOpen ? "▲" : "▼"}</span>
+                </button>
+              )}
               <div className="flex gap-1.5">
                         <input
                           type="text"
@@ -3022,7 +3051,17 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                   )}
 
                 {discountOpen && (
-                  <div className="mt-2 space-y-2">
+                  <div id={posMode ? "pos-descuento" : undefined} className={posMode ? "mt-2 rounded-xl border border-[var(--ts-warning)]/40 bg-[var(--ts-warning)]/10 p-2.5" : "mt-2 space-y-2"}>
+                      {posMode && (
+                        <button
+                          type="button"
+                          onClick={() => setDiscountOpen((v) => !v)}
+                          className="mb-1.5 flex w-full items-center justify-between gap-2 text-left text-[11px] font-semibold text-[var(--ts-warning)]"
+                        >
+                          🏷️ Descuento — se aplica al total ($ o % y motivo)
+                          <span aria-hidden>{discountOpen ? "▲" : "▼"}</span>
+                        </button>
+                      )}
                       <div className="flex gap-1.5">
                         <div className="flex rounded-lg border border-input overflow-hidden flex-shrink-0">
                           {(["amount", "percent"] as const).map((k) => (
@@ -3071,7 +3110,17 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                   )}
 
                 {manualOpen && (
-                  <div className="mt-2 space-y-2">
+                  <div className={posMode ? "mt-2 rounded-xl border border-[var(--color-primary)]/40 bg-[var(--color-primary)]/10 p-2.5" : "mt-2 space-y-2"}>
+                      {posMode && (
+                        <button
+                          type="button"
+                          onClick={() => setManualOpen((v) => !v)}
+                          className="mb-1.5 flex w-full items-center justify-between gap-2 text-left text-[11px] font-semibold text-[var(--color-primary)]"
+                        >
+                          ＋ Monto manual — agrega una línea sin producto
+                          <span aria-hidden>{manualOpen ? "▲" : "▼"}</span>
+                        </button>
+                      )}
                       <div className="flex flex-wrap items-center gap-1.5">
                         <input
                           type="text"
@@ -3483,15 +3532,19 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     onPesar: readScaleInto,
     onRemove: (key: string) => { removeLine(key); setSelectedKey((cur) => (cur === key ? null : cur)); },
     kgReading: scaleReading,
-    onDiscount: () => setDiscountOpen((v) => !v),
+    onDiscount: () => {
+      setDiscountOpen(true);
+      window.requestAnimationFrame(() => {
+        document.getElementById("pos-descuento")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      });
+    },
     onChangeQty: () => {
       const line = selectedKey ? items.find((i) => posKeyOf(i) === selectedKey) : undefined;
       if (line && line.unit !== "kg" && selectedKey) changeQty(selectedKey, 1);
     },
-    productsGrid,
+    scanAndCommandSlot: productsGrid,
     saleDetailsFields,
     orderFooter,
-    showKeyboardHints: true,
   };
 
   return (

@@ -297,9 +297,10 @@
   max-height: 92dvh; overflow-y: auto; -webkit-overflow-scrolling: touch;
   box-shadow: 0 -18px 60px rgba(0,0,0,0.28);
   padding-bottom: env(safe-area-inset-bottom);
-  animation: mx-sheet-up 260ms ease;
+  opacity: 1;
+  animation: mx-sheet-up 260ms ease both;
 }
-@keyframes mx-sheet-up { from { transform: translateY(16px); opacity: 0.6; } to { transform: translateY(0); opacity: 1; } }
+@keyframes mx-sheet-up { from { transform: translateY(16px); } to { transform: translateY(0); } }
 @media (min-width: 640px) { .mx-azahar .mx-sheet, .mx-product-modal.mx-azahar .mx-sheet { border-radius: 24px; margin-bottom: 24px; } }
 
 .mx-azahar .mx-sheet-close,

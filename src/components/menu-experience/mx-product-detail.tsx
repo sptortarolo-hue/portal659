@@ -121,7 +121,7 @@ export function MxProductDetail({
       aria-label={product.name}
     >
       <div style={{ position: "absolute", inset: 0 }} onClick={onClose} aria-hidden="true" />
-      <div className="mx-sheet mx-fade-in">
+      <div className="mx-sheet">
         <button onClick={onClose} aria-label="Cerrar" className="mx-sheet-close">
           <X size={20} />
         </button>

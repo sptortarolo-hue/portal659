@@ -15,7 +15,7 @@ import { useCart, type CartVendor } from "@/lib/cart";
 type View = "home" | "menu" | "search";
 
 export function MxApp({ model, initialProductId }: { model: MxPublicModel; initialProductId?: string | null }) {
-  const { vendor, mx, products, sections, promos, categories, featuredIds, overrides, ordering, vertical, open, table, methods } = model;
+  const { vendor, mx, products, sections, promos, categories, featuredIds, overrides, ordering, vertical, open, table, methods, hours } = model;
   const [view, setView] = useState<View>("home");
   const [openProduct, setOpenProduct] = useState<any | null>(null);
   const { count: orderCount } = useCart();
@@ -27,6 +27,7 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
   const logoUrl = (vendor.logo_url as string | null) ?? (vendor.image_url as string | null) ?? null;
   const coverUrl = mx.brand.cover_url ?? (vendor.image_url as string | null) ?? null;
   const overridesTyped = overrides as Record<string, MxProductOverride>;
+  const isAzahar = String(vendor.slug ?? "").toLowerCase() === "azahar";
 
   const cartVendor: CartVendor = {
     id: String(vendor.id ?? ""),
@@ -56,28 +57,70 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
   function openById(p: any) { setOpenProduct(p); }
 
   return (
-    <MxRoot theme={mx.theme} template={mx.template} cardStyle={mx.cardStyle} density={mx.density} style={{ minHeight: "100dvh", paddingBottom: 96 }}>
-      {view === "home" ? (
-        <MxHome
-          mx={mx} vendorName={vendorName} rubro={rubro} logoUrl={logoUrl} coverUrl={coverUrl} vertical={vertical}
-          open={open} hoursText={null} promos={promos as any[]} featured={featured as any[]} featuredIds={featuredSet} overrides={overridesTyped}
-          ordering={ordering} onEnterMenu={goToMenu} onOpenProduct={openById}
-        />
-      ) : (
-        <MxExplore
-          sections={sections as any} categories={categories} featuredIds={featuredSet} overrides={overridesTyped}
-          modifiersByProduct={model.modifiersByProduct as any} variantsByProduct={model.variantsByProduct as any} imagesByProduct={model.imagesByProduct as any}
-          vertical={vertical} ordering={ordering} onOpenProduct={openById}
-        />
-      )}
+    <MxRoot
+      theme={mx.theme}
+      template={mx.template}
+      cardStyle={mx.cardStyle}
+      density={mx.density}
+      className={isAzahar ? "mx-azahar" : undefined}
+      style={{ minHeight: "100dvh", paddingBottom: 104 }}
+    >
+      <div className="mx-app-shell">
+        {view === "home" ? (
+          <MxHome
+            mx={mx}
+            vendorName={vendorName}
+            rubro={rubro}
+            logoUrl={logoUrl}
+            coverUrl={coverUrl}
+            vertical={vertical}
+            open={open}
+            hoursText={hours ?? mx.hoursOverride ?? null}
+            promos={promos as any[]}
+            featured={featured as any[]}
+            featuredIds={featuredSet}
+            overrides={overridesTyped}
+            ordering={ordering}
+            onEnterMenu={goToMenu}
+            onOpenProduct={openById}
+          />
+        ) : (
+          <MxExplore
+            sections={sections as any}
+            categories={categories}
+            featuredIds={featuredSet}
+            overrides={overridesTyped}
+            modifiersByProduct={model.modifiersByProduct as any}
+            variantsByProduct={model.variantsByProduct as any}
+            imagesByProduct={model.imagesByProduct as any}
+            vertical={vertical}
+            ordering={ordering}
+            onOpenProduct={openById}
+          />
+        )}
 
-      {table && <div style={{ position: "fixed", top: 8, left: "50%", transform: "translateX(-50%)", zIndex: 45, background: "var(--mx-primary)", color: "#fff", borderRadius: 999, padding: "4px 12px", fontSize: 12, fontWeight: 700 }}>Mesa {table.name}</div>}
+        {table && (
+          <div className="mx-table-pill" aria-live="polite">
+            Mesa {table.name}
+          </div>
+        )}
 
-      <MxBottomNav
-        view={view === "search" ? "search" : view}
-        onNavigate={(v) => { setView(v === "search" ? "menu" : v); if (v === "search") { window.scrollTo({ top: 0 }); const el = document.querySelector('input[aria-label="Buscar en el menú"]') as HTMLInputElement | null; setTimeout(() => el?.focus(), 50); } }}
-        ordering={ordering} orderCount={orderCount} mesa={!!table}
-      />
+        <MxBottomNav
+          view={view === "search" ? "search" : view}
+          onNavigate={(v) => {
+            setView(v === "search" ? "menu" : v);
+            if (v === "search") {
+              window.scrollTo({ top: 0 });
+              const el = document.querySelector('input[aria-label="Buscar en el menú"]') as HTMLInputElement | null;
+              setTimeout(() => el?.focus(), 50);
+            }
+          }}
+          ordering={ordering}
+          orderCount={orderCount}
+          mesa={!!table}
+          onOpenOrder={() => { /* el panel de pedido tiene su propio disparador */ }}
+        />
+      </div>
 
       {ordering && (
         <MxOrderPanel
@@ -97,7 +140,11 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
           modifiers={(model.modifiersByProduct[String(openProduct.id)] as any) || []}
           images={(model.imagesByProduct[String(openProduct.id)] as any) || []}
           override={overridesTyped[String(openProduct.id)] || null}
-          vertical={vertical} ordering={ordering} vendor={cartVendor} onClose={() => setOpenProduct(null)}
+          vertical={vertical}
+          ordering={ordering}
+          vendor={cartVendor}
+          azahar={isAzahar}
+          onClose={() => setOpenProduct(null)}
         />
       )}
     </MxRoot>

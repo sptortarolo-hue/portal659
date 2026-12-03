@@ -83,7 +83,9 @@ export function MxExplore({
     el?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  const catNames = (categories.length ? categories.map((c) => c.name) : sections.map((s) => s.name));
+  // Solo categorías con platos reales: `sections` viene del catálogo cargado.
+  // Las filas de `vendor_categories` sin productos no deben aparecer como filtro vacío.
+  const catNames = (sections.length ? sections.map((s) => s.name) : categories.map((c) => c.name));
 
   return (
     <div className="mx-menu-shell">

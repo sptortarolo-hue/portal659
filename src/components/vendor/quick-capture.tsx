@@ -300,12 +300,15 @@ export function QuickCapture({
         } else if (data?.label) {
           const f = data.label as ProductLabelFields;
           setLabel(f);
+          // Construir el nombre completo: Marca + Producto + Presentación
+          const parts = [f.brand, f.product_name, f.presentation].filter(Boolean);
+          const fullName = parts.join(" ").trim();
           setDraft((d) => ({
             ...d,
-            name: d.name.trim() || f.name || "",
+            name: d.name.trim() || fullName || "",
             price: d.price.trim() || (f.price != null ? String(f.price) : ""),
             sku: d.sku.trim() || f.code || "",
-            description: d.description.trim() || f.size || "",
+            description: d.description.trim() || f.description || f.size || "",
           }));
           if (f.code && isValidGtin(f.code)) void runLookup(f.code);
           checkExisting(f.code || "");
@@ -518,7 +521,7 @@ export function QuickCapture({
               )}
               {label && (
                 <p className="text-xs text-muted-foreground">
-                  Etiqueta: {label.name || "sin nombre"}
+                  Etiqueta: {[label.brand, label.product_name, label.presentation].filter(Boolean).join(" ").trim() || "sin nombre"}
                   {label.code ? ` · código ${label.code}` : ""}
                   {label.size ? ` · ${label.size}` : ""}
                   {label.price != null ? ` · precio impreso $${label.price}` : ""}

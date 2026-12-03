@@ -78,6 +78,17 @@ check("componente: costo solo con permiso", has("component", "canEditCost"));
 check("label: no inventa precio", has("label", "NO calcules ni sugieras un precio de venta"));
 check("label: no inventa dígitos", has("label", "No inventes dígitos"));
 check("label: usa los proveedores ya configurados", has("label", 'readImageJson(buffer, mimeType, PROMPT, "lab")'));
+// --- OCR con marca + producto + presentación ---
+check("label: campo brand en el tipo", has("label", "brand: string | null;"));
+check("label: campo product_name en el tipo", has("label", "product_name: string | null;"));
+check("label: campo presentation en el tipo", has("label", "presentation: string | null;"));
+check("label: campo description completo", has("label", "description: string | null;"));
+check("label: prompt pide marca por separado", has("label", "- brand: marca impresa en la etiqueta"));
+check("label: prompt pide producto sin marca", has("label", "- product_name: nombre del producto SIN la marca"));
+check("label: prompt pide presentación", has("label", "- presentation: presentación / contenido neto"));
+check("label: prompt pide descripción completa", has("label", "- description: descripción completa de la etiqueta"));
+check("componente: construye nombre completo", has("component", 'parts.join(" ").trim()'));
+check("componente: muestra nombre en etiqueta", has("component", '[label.brand, label.product_name, label.presentation].filter(Boolean).join(" ").trim()'));
 check("visión: helper genérico exportado", has("vision", "export async function readImageJson("));
 check("visión: facturas siguen con su prompt", has("vision", "callGemini(provider, buffer, mimeType)"));
 

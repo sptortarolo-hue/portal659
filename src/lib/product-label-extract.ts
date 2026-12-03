@@ -11,8 +11,14 @@ import { readImageJson } from "@/lib/invoice-extract";
 export type ProductLabelFields = {
   /** Código de barras leído (dígitos), o null si no se puede asegurar. */
   code: string | null;
-  name: string | null;
+  /** Marca impresa en la etiqueta (ej. "Nivea", "Colgate"). */
   brand: string | null;
+  /** Nombre del producto sin la marca (ej. "Crema hidratante", "Dentífrico"). */
+  product_name: string | null;
+  /** Presentación / contenido neto tal como figura ("250 ml", "500 g", "1 L"). */
+  presentation: string | null;
+  /** Descripción completa de la etiqueta: uso, beneficio, contenido, modo de uso, etc. */
+  description: string | null;
   /** Peso/volumen tal como figura ("500 g", "1 L"). */
   size: string | null;
   /** Precio impreso en la etiqueta, si aparece. NUNCA un precio sugerido. */
@@ -24,15 +30,18 @@ const PROMPT = `Sos un asistente que lee etiquetas de productos de comercios arg
 
 Extraé únicamente lo que se VE en la imagen:
 - code: todos los dígitos del código de barras impreso (EAN/UPC/GTIN), sin espacios ni guiones. Si no se lee con seguridad, null. No inventes dígitos.
-- name: nombre del producto tal como figura en la etiqueta (string o null).
-- brand: marca (string o null).
+- brand: marca impresa en la etiqueta (ej. "Nivea", "Colgate", "La Serenísima"), o null.
+- product_name: nombre del producto SIN la marca (ej. "Crema hidratante", "Dentífrico triple acción"), o null.
+- presentation: presentación / contenido neto tal como figura ("250 ml", "500 g", "1 L"), o null.
+- description: descripción completa de la etiqueta: uso, beneficio, contenido neto, ingredientes destacados, modo de uso, etc. Incluí todo lo que se lea de utilidad para el comprador, o null si no hay nada claro.
 - size: peso o volumen impreso, con unidad ("500 g", "1 L", "750 ml"), o null.
 - price: precio impreso en la etiqueta como número (por ejemplo "1.250,50" → 1250.5). Si no hay precio visible, null. NO calcules ni sugieras un precio de venta.
 - confidence: número entre 0 y 1 con tu confianza global en los datos leídos.
 
 REGLAS IMPORTANTES:
 - Si un campo no se lee claro, devolvé null y bajá confidence. Nunca completes con datos genéricos.
-- No incluyas ingredientes, fechas de vencimiento ni textos legales.
+- La marca y el nombre del producto van separados: no los mezcles.
+- No incluyas ingredientes completos, fechas de vencimiento ni textos legales.
 - Devolvé SOLO el JSON.`;
 
 function parseJsonLoose(raw: string): Record<string, unknown> | null {
@@ -76,8 +85,10 @@ export async function extractProductLabel(
   return {
     fields: {
       code,
-      name: str(obj.name),
       brand: str(obj.brand, 80),
+      product_name: str(obj.product_name, 160),
+      presentation: str(obj.presentation, 60),
+      description: str(obj.description, 1000),
       size: str(obj.size, 60),
       price,
       confidence: Number.isFinite(conf) ? Math.max(0, Math.min(1, conf)) : 0,

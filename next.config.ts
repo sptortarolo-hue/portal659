@@ -34,10 +34,13 @@ const nextConfig: NextConfig = {
           // Sin preload a propósito: activarlo es irreversible hasta que
           // todos los subdominios sirvan HTTPS limpio.
           { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
+          // camera=(self): Alta rápida / Mostrador escanean códigos con
+          // getUserMedia. Con la forma anterior el navegador rechazaba la
+          // cámara antes de pedir permiso, incluso desde la TWA.
           // geolocation=(self): el repartidor comparte ubicación desde el
           // navegador (delivery-board). El resto de las features no listadas
           // quedan con el default (permitidas).
-          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(self)" },
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(self)" },
           {
             key: "Content-Security-Policy-Report-Only",
             value: [

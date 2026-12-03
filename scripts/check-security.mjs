@@ -58,6 +58,10 @@ check(
   "next.config.ts geolocation=(self) (repartidor comparte ubicación)",
   nextConfig.includes("geolocation=(self)")
 );
+check(
+  "next.config.ts camera=(self) (escáner de códigos con cámara)",
+  nextConfig.includes("camera=(self)") && !nextConfig.includes("camera=()")
+);
 
 // --- 2. /api/seed bloqueado en prod ---------------------------------------
 const seed = read("src/app/api/seed/route.ts") || "";
@@ -122,7 +126,10 @@ for (const ep of [
 }
 const verifyLogin = read("src/app/api/auth/2fa/verify-login/route.ts") || "";
 check("verify-login firma sesión real (signAccessToken)", verifyLogin.includes("signAccessToken"));
-check("verify-login setea cookies de sesión", verifyLogin.includes('sb-access-token'));
+check(
+  "verify-login setea cookies de sesión",
+  verifyLogin.includes("setAuthSessionCookies") || verifyLogin.includes("sb-access-token")
+);
 
 // --- 6. CSP report endpoint ------------------------------------------------
 const cspReport = read("src/app/api/csp-report/route.ts") || "";

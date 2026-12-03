@@ -6,7 +6,7 @@
  * configurado (solo si el modelo soporta imágenes). La IA solo propone:
  * nada se guarda ciego.
  */
-import { recordLlmUsage, parseLlmUsage } from "@/lib/llm-accounting";
+import { recordLlmUsage, parseLlmUsage, type LlmUsageSource } from "@/lib/llm-accounting";
 
 export type ExtractedInvoiceItem = {
   description: string;
@@ -235,13 +235,13 @@ function normalizeParsed(parsed: unknown, raw: string): { extracted: ExtractedIn
   return { extracted, raw };
 }
 
-async function callGemini(provider: Provider, buffer: Buffer, mimeType: string): Promise<ExtractResult> {
+async function callGemini(provider: Provider, buffer: Buffer, mimeType: string, prompt: string = PROMPT): Promise<ExtractResult> {
   const body = {
     contents: [
       {
         parts: [
           { inlineData: { mimeType, data: buffer.toString("base64") } },
-          { text: PROMPT },
+          { text: prompt },
         ],
       },
     ],
@@ -282,7 +282,7 @@ async function callGemini(provider: Provider, buffer: Buffer, mimeType: string):
   return { ...normalizeParsed(parsed, candidateText), usage: json };
 }
 
-async function callOpenAI(provider: Provider, buffer: Buffer, mimeType: string): Promise<ExtractResult> {
+async function callOpenAI(provider: Provider, buffer: Buffer, mimeType: string, prompt: string = PROMPT): Promise<ExtractResult> {
   const dataUrl = `data:${mimeType};base64,${buffer.toString("base64")}`;
   const body = {
     model: provider.model,
@@ -293,7 +293,7 @@ async function callOpenAI(provider: Provider, buffer: Buffer, mimeType: string):
       {
         role: "user",
         content: [
-          { type: "text", text: PROMPT },
+          { type: "text", text: prompt },
           { type: "image_url", image_url: { url: dataUrl } },
         ],
       },
@@ -380,6 +380,52 @@ export async function extractInvoice(
     latencyMs: Date.now() - started,
   });
   throw lastError || new Error("No se pudo leer el comprobante");
+}
+
+/**
+ * Lectura genérica de una imagen con los mismos proveedores de visión.
+ * La usa la alta rápida de productos para OCR de etiquetas: devuelve el texto
+ * crudo (JSON esperado) y el proveedor que respondió. Nada se guarda acá.
+ */
+export async function readImageJson(
+  buffer: Buffer,
+  mimeType: string,
+  prompt: string,
+  source: LlmUsageSource
+): Promise<{ raw: string; usedProvider: string }> {
+  const providers = buildProviders();
+  const started = Date.now();
+  if (providers.length === 0) {
+    throw new Error("No hay proveedor de IA configurado (GEMINI_API_KEY/GROQ_API_KEY/OPENROUTER_API_KEY/LLM_API_KEY+LLM_VISION_MODEL)");
+  }
+  let lastError: Error | null = null;
+  for (const provider of providers) {
+    try {
+      const result =
+        provider.kind === "gemini"
+          ? await callGemini(provider, buffer, mimeType, prompt)
+          : await callOpenAI(provider, buffer, mimeType, prompt);
+      recordLlmUsage({
+        source, provider: provider.name, model: provider.model,
+        ...parseLlmUsage(result.usage, provider.name, provider.model),
+        success: true, latencyMs: Date.now() - started,
+        meta: { feature: "alta-rapida-etiquetas" },
+      });
+      return { raw: result.raw, usedProvider: provider.name };
+    } catch (e) {
+      lastError = e instanceof Error ? e : new Error(String(e));
+      console.warn("[readImageJson] proveedor falló", {
+        source, provider: provider.name, error: lastError.message.slice(0, 240),
+      });
+    }
+  }
+  recordLlmUsage({
+    source, provider: providers.at(-1)?.name || "desconocido",
+    model: providers.at(-1)?.model || "desconocido", success: false,
+    latencyMs: Date.now() - started,
+    meta: { feature: "alta-rapida-etiquetas" },
+  });
+  throw lastError || new Error("No se pudo leer la imagen");
 }
 
 // --- Matching de catálogo ---

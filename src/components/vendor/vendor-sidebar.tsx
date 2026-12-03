@@ -25,6 +25,7 @@ import {
   CalendarDays,
   Boxes,
   Image,
+  Camera,
   BookOpen,
   Share,
   Gift,
@@ -38,7 +39,7 @@ import { PanelUiSwitch } from "@/components/panel-ui/panel-ui-switch";
 import { StoreSwitcher, type OwnerStore } from "@/components/vendor/store-switcher";
 import { useState, useEffect, useCallback } from "react";
 
-type Tab = "hoy" | "config" | "menu" | "orders" | "pedidos" | "mostrador" | "history" | "comanda" | "analytics" | "pos" | "mesas" | "caja" | "gastos" | "clientes" | "reviews" | "recetas" | "fiscal" | "inventario" | "galeria" | "promos" | "tarjetas" | "pantalla" | "servicios" | "taller";
+type Tab = "hoy" | "config" | "menu" | "quick" | "orders" | "pedidos" | "mostrador" | "history" | "comanda" | "analytics" | "pos" | "mesas" | "caja" | "gastos" | "clientes" | "reviews" | "recetas" | "fiscal" | "inventario" | "galeria" | "promos" | "tarjetas" | "pantalla" | "servicios" | "taller";
 
 interface VendorSidebarProps {
   open: boolean;
@@ -393,6 +394,7 @@ export default function VendorSidebar({
         icon: isComercio || isModa ? ShoppingBag : UtensilsCrossed,
       });
     }
+    railItems.push({ tab: "quick", label: "Alta", title: "Alta rápida", icon: Camera });
     railItems.push({ tab: "config", label: "Config", title: "Configuracion", icon: Settings });
   }
   // ---- Contenido reutilizable ----
@@ -580,6 +582,7 @@ export default function VendorSidebar({
                   {openGroup === 'catalogo' && (
                     <div className="space-y-0.5 border-l-2 border-border/40 ml-3 pl-2">
                       <NavButton active={currentTab === "menu"} onClick={() => handleTab("menu")} icon={ShoppingBag} label="Catálogo" badge={menuCount} />
+                      <NavButton active={currentTab === "quick"} onClick={() => handleTab("quick")} icon={Camera} label="Alta rápida" />
                       <NavButton active={currentTab === "servicios"} onClick={() => handleTab("servicios")} icon={CalendarDays} label="Servicios" />
                       {canInventory && (
                         <NavButton active={currentTab === "inventario"} onClick={() => handleTab("inventario")} icon={Boxes} label="Inventario" />
@@ -766,6 +769,7 @@ export default function VendorSidebar({
                           suffix={item.tab === "menu" ? item.suffix?.(menuCount) : undefined}
                         />
                       ))}
+                      <NavButton active={currentTab === "quick"} onClick={() => handleTab("quick")} icon={Camera} label="Alta rápida" />
                       {canInventory && (
                         <NavButton active={currentTab === "inventario"} onClick={() => handleTab("inventario")} icon={Boxes} label="Inventario" />
                       )}

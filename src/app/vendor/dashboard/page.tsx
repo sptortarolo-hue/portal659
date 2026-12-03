@@ -37,6 +37,7 @@ import {
   Receipt,
   Boxes,
   Image,
+  Camera,
   BookOpen,
   Share,
   Gift,
@@ -79,6 +80,7 @@ import { VendorOrderHistory } from "@/components/dashboard/vendor-order-history"
 import { RecipeManager } from "@/components/dashboard/recipe-manager";
 import { ProductManager } from "@/components/dashboard/product-manager";
 import { MenuStudio } from "@/components/dashboard/menu-studio";
+import { QuickCapture } from "@/components/vendor/quick-capture";
 import { TvScreenManager } from "@/components/vendor/tv-screen-manager";
 import ComandaKDS from "@/components/dashboard/comanda-kds";
 import { playNewOrderAlert, resumeAudioContext, startTitleFlash, stopTitleFlash, startRepeatAlert, stopRepeatAlert } from "@/lib/sounds";
@@ -157,6 +159,7 @@ type Vendor = {
   food_cost_warn?: number | null;
   food_cost_bad?: number | null;
   accepts_online_orders?: boolean | null;
+  scale_label_config?: unknown;
   plan_id: string | null;
   plan_status: PlanStatus;
   plan_expires_at: string | null;
@@ -168,7 +171,7 @@ type Offer = DBProduct;
 
 type MenuCategory = { id: string; name: string; position: number };
 
-  type DashTab = "hoy" | "config" | "menu" | "orders" | "pedidos" | "mostrador" | "history" | "comanda" | "analytics" | "pos" | "mesas" | "caja" | "gastos" | "clientes" | "reviews" | "recetas" | "fiscal" | "inventario" | "galeria" | "promos" | "tarjetas" | "pantalla" | "servicios" | "taller";
+  type DashTab = "hoy" | "config" | "menu" | "quick" | "orders" | "pedidos" | "mostrador" | "history" | "comanda" | "analytics" | "pos" | "mesas" | "caja" | "gastos" | "clientes" | "reviews" | "recetas" | "fiscal" | "inventario" | "galeria" | "promos" | "tarjetas" | "pantalla" | "servicios" | "taller";
 
 /**
  * Segunda columna de Configuración en desktop (estilo Fudo): la usan todas
@@ -441,7 +444,7 @@ function VendorDashboardInner() {
   const dashDraftReady = useRef(false);
   const pendingOrderId = useRef<string | null>(null);
   const [bookingHighlight, setBookingHighlight] = useState<string | null>(null);
-  const VALID_TABS: DashTab[] = ["hoy", "config", "menu", "orders", "pedidos", "mostrador", "history", "comanda", "analytics", "pos", "mesas", "caja", "gastos", "clientes", "reviews", "recetas", "fiscal", "inventario", "promos", "tarjetas", "pantalla", "servicios", "taller"];
+  const VALID_TABS: DashTab[] = ["hoy", "config", "menu", "quick", "orders", "pedidos", "mostrador", "history", "comanda", "analytics", "pos", "mesas", "caja", "gastos", "clientes", "reviews", "recetas", "fiscal", "inventario", "promos", "tarjetas", "pantalla", "servicios", "taller"];
   useEffect(() => {
     if (dashDraftReady.current || !vendor?.id) return;
     dashDraftReady.current = true;
@@ -1400,6 +1403,20 @@ function VendorDashboardInner() {
   const stepOrder = flowSteps(orderFlowRetail);
 
   const effectivePlan = resolveVendorPlan(vendor, plans);
+
+  // Alta rápida: mismo formulario de escritura (`/api/vendor/offers`) en todos
+  // los verticales con catálogo. Se monta sola en el tab del menú lateral.
+  const quickCaptureContent = vendor ? (
+    <QuickCapture
+      vendorId={vendor.id}
+      offers={offers}
+      categories={categories}
+      scaleLabelConfig={vendor.scale_label_config}
+      canEditCost={effectivePlan.can("inventory") || (isGastro && effectivePlan.can("recipes"))}
+      onChanged={() => { loadData(); }}
+    />
+  ) : null;
+
   const overLimit =
     effectivePlan.maxProducts != null && offers.length > effectivePlan.maxProducts;
   const planBannerData = {
@@ -1801,7 +1818,8 @@ function VendorDashboardInner() {
   ).length;
 
   const tabTitle =
-    isService && tab === "orders" ? (isEstetica ? "Consultas" : "Presupuestos")
+    tab === "quick" ? "Alta rápida"
+    : isService && tab === "orders" ? (isEstetica ? "Consultas" : "Presupuestos")
     : isService && tab === "pos" ? "Turnos"
     : isService && tab === "taller" ? "Taller"
     : isService && tab === "caja" ? "Caja"
@@ -2104,7 +2122,9 @@ function VendorDashboardInner() {
           <TabErrorBoundary tab={tab || "dashboard"}>
           {isService ? (
             <div className="space-y-4">
-              {isHybrid && tab === "pedidos" ? (
+              {tab === "quick" ? (
+                <TabErrorBoundary tab="quick">{quickCaptureContent}</TabErrorBoundary>
+              ) : isHybrid && tab === "pedidos" ? (
                 <TabErrorBoundary tab="orders">{ordersContent}</TabErrorBoundary>
               ) : isHybrid && tab === "menu" ? (
                 <TabErrorBoundary tab="menu">
@@ -2252,6 +2272,9 @@ function VendorDashboardInner() {
             </div>
           ) : (
             <>
+              <div className={tab === "quick" ? "" : "hidden"}>
+                <TabErrorBoundary tab="quick">{quickCaptureContent}</TabErrorBoundary>
+              </div>
               <div className={tab === "config" ? "" : "hidden"}>
                 <div className="flex gap-4 items-start">
                   {/* Segunda columna de secciones (estilo Fudo): solo desktop.
@@ -2641,9 +2664,14 @@ function VendorDashboardInner() {
                         <Monitor className="h-5 w-5" />Mostrador
                       </button>
                       {!isEmployee && (
-                      <button onClick={() => { setTab("menu"); setMoreOpen(false); }} className={`flex items-center gap-2 p-3 rounded-xl border text-sm font-medium ${tab === "menu" ? "border-primary text-primary bg-primary/5" : "border-border bg-background"}`}>
-                        <ShoppingBag className="h-5 w-5" />Catálogo ({menuCount})
-                      </button>
+                        <>
+                          <button onClick={() => { setTab("menu"); setMoreOpen(false); }} className={`flex items-center gap-2 p-3 rounded-xl border text-sm font-medium ${tab === "menu" ? "border-primary text-primary bg-primary/5" : "border-border bg-background"}`}>
+                            <ShoppingBag className="h-5 w-5" />Catálogo ({menuCount})
+                          </button>
+                          <button onClick={() => { setTab("quick"); setMoreOpen(false); }} className={`flex items-center gap-2 p-3 rounded-xl border text-sm font-medium ${tab === "quick" ? "border-primary text-primary bg-primary/5" : "border-border bg-background"}`}>
+                            <Camera className="h-5 w-5" />Alta rápida
+                          </button>
+                        </>
                       )}
                       {!isEmployee && (
                       <button onClick={() => { setTab("servicios"); setMoreOpen(false); }} className={`flex items-center gap-2 p-3 rounded-xl border text-sm font-medium ${tab === "servicios" ? "border-primary text-primary bg-primary/5" : "border-border bg-background"}`}>
@@ -2690,10 +2718,15 @@ function VendorDashboardInner() {
               ) : (
                 <>
               {!isEmployee && (
-              <button onClick={() => { setTab("menu"); setMoreOpen(false); }} className={`flex items-center gap-2 p-3 rounded-xl border text-sm font-medium ${tab === "menu" ? "border-primary text-primary bg-primary/5" : "border-border bg-background"}`}>
-                {isModa ? <Shirt className="h-5 w-5" /> : isComercio ? <ShoppingBag className="h-5 w-5" /> : <Utensils className="h-5 w-5" />}
-                {isRetail ? "Catálogo" : "Menú"} ({menuCount})
-              </button>
+                <>
+                  <button onClick={() => { setTab("menu"); setMoreOpen(false); }} className={`flex items-center gap-2 p-3 rounded-xl border text-sm font-medium ${tab === "menu" ? "border-primary text-primary bg-primary/5" : "border-border bg-background"}`}>
+                    {isModa ? <Shirt className="h-5 w-5" /> : isComercio ? <ShoppingBag className="h-5 w-5" /> : <Utensils className="h-5 w-5" />}
+                    {isRetail ? "Catálogo" : "Menú"} ({menuCount})
+                  </button>
+                  <button onClick={() => { setTab("quick"); setMoreOpen(false); }} className={`flex items-center gap-2 p-3 rounded-xl border text-sm font-medium ${tab === "quick" ? "border-primary text-primary bg-primary/5" : "border-border bg-background"}`}>
+                    <Camera className="h-5 w-5" />Alta rápida
+                  </button>
+                </>
               )}
               {isComercio && !isEmployee && (
                 <button onClick={() => { setTab("galeria"); setMoreOpen(false); }} className={`flex items-center gap-2 p-3 rounded-xl border text-sm font-medium ${tab === "galeria" ? "border-primary text-primary bg-primary/5" : "border-border bg-background"}`}>

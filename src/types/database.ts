@@ -435,6 +435,8 @@ export type Product = {
   pack_size?: number | null;
   /** Código interno del producto (SKU/código de barras). Etiquetas + escáner de mostrador. */
   sku?: string | null;
+  /** PLU normalizado para etiquetas de balanza de medida variable. */
+  scale_plu?: string | null;
   /** Guía de talles por producto (moda): una línea por talle — "M: Pecho 96 cm". NULL = sin guía. */
   size_guide?: string | null;
   /** Proveedor habitual (inventario). NULL = sin asignar. */

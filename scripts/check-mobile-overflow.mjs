@@ -20,7 +20,7 @@ const PUBLIC_ROUTES = [
   "/tienda/las-empanadas-de-maria", "/carta/las-empanadas-de-maria",
   "/mis-pedidos", "/favoritos", "/perfil", "/privacidad", "/login", "/registro",
 ];
-const VENDOR_ROUTES = ["/vendor/dashboard", "/vendor/suscripcion", "/vendor/carta-qr", "/vendor/soporte"];
+const VENDOR_ROUTES = ["/vendor/dashboard", "/vendor/dashboard?tab=quick", "/vendor/suscripcion", "/vendor/carta-qr", "/vendor/soporte"];
 const ADMIN_ROUTES = [
   "/admin", "/admin/planes", "/admin/suscripciones", "/admin/comercios",
   "/admin/usuarios", "/admin/monitor", "/admin/config", "/admin/metricas",

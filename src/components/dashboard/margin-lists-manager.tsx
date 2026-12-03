@@ -37,6 +37,8 @@ export type OfferLike = {
   is_combo?: boolean | null;
   margin_list_id?: string | null;
   sku?: string | null;
+  /** Categoría del producto (para asignar toda una categoría a una lista). */
+  category?: string | null;
 };
 
 export type MarginList = {
@@ -265,6 +267,8 @@ export function MarginListsManager({
   const [assignSearch, setAssignSearch] = useState<Record<string, string>>({});
   const [openAssign, setOpenAssign] = useState<string | null>(null);
   const [assignBusy, setAssignBusy] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState<string | null>(null);
+  const [bulkMsg, setBulkMsg] = useState<Record<string, string>>({});
 
   const [previewList, setPreviewList] = useState<MarginList | null>(null);
   const [preview, setPreview] = useState<{
@@ -451,6 +455,49 @@ export function MarginListsManager({
       onChanged?.();
     } finally {
       setAssignBusy(null);
+    }
+  }
+
+  /** Asigna/quita TODOS los productos de una categoría, en lotes de 500 (tope de la API). */
+  async function bulkAssignCategory(list: MarginList, products: OfferLike[], mode: "assign" | "unassign") {
+    const ids = products.map((o) => o.id).filter(Boolean);
+    if (ids.length === 0) return;
+    const verb = mode === "assign" ? "Asignar" : "Quitar";
+    const note = mode === "assign"
+      ? ` a la lista “${list.name}”. Los que estaban en otra lista se moverán.`
+      : ` de la lista “${list.name}”.`;
+    if (!window.confirm(`${verb} ${ids.length} productos de esta categoría${note}\n\nDespués apretá “Recalcular” en la lista para aplicar el ${list.rule === "markup" ? "recargo" : "margen"} %.`)) return;
+
+    setBulkBusy(list.id);
+    setBulkMsg((m) => ({ ...m, [list.id]: "" }));
+    let updated = 0;
+    let error = "";
+    try {
+      for (let i = 0; i < ids.length; i += 500) {
+        const res = await fetch(`/api/vendor/margin-lists/${list.id}/assign`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ productIds: ids.slice(i, i + 500), mode }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          error = data.error || "No se pudo aplicar la categoría";
+          break;
+        }
+        updated += Number(data.updated) || 0;
+      }
+      setBulkMsg((m) => ({
+        ...m,
+        [list.id]: error
+          ? `⚠️ ${error} (se aplicaron ${updated} de ${ids.length})`
+          : `✓ ${updated} productos ${mode === "assign" ? "asignados" : "quitados"}. Recalculá la lista para aplicar el %.`,
+      }));
+      if (!error) {
+        onRefresh();
+        onChanged?.();
+      }
+    } finally {
+      setBulkBusy(null);
     }
   }
 
@@ -653,6 +700,9 @@ export function MarginListsManager({
                   onSearch={(v) => setAssignSearch((s) => ({ ...s, [list.id]: v }))}
                   onToggle={toggleAssign}
                   busyId={assignBusy}
+                  onBulk={bulkAssignCategory}
+                  bulkBusy={bulkBusy === list.id}
+                  bulkMsg={bulkMsg[list.id] ?? ""}
                 />
               )}
             </div>
@@ -790,6 +840,9 @@ function AssignPanel({
   onSearch,
   onToggle,
   busyId,
+  onBulk,
+  bulkBusy,
+  bulkMsg,
 }: {
   offers: OfferLike[];
   list: MarginList;
@@ -797,26 +850,83 @@ function AssignPanel({
   onSearch: (v: string) => void;
   onToggle: (list: MarginList, offer: OfferLike, checked: boolean) => void;
   busyId: string | null;
+  onBulk: (list: MarginList, products: OfferLike[], mode: "assign" | "unassign") => void;
+  bulkBusy: boolean;
+  bulkMsg: string;
 }) {
+  const [category, setCategory] = useState("");
   const q = search.trim().toLowerCase();
+
+  const categories = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const o of offers) {
+      const c = (o.category || "").trim();
+      if (c) counts.set(c, (counts.get(c) || 0) + 1);
+    }
+    return Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0], "es"));
+  }, [offers]);
+
+  const inCategory = useMemo(
+    () => (category ? offers.filter((o) => (o.category || "").trim() === category) : offers),
+    [offers, category]
+  );
   const filtered = useMemo(() => {
     const base = !q
-      ? offers
-      : offers.filter(
+      ? inCategory
+      : inCategory.filter(
           (o) => o.name.toLowerCase().includes(q) || (o.sku || "").toLowerCase().includes(q)
         );
     return base.slice(0, 200);
-  }, [offers, q]);
+  }, [inCategory, q]);
 
   return (
     <div className="mt-2 rounded-lg border border-border">
-      <div className="p-2 border-b border-border">
-        <Input
-          value={search}
-          onChange={(e) => onSearch(e.target.value)}
-          placeholder="Buscar producto…"
-          className="h-9"
-        />
+      <div className="p-2 border-b border-border space-y-2">
+        <div className="flex gap-2 flex-wrap">
+          <select
+            aria-label="Filtrar por categoría"
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            className="h-9 rounded-md border border-input bg-background px-2 text-sm max-w-full"
+          >
+            <option value="">Todas las categorías</option>
+            {categories.map(([c, n]) => (
+              <option key={c} value={c}>{c} ({n})</option>
+            ))}
+          </select>
+          <Input
+            value={search}
+            onChange={(e) => onSearch(e.target.value)}
+            placeholder="Buscar producto…"
+            className="h-9 flex-1 min-w-[140px]"
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={!category || bulkBusy || inCategory.length === 0}
+            onClick={() => onBulk(list, inCategory, "assign")}
+          >
+            {bulkBusy ? "Aplicando…" : `Asignar toda la categoría (${inCategory.length})`}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={!category || bulkBusy || inCategory.length === 0}
+            onClick={() => onBulk(list, inCategory, "unassign")}
+          >
+            Quitar toda la categoría
+          </Button>
+        </div>
+        {bulkMsg && <p className="text-[11px] text-muted-foreground">{bulkMsg}</p>}
+        {!category && (
+          <p className="text-[11px] text-muted-foreground">
+            Elegí una categoría para asignar todos sus productos de una sola vez.
+          </p>
+        )}
       </div>
       <div className="max-h-64 overflow-y-auto divide-y divide-border">
         {filtered.length === 0 ? (
@@ -832,7 +942,7 @@ function AssignPanel({
                 <input
                   type="checkbox"
                   checked={checked}
-                  disabled={busyId === o.id}
+                  disabled={busyId === o.id || bulkBusy}
                   onChange={(e) => onToggle(list, o, e.target.checked)}
                   className="h-4 w-4 accent-primary"
                 />
@@ -848,9 +958,9 @@ function AssignPanel({
           })
         )}
       </div>
-      {q === "" && offers.length > 200 && (
+      {filtered.length === 200 && inCategory.length > 200 && (
         <p className="p-2 text-[11px] text-muted-foreground border-t border-border">
-          Mostrando los primeros 200. Usá el buscador para el resto.
+          Mostrando los primeros 200 de {inCategory.length}. El botón “Asignar toda la categoría” incluye todos, no solo los visibles.
         </p>
       )}
     </div>

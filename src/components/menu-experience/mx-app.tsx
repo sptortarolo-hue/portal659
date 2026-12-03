@@ -31,11 +31,12 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
   const logoUrl = (vendor.logo_url as string | null) ?? (vendor.image_url as string | null) ?? null;
   const coverUrl = mx.brand.cover_url ?? (vendor.image_url as string | null) ?? null;
   const overridesTyped = overrides as Record<string, MxProductOverride>;
-  const mesaMethods = { pickup: false, delivery: false, mesa: true, mostrador: false };
-  const activeMethods = isAzahar ? mesaMethods : (methods ?? { pickup: true, delivery: true, mesa: false, mostrador: false });
-  // Azahar: pedido solo con QR de mesa válido. Sin mesa no hay carrito activo.
-  const effectiveOrdering = isAzahar ? ordering && !!table && activeMethods.mesa : ordering;
-  const canAddToOrder = effectiveOrdering && activeMethods.mesa && !!table;
+  const activeMethods = methods ?? { pickup: true, delivery: true, mesa: false, mostrador: true };
+  // Mesa y pedido sin mesero son canales independientes. El servidor vuelve a validar ambos.
+  const hasMesaTable = activeMethods.mesa && !!table;
+  const canOrderWithoutMesa = activeMethods.mostrador === true;
+  const effectiveOrdering = ordering && (hasMesaTable || canOrderWithoutMesa);
+  const canAddToOrder = effectiveOrdering;
 
   // Azahar: paleta propia (no naranja coral); el resto conserva su tema.
   const azaharTheme = isAzahar
@@ -81,8 +82,8 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
   return (
     <MxRoot
       theme={azaharTheme}
-      template={isAzahar ? "immersive-hybrid" : mx.template}
-      cardStyle={isAzahar ? "overlay" : mx.cardStyle}
+      template={mx.template}
+      cardStyle={mx.cardStyle}
       density={mx.density}
       className={isAzahar ? "mx-azahar" : undefined}
       style={{ minHeight: "100dvh", paddingBottom: "calc(96px + env(safe-area-inset-bottom))" }}
@@ -142,7 +143,7 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
           ordering={effectiveOrdering}
           orderCount={orderCount}
           mesa={!!table}
-          onOpenOrder={() => { /* el panel de pedido tiene su propio disparador */ }}
+          onOpenOrder={() => window.dispatchEvent(new Event("portal659:open-mx-order"))}
         />
       </div>
 
@@ -150,9 +151,9 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
         <MxOrderPanel
           vendor={{ id: cartVendor.id, slug: cartVendor.slug, storeName: cartVendor.storeName, whatsapp: cartVendor.whatsapp, vertical: cartVendor.vertical ?? null, hours: cartVendor.hours ?? null }}
           methods={activeMethods}
-          mesaName={table?.name ?? null}
-          tableId={table?.id ?? null}
-          tableToken={model.context?.tableToken ?? null}
+          mesaName={hasMesaTable ? table?.name ?? null : null}
+          tableId={hasMesaTable ? table?.id ?? null : null}
+          tableToken={hasMesaTable ? model.context?.tableToken ?? null : null}
           ordering={effectiveOrdering}
         />
       )}
@@ -168,6 +169,7 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
           ordering={effectiveOrdering}
           vendor={canAddToOrder ? cartVendor : null}
           azahar={isAzahar}
+          theme={azaharTheme}
           onClose={() => setOpenProduct(null)}
         />
       )}

@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
 import { ProductImage } from "@/components/product-image";
 import type { ProductModifier, ProductVariant } from "@/types/database";
-import type { MxProductOverride } from "@/lib/menu-experience";
+import type { MxProductOverride, MxTheme } from "@/lib/menu-experience";
+import { mxRootStyle } from "./mx-theme-engine";
 import { activeOptions, isTotalMode, effectiveOptionPrice } from "@/lib/modifier-select";
 import { dimSuffix } from "@/lib/variant-utils";
 import { MxPrice } from "./mx-price";
@@ -39,6 +41,7 @@ type Props = {
   onAdd?: () => void;
   onClose: () => void;
   azahar?: boolean;
+  theme: MxTheme;
 };
 
 /** Ficha inmersiva contextual. Preserva contexto (no navega profundo). */
@@ -54,6 +57,7 @@ export function MxProductDetail({
   onAdd,
   onClose,
   azahar = false,
+  theme,
 }: Props) {
   const gallery = useMemo(() => {
     const seen = new Set<string>();
@@ -66,6 +70,13 @@ export function MxProductDetail({
   }, [product.image_url, images, override?.heroImageUrl]);
 
   const [imgIdx, setImgIdx] = useState(0);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, []);
   const currentImg = gallery[imgIdx]?.image_url ?? (product.image_url ? String(product.image_url) : null);
 
   // Cerrar con Escape (accesibilidad).
@@ -95,10 +106,16 @@ export function MxProductDetail({
   function prevImg() { setImgIdx((i) => (i - 1 + gallery.length) % gallery.length); }
   function nextImg() { setImgIdx((i) => (i + 1) % gallery.length); }
 
-  return (
+  if (!mounted) return null;
+  return createPortal((
     <div
       className={`mx-root mx-product-modal${azahar ? " mx-azahar" : ""}`}
-      style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "flex-end", justifyContent: "center" }}
+      style={{
+        ...mxRootStyle(theme, "immersive-hybrid", "stacked"),
+        position: "fixed", inset: 0, zIndex: 10000, background: "rgba(0,0,0,0.55)",
+        display: "flex", alignItems: "flex-end", justifyContent: "center", width: "100vw", height: "100dvh",
+        minHeight: "100dvh", overflow: "hidden", color: "var(--mx-text)",
+      }}
       role="dialog"
       aria-modal="true"
       aria-label={product.name}
@@ -276,5 +293,5 @@ export function MxProductDetail({
         </div>
       </div>
     </div>
-  );
+  ), document.body);
 }

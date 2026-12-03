@@ -40,8 +40,7 @@ export function MxExplore({
 }: Props) {
   const [query, setQuery] = useState("");
   // `activeCat` resalta la sección visible; `filterCat` es el filtro elegido.
-  // El scroll-spy NO debe reducir el menú a una sola categoría.
-  const [, setActiveCat] = useState<string | null>(null);
+  const [activeCat, setActiveCat] = useState<string | null>(null);
   const [filterCat, setFilterCat] = useState<string | null>(null);
   const secRefs = useRef<Record<string, HTMLElement | null>>({});
 
@@ -51,7 +50,8 @@ export function MxExplore({
       .map((s) => ({
         name: s.name,
         items: (s.items || []).filter((p) => {
-          if (filterCat && norm(p.category) !== norm(filterCat)) return false;
+          const sectionMatchesCategory = filterCat != null && norm(s.name) === norm(filterCat);
+          if (filterCat && !sectionMatchesCategory && norm(p.category) !== norm(filterCat)) return false;
           if (!q) return true;
           return (
             norm(p.name).includes(q) ||
@@ -83,15 +83,20 @@ export function MxExplore({
 function scrollToSection(name: string | null) {
     setFilterCat(name);
     setActiveCat(name);
-    if (!name) { window.scrollTo({ top: 0, behavior: prefersReduced() ? "auto" : "smooth" }); return; }
-    const el = Object.values(secRefs.current).find((e) => e?.getAttribute("data-section") === name);
-    el?.scrollIntoView({ behavior: prefersReduced() ? "auto" : "smooth", block: "start" });
+    const reduced = prefersReduced();
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!name) { window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" }); return; }
+      const el = Object.values(secRefs.current).find((e) => norm(e?.getAttribute("data-section")) === norm(name));
+      el?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+    }));
   }
 
   // Solo categorías con platos reales: `sections` viene del catálogo cargado.
   // Las filas de `vendor_categories` sin productos no deben aparecer como filtro vacío.
   const catNames = (sections.length ? sections.map((s) => s.name) : categories.map((c) => c.name))
     .filter((n, i, arr) => arr.findIndex((x) => norm(x) === norm(n)) === i);
+  const activeKey = norm(filterCat ?? activeCat ?? "");
+  const isTodoActive = !filterCat && (!activeCat || !catNames.some((n) => norm(n) === activeKey));
 
   return (
     <div className="mx-menu-shell">
@@ -115,19 +120,27 @@ function scrollToSection(name: string | null) {
 
       {/* Categorías horizontales reales */}
       <nav className="mx-cats" aria-label="Categorías">
-        <button className={`mx-cat ${!filterCat ? "is-active" : ""}`} aria-current={!filterCat} onClick={() => scrollToSection(null)}>
+        <button className={`mx-cat ${isTodoActive ? "is-active" : ""}`} aria-current={isTodoActive} onClick={() => scrollToSection(null)}>
           Todo
+          <span className="mx-cat-count">{sections.reduce((n, s) => n + (s.items?.length || 0), 0)}</span>
         </button>
-        {catNames.map((name) => (
-          <button
-            key={name}
-            className={`mx-cat ${norm(filterCat) === norm(name) ? "is-active" : ""}`}
-            aria-current={norm(filterCat) === norm(name)}
-            onClick={() => scrollToSection(name)}
-          >
-            {name}
-          </button>
-        ))}
+        {catNames.map((name) => {
+          const count = sections.filter((s) => norm(s.name) === norm(name)).reduce((n, s) => n + (s.items?.length || 0), 0)
+            || sections.reduce((n, s) => n + (s.items || []).filter((p) => norm(p.category) === norm(name)).length, 0);
+          const active = activeKey === norm(name);
+          return (
+            <button
+              key={norm(name)}
+              className={`mx-cat ${active ? "is-active" : ""}`}
+              aria-current={active}
+              aria-label={`${name}, ${count} productos`}
+              onClick={() => scrollToSection(name)}
+            >
+              {name}
+              <span className="mx-cat-count">{count}</span>
+            </button>
+          );
+        })}
       </nav>
 
       <div className="mx-menu-content">
@@ -142,16 +155,39 @@ function scrollToSection(name: string | null) {
         ) : (
           filtered.map((s, si) => (
             <section
-              key={s.name + si}
+              key={`${s.name + si}-${norm(filterCat ?? "")}-${norm(query)}`}
               data-section={s.name}
               ref={(el) => { secRefs.current[s.name + si] = el; }}
               className="mx-section"
               aria-label={s.name}
             >
               <div className="mx-section-heading">
-                <h2>{s.name}</h2>
-                <span className="mx-section-count">{s.items.length}</span>
+                <div>
+                  {filterCat && <p className="mx-section-kicker">Categoría seleccionada</p>}
+                  <h2>{s.name}</h2>
+                </div>
+                <span className="mx-section-count">{s.items.length} {s.items.length === 1 ? "producto" : "productos"}</span>
               </div>
+              {filterCat && norm(filterCat) === norm(s.name) && (() => {
+                const spotlightPhoto = s.items.find((p) => p.image_url)?.image_url;
+                const spotlightName = s.items.find((p) => p.image_url)?.name || s.items[0]?.name;
+                return (
+                  <div className="mx-category-spotlight" aria-label={`Detalle de la categoría ${s.name}`}>
+                    <div className="mx-category-spotlight-media">
+                      {spotlightPhoto ? <MxImage src={String(spotlightPhoto)} name={String(spotlightName || s.name)} alt="" /> : <MxNoPhoto name={s.name} />}
+                    </div>
+                    <div className="mx-category-spotlight-copy">
+                      <span className="mx-section-kicker">Categoría</span>
+                      <h3>{s.name}</h3>
+                      <p>{s.items.length} {s.items.length === 1 ? "producto disponible" : "productos disponibles"}. Elegí uno para ver toda su información.</p>
+                      <ul className="mx-category-products" aria-label="Productos destacados de la categoría">
+                        {s.items.slice(0, 3).map((p) => <li key={String(p.id)}>{p.name}</li>)}
+                      </ul>
+                      <button type="button" className="mx-secondary-action" onClick={() => scrollToSection(null)}>Ver todo el menú</button>
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="mx-product-grid">
                 {s.items.map((p) => {

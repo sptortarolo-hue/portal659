@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { X, Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { useCart, type CartItem } from "@/lib/cart";
 import { cartLineTotal } from "@/lib/order-line";
@@ -20,7 +20,7 @@ type Props = {
 
 const money = (n: number) => `$${Number(n || 0).toLocaleString("es-AR")}`;
 
-/** Pedido de mesa (QR). No hay retiro, envío, mostrador ni checkout MP. */
+/** Pedido de mesa (QR) o pedido sin mesero. El servidor revalida método, precio y disponibilidad. */
 export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering }: Props) {
   const { items, total, count, setQty, removeItem, clear } = useCart();
   const [open, setOpen] = useState(false);
@@ -29,6 +29,7 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering }
   const [notes, setNotes] = useState("");
   const [payment, setPayment] = useState<"efectivo" | "transferencia" | "mercadopago" | "whatsapp">("efectivo");
   const [sending, setSending] = useState(false);
+  const isMesa = !!tableId;
   const [error, setError] = useState("");
   const [confirmed, setConfirmed] = useState<null | {
     orderId: string; total: number; trackToken?: string | null;
@@ -36,14 +37,20 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering }
     status?: string | null; method?: string | null;
   }>(null);
 
+  useEffect(() => {
+    const openOrder = () => setOpen(true);
+    window.addEventListener("portal659:open-mx-order", openOrder);
+    return () => window.removeEventListener("portal659:open-mx-order", openOrder);
+  }, []);
+
   const lines = useMemo(() => items, [items]);
   const subtotal = total;
   function keyOf(i: CartItem) { return JSON.stringify(i.modifiers || []); }
 
   async function submit() {
     setError("");
-    if (!ordering) { setError("Los pedidos por mesa no están habilitados."); return; }
-    if (!tableId) { setError("Pedí desde el QR de tu mesa. No encontramos la mesa."); return; }
+    if (!ordering) { setError("Los pedidos no están habilitados."); return; }
+    // Sin mesa QR también se puede pedir sin mesero.
     if (items.length === 0) { setError("Tu pedido está vacío."); return; }
     setSending(true);
 
@@ -59,8 +66,9 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering }
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           vendorSlug: vendor.slug,
-          tableId,
-          tableToken: tableToken ?? null,
+          mode: isMesa ? "mesa" : "mostrador",
+          tableId: isMesa ? tableId : null,
+          tableToken: isMesa ? tableToken ?? null : null,
           customerName: name.trim() || null,
           customerPhone: e164 ?? null,
           notes: notes.trim() || null,
@@ -77,7 +85,7 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering }
         orderNumber: data.orderNumber ?? null,
         pickupNumber: data.pickupNumber ?? null,
         status: "new",
-        method: "mesa",
+        method: isMesa ? "mesa" : "mostrador",
       });
       clear(); setOpen(false);
     } catch { setError("Sin conexión. Probá de nuevo."); }
@@ -101,7 +109,7 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering }
       )}
 
       {open && (
-        <div className="mx-root mx-order-modal" style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(0,0,0,.5)", display: "flex", alignItems: "flex-end", justifyContent: "center" }} role="dialog" aria-modal="true" aria-label="Pedido de mesa">
+        <div className="mx-root mx-order-modal" style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(0,0,0,.5)", display: "flex", alignItems: "flex-end", justifyContent: "center" }} role="dialog" aria-modal="true" aria-label={isMesa ? "Pedido de mesa" : "Pedido sin mesero"}>
           <div style={{ position: "absolute", inset: 0 }} onClick={() => setOpen(false)} aria-hidden="true" />
           <div className="mx-order-sheet" style={{ position: "relative", background: "var(--mx-background)", color: "var(--mx-text)", borderRadius: "20px 20px 0 0", maxWidth: 640, width: "100%", maxHeight: "92vh", overflowY: "auto", padding: "1rem 1.1rem 1.4rem" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
@@ -109,7 +117,7 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering }
               <button onClick={() => setOpen(false)} aria-label="Cerrar" style={{ borderRadius: 999, width: 36, height: 36, background: "var(--mx-surface)", border: 0 }}><X size={18} /></button>
             </div>
 
-            <p className="mx-muted" style={{ fontSize: 12, marginBottom: 8 }}>Pedido de mesa. El precio y la disponibilidad se revalidan al confirmar.</p>
+            <p className="mx-muted" style={{ fontSize: 12, marginBottom: 8 }}>{isMesa ? "Pedido para tu mesa." : "Pedido sin mesero; el local lo prepara para vos."} El precio y la disponibilidad se revalidan al confirmar.</p>
 
             {lines.length === 0 ? <p className="mx-muted" style={{ padding: "1rem 0" }}>Sin ítems.</p> : lines.map((i, idx) => (
               <div key={i.offerId + keyOf(i) + idx} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "8px 0", borderBottom: "1px solid color-mix(in srgb, var(--mx-text) 10%, transparent)" }}>
@@ -133,7 +141,7 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering }
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Tu nombre (opcional)" aria-label="Tu nombre" style={{ padding: "0.6rem 0.7rem", borderRadius: 10, border: "1px solid color-mix(in srgb, var(--mx-text) 14%, transparent)", background: "var(--mx-surface)", color: "var(--mx-text)" }} />
               <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Celular (opcional)" inputMode="tel" aria-label="Celular" style={{ padding: "0.6rem 0.7rem", borderRadius: 10, border: "1px solid color-mix(in srgb, var(--mx-text) 14%, transparent)", background: "var(--mx-surface)", color: "var(--mx-text)" }} />
               <select value={payment} onChange={(e) => setPayment(e.target.value as typeof payment)} aria-label="Medio de pago" style={{ padding: "0.6rem 0.7rem", borderRadius: 10, border: "1px solid color-mix(in srgb, var(--mx-text) 14%, transparent)", background: "var(--mx-surface)", color: "var(--mx-text)" }}>
-                <option value="efectivo">Efectivo en la mesa</option>
+                <option value="efectivo">{isMesa ? "Efectivo en la mesa" : "Efectivo"}</option>
                 <option value="transferencia">Transferencia</option>
                 <option value="mercadopago">Mercado Pago</option>
                 <option value="whatsapp">Coordinar por WhatsApp</option>
@@ -144,7 +152,7 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering }
             {error && <p style={{ color: "#e11d48", fontSize: 13, marginTop: 8 }} role="alert">{error}</p>}
 
             <button onClick={submit} disabled={sending || items.length === 0} className="mx-bg-primary mx-order-trigger" style={{ marginTop: 12, width: "100%", padding: "0.9rem", borderRadius: 14, fontWeight: 700, border: 0, cursor: sending ? "wait" : "pointer", opacity: sending || items.length === 0 ? 0.6 : 1 }}>
-              {sending ? "Enviando…" : "Confirmar pedido a la mesa"}
+              {sending ? "Enviando…" : isMesa ? "Confirmar pedido a la mesa" : "Confirmar pedido sin mesero"}
             </button>
             <p className="mx-muted" style={{ fontSize: 11, marginTop: 8, textAlign: "center" }}>El local revalida precio y disponibilidad.{mesaName ? ` Mesa ${mesaName}.` : ""}</p>
           </div>

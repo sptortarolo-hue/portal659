@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/admin-utils";
-import { queryOne, queryMany, query, withTransaction, hasTable, type Tx } from "@/lib/db";
+import { queryOne, queryMany, query, withTransaction, hasTable, hasColumn, type Tx } from "@/lib/db";
 
 export async function GET(
   request: Request,
@@ -45,17 +45,18 @@ export async function POST(
   request: Request,
   ctx: { params: Promise<{ id: string }> }
 ) {
-  if (!(await isAdmin(request))) {
-    return NextResponse.json({ error: "No autorizado" }, { status: 403 });
+  const admin = await isAdmin(request).catch(() => false);
+  if (!admin) {
+    return NextResponse.json({ ok: false, error: "No autorizado" }, { status: 403 });
   }
 
   const { id } = await ctx.params;
   if (!id) {
-    return NextResponse.json({ error: "ID requerido" }, { status: 400 });
+    return NextResponse.json({ ok: false, error: "ID requerido" }, { status: 400 });
   }
 
-  const body = await request.json();
-  const action = body?.action;
+  const body = await request.json().catch(() => ({}));
+  const action = (body as { action?: string })?.action;
 
   // Inicializar datos de prueba (hand-over "llave en mano").
   //
@@ -157,8 +158,14 @@ export async function POST(
       return NextResponse.json({ error: "Comercio no encontrado" }, { status: 404 });
     }
 
+    let currentStep = "";
+
     const wipe = async (tx: Tx, table: string): Promise<number> => {
+      currentStep = `wipe:${table}`;
       if (!(await hasTable(tx, table))) return 0;
+      // hasTable no basta: pedir si existe la columna antes de DELETE
+      // (una tabla sin `vendor_id` abortaría la tx con 42703).
+      if (!(await hasColumn(tx, table, "vendor_id"))) return 0;
       const rows = await tx.query<Record<string, unknown>>(
         `DELETE FROM public.${table} WHERE vendor_id = $1 RETURNING 1`,
         [id]
@@ -168,7 +175,9 @@ export async function POST(
 
     // Borra filas de `table` cuyo product_id pertenece al comercio.
     const wipeByProducts = async (tx: Tx, table: string): Promise<number> => {
+      currentStep = `wipeByProducts:${table}`;
       if (!(await hasTable(tx, table))) return 0;
+      if (!(await hasColumn(tx, table, "product_id"))) return 0;
       const rows = await tx.query<Record<string, unknown>>(
         `DELETE FROM public.${table}
          WHERE product_id IN (SELECT id FROM public.products WHERE vendor_id = $1)
@@ -180,7 +189,11 @@ export async function POST(
 
     // Borra filas de `table` cuyo group_id pertenece a un volume_group del comercio.
     const wipeByVolumeGroups = async (tx: Tx, table: string): Promise<number> => {
+      currentStep = `wipeByVolumeGroups:${table}`;
       if (!(await hasTable(tx, table))) return 0;
+      if (!(await hasColumn(tx, table, "group_id"))) return 0;
+      if (!(await hasTable(tx, "volume_groups"))) return 0;
+      if (!(await hasColumn(tx, "volume_groups", "vendor_id"))) return 0;
       const rows = await tx.query<Record<string, unknown>>(
         `DELETE FROM public.${table}
          WHERE group_id IN (SELECT id FROM public.volume_groups WHERE vendor_id = $1)
@@ -190,6 +203,7 @@ export async function POST(
       return Array.isArray(rows) ? rows.length : 0;
     };
 
+    try {
     const result = await withTransaction(async (tx) => {
       const counted: Record<string, number> = {};
 
@@ -222,9 +236,26 @@ export async function POST(
     });
 
     return NextResponse.json({ ok: true, ...result });
+    } catch (e) {
+      const err = e as { message?: string; code?: string; detail?: string; hint?: string; table?: string; constraint?: string };
+      const message = e instanceof Error ? e.message : (err?.message ?? String(e));
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `No se pudo borrar el catálogo${err?.code ? ` (${err.code})` : ""}: ${message}`,
+          step: currentStep || null,
+          code: err?.code ?? null,
+          detail: err?.detail ?? null,
+          hint: err?.hint ?? null,
+          table: err?.table ?? null,
+          constraint: err?.constraint ?? null,
+        },
+        { status: 500 }
+      );
+    }
   }
 
-  return NextResponse.json({ error: "Acción desconocida" }, { status: 400 });
+  return NextResponse.json({ ok: false, error: "Acción desconocida" }, { status: 400 });
 }
 
 export async function PATCH(

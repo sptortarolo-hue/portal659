@@ -143,16 +143,16 @@ export default function AdminComercioDetailPage() {
   async function deleteCatalog() {
     if (
       !confirm(
-        `¿Borrar TODO el catálogo de "${vendor?.store_name}"?\\n\\n` +
-          `• Productos y sus fotos\\n• Variantes (color/talle)\\n• Modificadores y grupos\\n` +
-          `• Combos\\n• Categorías del comercio\\n• Grupos de volumen y listas de margen\\n` +
+        `¿Borrar TODO el catálogo de "${vendor?.store_name}"?\n\n` +
+          `• Productos y sus fotos\n• Variantes (color/talle)\n• Modificadores y grupos\n` +
+          `• Combos\n• Categorías del comercio\n• Grupos de volumen y listas de margen\n` +
           `• Lotes de envasado y escandallos ligados`
       )
     )
       return;
     if (
       !confirm(
-        "Esta acción es definitiva y no se puede deshacer.\\n\\n" +
+        "Esta acción es definitiva y no se puede deshacer.\n\n" +
           "Se CONSERVAN los pedidos históricos (sus ítems referencian productos ya borrados), " +
           "servicios, equipo de trabajo, sedes, caja y el plan del comercio. ¿Continuar?"
       )
@@ -165,8 +165,10 @@ export default function AdminComercioDetailPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "reset_catalog" }),
       });
-      const data = await res.json();
-      if (data.ok) {
+      // El servidor siempre devuelve JSON; tolerar respuesta no-JSON sin tragar el error real.
+      let data: any = {};
+      try { data = await res.json(); } catch { data = {}; }
+      if (res.ok && data.ok) {
         setMsg(
           `Catálogo borrado: ${data.products ?? 0} producto(s), ${data.vendorCategories ?? 0} categoría(s), ` +
             `${data.modifierGroups ?? 0} grupo(s) de modificadores, ${data.productVariants ?? 0} variante(s), ` +
@@ -175,10 +177,19 @@ export default function AdminComercioDetailPage() {
         );
         load();
       } else {
-        setMsg(data.error || "No se pudo borrar el catálogo");
+        const detail = [
+          data.error || `No se pudo borrar el catálogo (HTTP ${res.status})`,
+          data.step ? `paso: ${data.step}` : null,
+          data.table ? `tabla: ${data.table}` : null,
+          data.constraint ? `restricción: ${data.constraint}` : null,
+          data.detail ? `detalle: ${data.detail}` : null,
+        ].filter(Boolean).join(" · ");
+        setMsg(detail);
+        console.error("reset_catalog failed", { status: res.status, data });
       }
-    } catch {
-      setMsg("Error al borrar el catálogo");
+    } catch (e) {
+      setMsg(`Error al borrar el catálogo${e instanceof Error && e.message ? `: ${e.message}` : ""}`);
+      console.error("reset_catalog request failed", e);
     } finally {
       setDeletingCatalog(false);
     }

@@ -22,17 +22,34 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
 
   const featuredSet = useMemo(() => new Set(featuredIds), [featuredIds]);
   const featured = useMemo(() => products.filter((p) => featuredSet.has(String(p.id))), [products, featuredSet]);
-  const vendorName = String(vendor.store_name ?? vendor.slug ?? "");
+  const slug = String(vendor.slug ?? "").toLowerCase();
+  const isAzahar = slug === "azahar";
+  const dbName = String(vendor.store_name ?? vendor.slug ?? "");
+  // Azahar: identidad propia; el resto usa la configuración del comercio.
+  const vendorName = isAzahar ? "Azahar Café ConSentido" : dbName;
   const rubro = rubroLabel(vendor.category as string | null) ?? verticalDisplayName(vertical);
   const logoUrl = (vendor.logo_url as string | null) ?? (vendor.image_url as string | null) ?? null;
   const coverUrl = mx.brand.cover_url ?? (vendor.image_url as string | null) ?? null;
   const overridesTyped = overrides as Record<string, MxProductOverride>;
-  const isAzahar = String(vendor.slug ?? "").toLowerCase() === "azahar";
   const mesaMethods = { pickup: false, delivery: false, mesa: true, mostrador: false };
   const activeMethods = isAzahar ? mesaMethods : (methods ?? { pickup: true, delivery: true, mesa: false, mostrador: false });
   // Azahar: pedido solo con QR de mesa válido. Sin mesa no hay carrito activo.
   const effectiveOrdering = isAzahar ? ordering && !!table && activeMethods.mesa : ordering;
   const canAddToOrder = effectiveOrdering && activeMethods.mesa && !!table;
+
+  // Azahar: paleta propia (no naranja coral); el resto conserva su tema.
+  const azaharTheme = isAzahar
+    ? {
+        ...mx.theme,
+        mode: "light" as const,
+        primary: "#382820",
+        accent: "#C87559",
+        background: "#F7F3EC",
+        surface: "#FFFEFB",
+        text: "#382820",
+        muted: "#796455",
+      }
+    : mx.theme;
 
   const cartVendor: CartVendor = {
     id: String(vendor.id ?? ""),
@@ -58,17 +75,17 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
     }
   }, [initialProductId, products]);
 
-  function goToMenu() { setView("menu"); window.scrollTo({ top: 0, behavior: "smooth" }); }
+  function goToMenu() { setView("menu"); const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches; window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" }); }
   function openById(p: any) { setOpenProduct(p); }
 
   return (
     <MxRoot
-      theme={mx.theme}
+      theme={azaharTheme}
       template={isAzahar ? "immersive-hybrid" : mx.template}
       cardStyle={isAzahar ? "overlay" : mx.cardStyle}
       density={mx.density}
       className={isAzahar ? "mx-azahar" : undefined}
-      style={{ minHeight: "100dvh", paddingBottom: 104 }}
+      style={{ minHeight: "100dvh", paddingBottom: "calc(96px + env(safe-area-inset-bottom))" }}
     >
       <div className="mx-app-shell">
         {view === "home" ? (
@@ -100,6 +117,7 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
             variantsByProduct={model.variantsByProduct as any}
             imagesByProduct={model.imagesByProduct as any}
             vertical={vertical}
+            azahar={isAzahar}
             ordering={effectiveOrdering}
             onOpenProduct={openById}
           />

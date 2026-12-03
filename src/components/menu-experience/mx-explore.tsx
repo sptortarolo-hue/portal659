@@ -1,11 +1,13 @@
 "use client";
 
 import { useMemo, useState, useEffect, useRef } from "react";
-import { Search, X } from "lucide-react";
+import { Search, X, ArrowRight } from "lucide-react";
 import { ProductImage } from "@/components/product-image";
 import type { MxProductOverride } from "@/lib/menu-experience";
 import { isValidPromo } from "@/lib/promo";
 import { MxPrice } from "./mx-price";
+import { MxNoPhoto } from "./mx-no-photo";
+import { MxImage } from "./mx-image";
 
 type Section = { name: string; items: any[] };
 
@@ -18,6 +20,7 @@ type Props = {
   variantsByProduct: Record<string, unknown[]>;
   imagesByProduct: Record<string, unknown[]>;
   vertical?: string | null;
+  azahar?: boolean;
   ordering?: boolean;
   onOpenProduct: (product: any) => void;
 };
@@ -32,13 +35,13 @@ export function MxExplore({
   featuredIds,
   overrides,
   vertical,
-  ordering,
+  azahar = false,
   onOpenProduct,
 }: Props) {
   const [query, setQuery] = useState("");
   // `activeCat` resalta la sección visible; `filterCat` es el filtro elegido.
   // El scroll-spy NO debe reducir el menú a una sola categoría.
-  const [activeCat, setActiveCat] = useState<string | null>(null);
+  const [, setActiveCat] = useState<string | null>(null);
   const [filterCat, setFilterCat] = useState<string | null>(null);
   const secRefs = useRef<Record<string, HTMLElement | null>>({});
 
@@ -75,17 +78,20 @@ export function MxExplore({
     return () => obs.disconnect();
   }, [filtered]);
 
-  function scrollToSection(name: string | null) {
+  function prefersReduced() { return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
+
+function scrollToSection(name: string | null) {
     setFilterCat(name);
     setActiveCat(name);
-    if (!name) { window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    if (!name) { window.scrollTo({ top: 0, behavior: prefersReduced() ? "auto" : "smooth" }); return; }
     const el = Object.values(secRefs.current).find((e) => e?.getAttribute("data-section") === name);
-    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+    el?.scrollIntoView({ behavior: prefersReduced() ? "auto" : "smooth", block: "start" });
   }
 
   // Solo categorías con platos reales: `sections` viene del catálogo cargado.
   // Las filas de `vendor_categories` sin productos no deben aparecer como filtro vacío.
-  const catNames = (sections.length ? sections.map((s) => s.name) : categories.map((c) => c.name));
+  const catNames = (sections.length ? sections.map((s) => s.name) : categories.map((c) => c.name))
+    .filter((n, i, arr) => arr.findIndex((x) => norm(x) === norm(n)) === i);
 
   return (
     <div className="mx-menu-shell">
@@ -127,7 +133,8 @@ export function MxExplore({
       <div className="mx-menu-content">
         {filtered.length === 0 ? (
           <div className="mx-empty">
-            <p>Sin resultados{query ? ` para “${query}”` : ""}.</p>
+            <p className="mx-empty-title">Sin resultados{query ? ` para “${query}”` : ""}</p>
+            <p className="mx-muted">Probá con otra palabra o volvé a ver todo el menú.</p>
             <button className="mx-secondary-action" onClick={() => { setQuery(""); setFilterCat(null); setActiveCat(null); }}>
               Ver todo el menú
             </button>
@@ -147,35 +154,34 @@ export function MxExplore({
               </div>
 
               <div className="mx-product-grid">
-                {s.items.map((p, i) => {
+                {s.items.map((p) => {
                   const ov = overrides[String(p.id)] || null;
                   const featured = featuredIds.has(String(p.id)) || ov?.recommended === true;
                   const promo = isValidPromo({ price: p.price, promo_price: p.promo_price });
                   const available = p.available !== false;
+                  const photo = ov?.heroImageUrl || p.image_url;
+                  const desc = typeof p.description === "string" ? p.description.trim() : "";
                   return (
                     <button
                       key={p.id}
-                      className="mx-card mx-product-card mx-fade-up"
-                      style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}
+                      className="mx-card mx-product-card"
                       onClick={() => onOpenProduct(p)}
                       aria-label={`Ver ${p.name}`}
                     >
                       <div className="mx-card-img mx-product-media">
-                        <ProductImage src={ov?.heroImageUrl || p.image_url} name={p.name} category={p.category} vertical={vertical} alt={p.name} className="w-full h-full" />
+                        {photo ? (
+                          azahar ? <MxImage src={photo} name={p.name} alt={p.name} className="w-full h-full" /> : <ProductImage src={photo} name={p.name} category={p.category} vertical={vertical} alt={p.name} className="w-full h-full" />
+                        ) : (
+                          <MxNoPhoto name={p.name} />
+                        )}
                         {!available && <span className="mx-card-badge mx-card-badge-muted">Agotado</span>}
                         {available && promo && <span className="mx-card-badge">Promo</span>}
                         {available && !promo && featured && <span className="mx-card-badge">Recomendado</span>}
-                        {available && !promo && !featured && ov?.badge && <span className="mx-card-badge">{ov.badge}</span>}
+                        {available && !promo && !featured && ov?.badge ? <span className="mx-card-badge">{ov.badge}</span> : null}
                       </div>
                       <div className="mx-product-body">
-                        <div className="mx-product-meta">
-                          <span className={`mx-availability ${available ? "is-available" : "is-sold"}`}>
-                            {available ? "Disponible" : "No disponible"}
-                          </span>
-                          {p.category && <span className="mx-product-category">{p.category}</span>}
-                        </div>
                         <p className="mx-product-name">{p.name}</p>
-                        {p.description && <p className="mx-product-desc">{p.description}</p>}
+                        {desc && <p className="mx-product-desc">{desc}</p>}
                         <div className="mx-product-footer">
                           <MxPrice
                             price={p.price ?? null}
@@ -186,7 +192,8 @@ export function MxExplore({
                             size="sm"
                           />
                           <span className="mx-product-action" aria-hidden="true">
-                            {ordering ? "Agregar" : "Ver"}
+                            Ver
+                            <ArrowRight size={13} aria-hidden="true" />
                           </span>
                         </div>
                       </div>

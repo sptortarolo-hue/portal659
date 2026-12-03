@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Clock3 } from "lucide-react";
 import { ProductImage } from "@/components/product-image";
 import type { MenuExperienceConfig, MxProductOverride } from "@/lib/menu-experience";
 import { isValidPromo } from "@/lib/promo";
 import { MxPrice } from "./mx-price";
+import { MxNoPhoto } from "./mx-no-photo";
+import { MxImage } from "./mx-image";
 import { resolveMxVideo } from "@/lib/mx-video";
 import { parseWeeklyHours, todayWeekDay } from "@/lib/open-hours";
 
@@ -38,6 +40,12 @@ function useReducedMotion() {
     return () => mq.removeEventListener?.("change", on);
   }, []);
   return reduced;
+}
+
+/** Producto destacado con fotografía real disponible en el catálogo. */
+function hasRealPhoto(p: any, ov: MxProductOverride | null): boolean {
+  const src = ov?.heroImageUrl || p?.image_url;
+  return typeof src === "string" && src.trim() !== "";
 }
 
 export function MxHome({
@@ -77,7 +85,7 @@ export function MxHome({
       raf = requestAnimationFrame(() => {
         const rect = heroRef.current?.getBoundingClientRect();
         if (!rect) return;
-        const offset = Math.max(-30, Math.min(30, -rect.top * 0.06));
+        const offset = Math.max(-24, Math.min(24, -rect.top * 0.05));
         el.style.setProperty("--mx-parallax", `${offset}px`);
       });
     }
@@ -94,59 +102,67 @@ export function MxHome({
     return today ? `Hoy ${today.text}` : hoursText;
   })();
 
-  const featuredItems = (featured.length ? featured : promos).slice(0, 10);
-  const promoItems = promos.filter((p) => isValidPromo({ price: p.promo_price != null ? p.price : p.price, promo_price: p.promo_price })).slice(0, 10);
-  const railItems = (featuredItems.length ? featuredItems : promoItems);
+  // Sección destacados: fotografía real disponible en el catálogo.
+  const railItems = useMemo(() => {
+    const pool = featured.length ? featured : promos;
+    const withPhoto = pool.filter((p) => hasRealPhoto(p, overrides[String(p.id)] || null));
+    return withPhoto.slice(0, 10);
+  }, [featured, promos, overrides]);
 
   // Copy de portada: Azahar tiene identidad propia; el resto usa el copy del comercio.
-  const heroTitle = hero.title ?? (azahar ? "Café de especialidad & momentos para disfrutar" : `Bienvenido a ${vendorName}`);
-  const heroSubtitle = hero.subtitle ?? (azahar ? "Desayunos, meriendas y mucho más" : null);
-  const heroCta = hero.cta ?? (azahar ? "Explorar menú" : ordering ? "Ver el menú" : "Explorar menú");
+  const heroTitle = azahar ? "Café de especialidad & momentos para disfrutar" : (hero.title ?? `Bienvenido a ${vendorName}`);
+  const heroSubtitle = azahar ? "Desayunos, meriendas y mucho más" : (hero.subtitle ?? null);
+  const heroCta = azahar ? "Explorar menú" : (hero.cta ?? (ordering ? "Ver el menú" : "Explorar menú"));
+  const storeName = vendorName || (azahar ? "Azahar Café ConSentido" : "");
 
   return (
     <div className="mx-home">
       {/* Portada inmersiva */}
       <section ref={heroRef} className="mx-hero mx-fade-in" aria-label="Portada">
-        {heroVideo ? (
-          heroVideo.kind === "direct" ? (
-            <video
-              ref={mediaRef as React.RefObject<HTMLVideoElement>}
+        <div className="mx-hero-media-wrap">
+          {heroVideo ? (
+            heroVideo.kind === "direct" ? (
+              <video
+                ref={mediaRef as React.RefObject<HTMLVideoElement>}
+                className="mx-hero-media mx-parallax"
+                src={heroVideo.src}
+                poster={hero.poster_url || heroImage || undefined}
+                autoPlay
+                muted
+                loop
+                playsInline
+                preload="metadata"
+                aria-hidden="true"
+                onError={() => setVideoFailed(true)}
+                onLoadedData={() => setVideoFailed(false)}
+              />
+            ) : (
+              <iframe
+                ref={mediaRef as React.RefObject<HTMLIFrameElement>}
+                className="mx-hero-media mx-parallax"
+                src={heroVideo.embed ?? undefined}
+                title="Video de portada"
+                allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+                allowFullScreen
+                style={{ border: 0, pointerEvents: "none" }}
+                aria-hidden="true"
+              />
+            )
+          ) : heroImage ? (
+            <img
+              ref={mediaRef as React.RefObject<HTMLImageElement>}
               className="mx-hero-media mx-parallax"
-              src={heroVideo.src}
-              poster={hero.poster_url || heroImage || undefined}
-              autoPlay
-              muted
-              loop
-              playsInline
-              preload="metadata"
+              src={heroImage}
+              alt=""
               aria-hidden="true"
-              onError={() => setVideoFailed(true)}
-              onLoadedData={() => setVideoFailed(false)}
+              loading="eager"
+              decoding="async"
+              fetchPriority="high"
             />
           ) : (
-            <iframe
-              ref={mediaRef as React.RefObject<HTMLIFrameElement>}
-              className="mx-hero-media mx-parallax"
-              src={heroVideo.embed ?? undefined}
-              title="Video de portada"
-              allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
-              allowFullScreen
-              style={{ border: 0, pointerEvents: "none" }}
-              aria-hidden="true"
-            />
-          )
-        ) : heroImage ? (
-          <img
-            ref={mediaRef as React.RefObject<HTMLImageElement>}
-            className="mx-hero-media mx-parallax"
-            src={heroImage}
-            alt=""
-            aria-hidden="true"
-            loading="eager"
-          />
-        ) : (
-          <div className="mx-hero-media mx-hero-placeholder" aria-hidden="true" />
-        )}
+            <div className="mx-hero-media mx-hero-placeholder" aria-hidden="true" />
+          )}
+        </div>
 
         <div className="mx-hero-overlay" aria-hidden="true" />
 
@@ -154,16 +170,16 @@ export function MxHome({
           <div className="mx-hero-brand">
             {logo ? (
               <span className="mx-hero-logo">
-                <ProductImage src={logo} name={vendorName} alt={vendorName} className="w-full h-full" eager />
+                {azahar ? <MxImage src={logo} name={storeName} alt={storeName} className="w-full h-full" eager /> : <ProductImage src={logo} name={storeName} alt={storeName} className="w-full h-full" eager />}
               </span>
             ) : (
               <span className="mx-hero-logo mx-hero-logo-text" aria-hidden="true">
-                {vendorName.charAt(0).toUpperCase()}
+                {storeName.charAt(0).toUpperCase()}
               </span>
             )}
             <div className="mx-hero-brand-text">
-              <p className="mx-hero-kicker">{rubro ?? ""}</p>
-              <p className="mx-hero-store">{vendorName}</p>
+              {rubro ? <p className="mx-hero-kicker">{rubro}</p> : null}
+              <p className="mx-hero-store">{storeName}</p>
             </div>
           </div>
 
@@ -182,7 +198,7 @@ export function MxHome({
           </div>
 
           <div className="mx-hero-actions">
-            <button onClick={onEnterMenu} className="mx-primary-action mx-add-pop">
+            <button onClick={onEnterMenu} className="mx-primary-action mx-hero-cta">
               {heroCta}
               <ArrowRight size={18} aria-hidden="true" />
             </button>
@@ -190,9 +206,9 @@ export function MxHome({
         </div>
       </section>
 
-      {/* Destacados: carrusel horizontal con datos reales */}
+      {/* Productos destacados: carrusel horizontal con datos reales */}
       {railItems.length > 0 && (
-        <section className="mx-feature-section" aria-label="Destacados">
+        <section className="mx-feature-section" aria-label="Productos destacados">
           <div className="mx-section-heading">
             <div>
               <p className="mx-section-kicker">{azahar ? "Selección de la casa" : "Recomendados"}</p>
@@ -208,20 +224,25 @@ export function MxHome({
               const ov = overrides[String(p.id)] || null;
               const promo = isValidPromo({ price: p.price, promo_price: p.promo_price });
               const recommended = featuredIds?.has(String(p.id)) || ov?.recommended === true;
+              const photo = ov?.heroImageUrl || p.image_url;
+              const key = String(p.id ?? i);
               return (
                 <button
-                  key={String(p.id ?? i) + i}
+                  key={key}
                   role="listitem"
-                  className="mx-feature-card mx-fade-up"
-                  style={{ animationDelay: `${Math.min(i, 6) * 45}ms` }}
+                  className="mx-feature-card"
                   onClick={() => onOpenProduct?.(p)}
                   aria-label={`Ver ${p.name}`}
                 >
                   <div className="mx-feature-img">
-                    <ProductImage src={ov?.heroImageUrl || p.image_url} name={p.name} category={p.category} vertical={vertical} alt={p.name} className="w-full h-full" />
-                    {promo && <span className="mx-card-badge">Promo</span>}
-                    {!promo && recommended && <span className="mx-card-badge">Recomendado</span>}
-                    {!promo && !recommended && ov?.badge && <span className="mx-card-badge">{ov.badge}</span>}
+                    {photo ? (
+                      azahar ? <MxImage src={photo} name={p.name} alt={p.name} className="w-full h-full" /> : <ProductImage src={photo} name={p.name} category={p.category} vertical={vertical} alt={p.name} className="w-full h-full" />
+                    ) : (
+                      <MxNoPhoto name={p.name} />
+                    )}
+                    {!promo && recommended ? <span className="mx-card-badge">Recomendado</span> : null}
+                    {promo ? <span className="mx-card-badge">Promo</span> : null}
+                    {!promo && !recommended && ov?.badge ? <span className="mx-card-badge">{ov.badge}</span> : null}
                   </div>
                   <div className="mx-feature-body">
                     <p className="mx-product-name">{p.name}</p>

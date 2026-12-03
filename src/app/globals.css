@@ -11,6 +11,8 @@
 @import "./styles/app-ui.css";
 /* MENU EXPERIENCE (/menu/[slug]): tokens scoped bajo .mx-root. No pisa nada. */
 @import "./styles/menu-experience.css";
+/* AZAHAR menu premium scoped .mx-azahar */
+@import "./styles/azahar-menu.css";
 
 @theme {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;

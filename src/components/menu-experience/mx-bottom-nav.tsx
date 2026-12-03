@@ -11,7 +11,7 @@ type Props = {
   mesa?: boolean;
 };
 
-/** Barra inferior moderna. Pedido solo si `ordering`. */
+/** Barra inferior discreta. Pedido solo si `ordering`. Respeta safe-area. */
 export function MxBottomNav({ view, onNavigate, ordering = false, orderCount = 0, onOpenOrder, mesa }: Props) {
   return (
     <nav className="mx-bottom-nav" aria-label="Navegación principal">
@@ -32,12 +32,7 @@ export function MxBottomNav({ view, onNavigate, ordering = false, orderCount = 0
           <ShoppingBag size={20} aria-hidden="true" />
           <span>Pedido{orderCount > 0 ? ` (${orderCount})` : ""}{mesa ? " · mesa" : ""}</span>
         </button>
-      ) : (
-        <button disabled aria-disabled="true" className="mx-bottom-order-disabled" title="Consulta de menú">
-          <ShoppingBag size={20} aria-hidden="true" />
-          <span>Pedido</span>
-        </button>
-      )}
+      ) : null}
     </nav>
   );
 }

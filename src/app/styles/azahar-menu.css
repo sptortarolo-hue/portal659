@@ -1,0 +1,414 @@
+/* ============================================================
+   AZAHAR — Menú digital premium (scoped .mx-azahar; nunca :root)
+   Café de especialidad. Editorial. Mobile-first.
+   Paleta: crema #F7F3EC · espresso #382820 · marrón #796455
+   terracota #C87559 · oliva #78816A · blanco cálido #FFFEFB
+   ============================================================ */
+
+/* ---- Tokens (override inline con !important donde hace falta) ---- */
+.mx-root.mx-azahar,
+.mx-product-modal.mx-azahar.mx-root {
+  --mx-primary: #382820 !important;
+  --mx-accent: #c87559 !important;
+  --mx-background: #f7f3ec !important;
+  --mx-surface: #fffefb !important;
+  --mx-text: #382820 !important;
+  --mx-muted: #796455 !important;
+  --mx-olive: #78816a;
+  --mx-cream: #f7f3ec;
+  --mx-espresso: #382820;
+  --mx-brown: #796455;
+  --mx-terracota: #c87559;
+  --mx-warm: #fffefb;
+  --mx-radius: 18px;
+  --mx-shadow: 0 14px 38px rgba(56, 40, 32, 0.10);
+  --mx-font-display: var(--font-fraunces), Georgia, serif !important;
+  --mx-font-body: var(--font-inter), system-ui, sans-serif !important;
+
+  background: var(--mx-background);
+  color: var(--mx-text);
+  font-family: var(--mx-font-body);
+  -webkit-font-smoothing: antialiased;
+  min-height: 100dvh;
+  overflow-x: clip;
+}
+
+.mx-root.mx-azahar h1,
+.mx-root.mx-azahar h2,
+.mx-root.mx-azahar h3,
+.mx-product-modal.mx-azahar h2,
+.mx-product-modal.mx-azahar h3 {
+  font-family: var(--mx-font-display);
+}
+
+/* ---- Shell ---- */
+.mx-azahar .mx-app-shell { position: relative; }
+.mx-azahar .mx-home { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+.mx-azahar .mx-menu-shell { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+
+/* ============================================================
+   PORTADA INMERSIVA
+   ============================================================ */
+.mx-azahar .mx-hero {
+  position: relative;
+  min-height: min(86dvh, 760px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--mx-espresso);
+  margin: 0;
+  padding-top: env(safe-area-inset-top);
+}
+@media (max-width: 420px) { .mx-azahar .mx-hero { min-height: min(84dvh, 720px); } }
+
+.mx-azahar .mx-hero-media-wrap { position: absolute; inset: 0; z-index: 0; }
+.mx-azahar .mx-hero-media {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; object-position: center;
+  will-change: transform;
+  transform: translate3d(0, var(--mx-parallax, 0px), 0);
+}
+.mx-azahar .mx-hero-placeholder {
+  background:
+    radial-gradient(circle at 22% 18%, rgba(200,117,89,0.30), transparent 36%),
+    linear-gradient(140deg, #382820 0%, #5a4032 55%, #241812 100%);
+}
+/* Sin texto incrustado en la foto: el texto es capa separada con gradiente. */
+.mx-azahar .mx-hero-overlay {
+  position: absolute; inset: 0; z-index: 0;
+  background:
+    linear-gradient(to top, rgba(36,24,18,0.94) 0%, rgba(36,24,18,0.55) 34%, rgba(36,24,18,0.14) 64%, rgba(36,24,18,0.34) 100%),
+    linear-gradient(to right, rgba(36,24,18,0.48), transparent 62%);
+}
+
+.mx-azahar .mx-hero-content {
+  position: relative; z-index: 1;
+  color: #fffefb;
+  width: 100%; max-width: 760px;
+  padding: clamp(1.5rem, 5vw, 3rem);
+  padding-bottom: clamp(2.25rem, 7vw, 4rem);
+  padding-left: calc(clamp(1.5rem, 5vw, 3rem) + env(safe-area-inset-left));
+  padding-right: calc(clamp(1.5rem, 5vw, 3rem) + env(safe-area-inset-right));
+}
+@media (min-width: 900px) { .mx-azahar .mx-hero-content { padding-left: clamp(2.5rem, 5vw, 4rem); } }
+
+.mx-azahar .mx-hero-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.mx-azahar .mx-hero-logo {
+  width: 56px; height: 56px; border-radius: 999px; overflow: hidden;
+  border: 1px solid rgba(255,254,251,0.55); background: var(--mx-warm);
+  flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+}
+.mx-azahar .mx-hero-logo-text { color: var(--mx-espresso); font-weight: 800; font-size: 24px; font-family: var(--mx-font-display); }
+.mx-azahar .mx-hero-brand-text { min-width: 0; }
+.mx-azahar .mx-hero-kicker {
+  font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
+  opacity: 0.88; margin: 0; font-weight: 600;
+}
+.mx-azahar .mx-hero-store {
+  font-weight: 700; font-size: clamp(1.05rem, 3vw, 1.4rem); margin: 2px 0 0;
+  font-family: var(--mx-font-display); color: #fffefb;
+}
+
+.mx-azahar .mx-hero-title {
+  font-size: clamp(2.1rem, 8.5vw, 4.4rem);
+  line-height: 1.02; letter-spacing: -0.015em; font-weight: 700;
+  margin: 0; max-width: 16ch; color: #fffefb;
+}
+.mx-azahar .mx-hero-sub {
+  margin-top: 12px; opacity: 0.94; font-size: clamp(1rem, 2.6vw, 1.25rem);
+  line-height: 1.45; max-width: 46ch; color: rgba(255,254,251,0.95);
+}
+.mx-azahar .mx-hero-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; align-items: center; }
+.mx-azahar .mx-hero-hours { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; opacity: 0.92; color: rgba(255,254,251,0.95); }
+.mx-azahar .mx-hero-actions { margin-top: 22px; display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* chips */
+.mx-azahar .mx-chip { border-radius: 999px; padding: 0.32rem 0.72rem; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.01em; }
+.mx-azahar .mx-chip-primary { background: color-mix(in srgb, var(--mx-accent) 18%, transparent); color: var(--mx-accent); }
+.mx-azahar .mx-chip-muted { background: color-mix(in srgb, var(--mx-text) 10%, transparent); color: var(--mx-muted); }
+.mx-azahar .mx-chip-open { background: var(--mx-olive); color: #fff; }
+.mx-azahar .mx-hero .mx-chip-closed { background: rgba(255,254,251,0.16); color: rgba(255,254,251,0.95); }
+.mx-azahar .mx-chip-row { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 4px 0 0; }
+
+/* botones */
+.mx-azahar .mx-primary-action,
+.mx-azahar .mx-secondary-action,
+.mx-azahar .mx-hero-cta {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  border: 0; cursor: pointer; padding: 0.95rem 1.3rem; border-radius: 14px;
+  font-weight: 700; font-size: 0.98rem; text-decoration: none; font-family: var(--mx-font-body);
+  transition: transform 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+.mx-azahar .mx-primary-action,
+.mx-azahar .mx-hero-cta {
+  background: var(--mx-accent); color: #fffefb;
+  box-shadow: 0 12px 28px rgba(200,117,89,0.30);
+}
+.mx-azahar .mx-primary-action:hover,
+.mx-azahar .mx-hero-cta:hover { background: #b5674c; transform: translateY(-1px); }
+.mx-azahar .mx-secondary-action { background: var(--mx-surface); color: var(--mx-espresso); border: 1px solid color-mix(in srgb, var(--mx-text) 16%, transparent); }
+.mx-azahar .mx-secondary-action:hover { transform: translateY(-1px); border-color: var(--mx-accent); }
+.mx-azahar .mx-text-action { border: 0; background: transparent; color: var(--mx-accent); font-weight: 700; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 0.9rem; }
+
+/* ============================================================
+   SECCIONES
+   ============================================================ */
+.mx-azahar .mx-feature-section { padding: 1.5rem 1rem 0.5rem; max-width: 1180px; margin: 0 auto; }
+.mx-azahar .mx-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.mx-azahar .mx-section-heading h2 { font-size: clamp(1.3rem, 4vw, 1.75rem); margin: 0; letter-spacing: -0.01em; }
+.mx-azahar .mx-section-kicker { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--mx-accent); margin: 0 0 4px; font-weight: 700; }
+.mx-azahar .mx-section-count { font-size: 12px; color: var(--mx-muted); font-weight: 600; }
+.mx-azahar .mx-section { margin-bottom: 1.9rem; scroll-margin-top: calc(150px + env(safe-area-inset-top)); }
+
+/* Home CTA */
+.mx-azahar .mx-home-cta { max-width: 720px; margin: 1.5rem auto 0; padding: 2rem 1.25rem 2.5rem; text-align: center; }
+.mx-azahar .mx-home-cta h2 { font-size: clamp(1.5rem, 5vw, 2.1rem); margin: 4px 0 8px; }
+.mx-azahar .mx-home-cta p { color: var(--mx-muted); margin: 0 0 16px; line-height: 1.5; }
+
+/* ============================================================
+   PRODUCTOS DESTACADOS (carrusel horizontal)
+   ============================================================ */
+.mx-azahar .mx-rail {
+  display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory;
+  padding-bottom: 8px; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  scroll-padding-left: 1rem;
+}
+.mx-azahar .mx-rail::-webkit-scrollbar { display: none; }
+.mx-azahar .mx-feature-card {
+  flex: 0 0 min(64vw, 240px); scroll-snap-align: start; text-align: left;
+  border: 1px solid color-mix(in srgb, var(--mx-text) 10%, transparent);
+  border-radius: 16px; overflow: hidden; background: var(--mx-surface);
+  box-shadow: var(--mx-shadow); cursor: pointer; transition: transform 160ms ease; padding: 0;
+}
+.mx-azahar .mx-feature-card:hover { transform: translateY(-2px); }
+.mx-azahar .mx-feature-card:focus-visible { outline: 3px solid var(--mx-accent); outline-offset: 2px; }
+.mx-azahar .mx-feature-img { aspect-ratio: 1 / 1; width: 100%; background: #efe7db; position: relative; }
+.mx-azahar .mx-feature-body { padding: 0.75rem 0.85rem 0.9rem; }
+.mx-azahar .mx-feature-body .mx-product-name { font-size: 14px; }
+.mx-azahar .mx-feature-card .mx-card-badge { background: var(--mx-accent); }
+
+/* badge */
+.mx-azahar .mx-card-badge {
+  position: absolute; top: 10px; left: 10px; z-index: 2;
+  background: var(--mx-accent); color: #fff; border-radius: 999px;
+  padding: 0.25rem 0.6rem; font-size: 10px; font-weight: 800; letter-spacing: 0.02em;
+}
+.mx-azahar .mx-card-badge-muted { background: rgba(56,40,32,0.74); }
+
+/* ============================================================
+   CATEGORÍAS (navegación horizontal compacta)
+   ============================================================ */
+.mx-azahar .mx-search-wrap {
+  padding: 14px 14px 10px; position: sticky; top: 0; z-index: 35;
+  background: var(--mx-background); /* sólido: no backdrop-blur en sticky */
+  padding-top: calc(14px + env(safe-area-inset-top));
+}
+.mx-azahar .mx-search {
+  display: flex; align-items: center; gap: 10px; padding: 0.8rem 0.95rem; border-radius: 14px;
+  background: var(--mx-surface); border: 1px solid color-mix(in srgb, var(--mx-text) 12%, transparent);
+  box-shadow: 0 8px 22px rgba(56,40,32,0.05);
+}
+.mx-azahar .mx-search input { border: 0; outline: none; background: transparent; width: 100%; color: var(--mx-text); font-size: 15px; }
+.mx-azahar .mx-search input::placeholder { color: var(--mx-muted); opacity: 0.8; }
+.mx-azahar .mx-search-clear { border: 0; background: transparent; color: var(--mx-muted); cursor: pointer; display: inline-flex; padding: 2px; }
+
+.mx-azahar .mx-cats {
+  position: sticky; top: calc(78px + env(safe-area-inset-top)); z-index: 30; display: flex; gap: 8px; overflow-x: auto;
+  padding: 10px 14px 12px; background: var(--mx-background);
+  border-bottom: 1px solid color-mix(in srgb, var(--mx-text) 10%, transparent); scrollbar-width: none;
+  -webkit-overflow-scrolling: touch; scroll-padding-left: 14px;
+}
+.mx-azahar .mx-cats::-webkit-scrollbar { display: none; }
+.mx-azahar .mx-cat {
+  white-space: nowrap; border-radius: 999px; padding: 0.5rem 0.95rem; font-size: 0.85rem; font-weight: 700;
+  border: 1px solid color-mix(in srgb, var(--mx-text) 12%, transparent); background: var(--mx-surface);
+  color: var(--mx-text); cursor: pointer; transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+  scroll-snap-align: start;
+}
+.mx-azahar .mx-cat:hover { border-color: var(--mx-accent); }
+.mx-azahar .mx-cat.is-active,
+.mx-azahar .mx-cat[aria-current="true"] { background: var(--mx-espresso); color: #fffefb; border-color: transparent; }
+
+/* ============================================================
+   LISTADO DE PRODUCTOS (tarjetas compactas, proporciones uniformes)
+   ============================================================ */
+.mx-azahar .mx-menu-content { padding: 1rem; max-width: 1180px; margin: 0 auto; }
+
+.mx-azahar .mx-product-grid { display: grid; gap: 12px; grid-template-columns: repeat(2, 1fr); }
+@media (min-width: 640px) { .mx-azahar .mx-product-grid { grid-template-columns: repeat(3, 1fr); gap: 14px; } }
+@media (min-width: 1024px) { .mx-azahar .mx-product-grid { grid-template-columns: repeat(4, 1fr); } }
+.mx-azahar.mx-density-compact .mx-product-grid { gap: 10px; }
+
+.mx-azahar .mx-product-card {
+  position: relative; display: flex; flex-direction: column; width: 100%; text-align: left;
+  border: 1px solid color-mix(in srgb, var(--mx-text) 9%, transparent);
+  border-radius: var(--mx-radius); overflow: hidden; background: var(--mx-surface);
+  box-shadow: var(--mx-shadow); cursor: pointer; padding: 0;
+  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+}
+.mx-azahar .mx-product-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--mx-accent) 40%, transparent); }
+.mx-azahar .mx-product-card:focus-visible { outline: 3px solid var(--mx-accent); outline-offset: 2px; }
+
+.mx-azahar .mx-product-media { aspect-ratio: 1 / 1; width: 100%; background: #efe7db; position: relative; flex-shrink: 0; }
+.mx-azahar .mx-product-body { padding: 0.65rem 0.7rem 0.75rem; display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.mx-azahar .mx-product-name { font-weight: 700; font-size: 14px; line-height: 1.25; margin: 0; color: var(--mx-text); font-family: var(--mx-font-display); }
+.mx-azahar .mx-product-desc {
+  color: var(--mx-muted); font-size: 12px; line-height: 1.4; margin: 4px 0 0;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.mx-azahar .mx-product-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 8px; }
+.mx-azahar .mx-product-price { margin-top: 8px; font-weight: 800; color: var(--mx-espresso); }
+.mx-azahar .mx-product-action {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 800; color: var(--mx-accent);
+  background: color-mix(in srgb, var(--mx-accent) 12%, transparent); padding: 0.3rem 0.55rem; border-radius: 999px; white-space: nowrap;
+}
+.mx-azahar .mx-availability { font-size: 10px; font-weight: 800; border-radius: 999px; padding: 0.18rem 0.5rem; }
+.mx-azahar .mx-availability.is-available { background: color-mix(in srgb, var(--mx-olive) 20%, transparent); color: #4f5741; }
+.mx-azahar .mx-availability.is-sold { background: #efe7dc; color: var(--mx-muted); }
+
+/* precio */
+.mx-azahar .mx-text { color: var(--mx-text); }
+.mx-azahar .mx-muted { color: var(--mx-muted); }
+.mx-azahar .mx-primary { color: var(--mx-primary); }
+.mx-azahar .mx-bg-primary { background: var(--mx-accent); color: #fff; }
+
+/* no-photo state */
+.mx-no-photo {
+  position: relative; width: 100%; height: 100%; min-height: 80px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  background:
+    linear-gradient(135deg, #efe7db 0%, #e6dccb 100%);
+  color: color-mix(in srgb, var(--mx-text) 45%, transparent);
+  overflow: hidden;
+}
+.mx-no-photo-initial { font-family: var(--mx-font-display); font-size: clamp(1.4rem, 6vw, 2.2rem); font-weight: 700; opacity: 0.5; line-height: 1; }
+.mx-no-photo-label { font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; opacity: 0.55; }
+
+/* ============================================================
+   FICHA DE PRODUCTO
+   ============================================================ */
+.mx-product-modal.mx-azahar { background: rgba(0,0,0,0.55); }
+.mx-azahar .mx-sheet,
+.mx-product-modal.mx-azahar .mx-sheet {
+  position: relative; background: var(--mx-background); color: var(--mx-text);
+  border-radius: 24px 24px 0 0; max-width: 720px; width: 100%;
+  max-height: 92dvh; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  box-shadow: 0 -18px 60px rgba(0,0,0,0.28);
+  padding-bottom: env(safe-area-inset-bottom);
+  animation: mx-sheet-up 260ms ease;
+}
+@keyframes mx-sheet-up { from { transform: translateY(16px); opacity: 0.6; } to { transform: translateY(0); opacity: 1; } }
+@media (min-width: 640px) { .mx-azahar .mx-sheet, .mx-product-modal.mx-azahar .mx-sheet { border-radius: 24px; margin-bottom: 24px; } }
+
+.mx-azahar .mx-sheet-close,
+.mx-product-modal.mx-azahar .mx-sheet-close {
+  position: absolute; top: 12px; right: 12px; z-index: 3; border-radius: 999px; width: 42px; height: 42px;
+  background: var(--mx-surface); border: 1px solid color-mix(in srgb, var(--mx-text) 12%, transparent);
+  display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--mx-text);
+}
+.mx-azahar .mx-sheet-media, .mx-product-modal.mx-azahar .mx-sheet-media { aspect-ratio: 4 / 3; width: 100%; background: #efe7db; position: relative; }
+.mx-azahar .mx-gallery-nav, .mx-product-modal.mx-azahar .mx-gallery-nav {
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; width: 40px; height: 40px; border-radius: 999px;
+  border: 0; background: rgba(255,254,251,0.92); cursor: pointer; color: var(--mx-espresso); display: flex; align-items: center; justify-content: center;
+}
+.mx-azahar .mx-gallery-prev, .mx-product-modal.mx-azahar .mx-gallery-prev { left: 10px; }
+.mx-azahar .mx-gallery-next, .mx-product-modal.mx-azahar .mx-gallery-next { right: 10px; }
+.mx-azahar .mx-gallery-thumbs, .mx-product-modal.mx-azahar .mx-gallery-thumbs { display: flex; gap: 8px; overflow-x: auto; padding: 10px 12px; scrollbar-width: none; }
+.mx-azahar .mx-gallery-thumbs button, .mx-product-modal.mx-azahar .mx-gallery-thumbs button { width: 58px; height: 58px; border-radius: 12px; overflow: hidden; flex-shrink: 0; border: 2px solid transparent; background: #efe7db; cursor: pointer; }
+.mx-azahar .mx-gallery-thumbs button.is-active, .mx-product-modal.mx-azahar .mx-gallery-thumbs button.is-active { border-color: var(--mx-accent); }
+.mx-azahar .mx-sheet-body, .mx-product-modal.mx-azahar .mx-sheet-body { padding: 1.1rem 1.25rem 1.5rem; }
+.mx-azahar .mx-sheet-heading, .mx-product-modal.mx-azahar .mx-sheet-heading { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.mx-azahar .mx-sheet-title-wrap { min-width: 0; }
+.mx-azahar .mx-sheet-title, .mx-product-modal.mx-azahar .mx-sheet-title { font-size: clamp(1.4rem, 5vw, 1.9rem); line-height: 1.1; margin: 4px 0 0; font-weight: 700; }
+.mx-azahar .mx-sheet-price, .mx-product-modal.mx-azahar .mx-sheet-price { margin-top: 10px; font-size: 22px; font-weight: 800; color: var(--mx-espresso); }
+.mx-azahar .mx-sheet-desc, .mx-product-modal.mx-azahar .mx-sheet-desc { margin-top: 12px; color: var(--mx-muted); line-height: 1.55; }
+.mx-azahar .mx-sheet-section, .mx-product-modal.mx-azahar .mx-sheet-section { margin-top: 16px; padding-top: 14px; border-top: 1px solid color-mix(in srgb, var(--mx-text) 10%, transparent); }
+.mx-azahar .mx-sheet-section h3, .mx-product-modal.mx-azahar .mx-sheet-section h3 { font-size: 14px; margin: 0 0 6px; font-family: var(--mx-font-display); }
+.mx-azahar .mx-sheet-section p, .mx-product-modal.mx-azahar .mx-sheet-section p { font-size: 13px; color: var(--mx-muted); margin: 0; line-height: 1.5; }
+.mx-azahar .mx-modifier-group, .mx-product-modal.mx-azahar .mx-modifier-group { margin-bottom: 10px; }
+.mx-azahar .mx-modifier-group p, .mx-product-modal.mx-azahar .mx-modifier-group p { font-size: 13px; font-weight: 700; }
+.mx-azahar .mx-sheet-add, .mx-product-modal.mx-azahar .mx-sheet-add { margin-top: 18px; }
+
+/* acción agregar recolorea botones shadcn dentro de la ficha */
+.mx-azahar .mx-sheet-add .pv2-btn-primary,
+.mx-azahar .mx-sheet-add button[class*="bg-primary"],
+.mx-azahar .mx-sheet-add .pv2-add-btn,
+.mx-azahar .mx-sheet-add .mx-bg-primary {
+  background: var(--mx-accent) !important; color: #fffefb !important; border-color: transparent !important;
+}
+.mx-azahar .mx-sheet-add .pv2-pill.pv2-active { background: var(--mx-espresso) !important; color: #fffefb !important; border-color: transparent !important; }
+
+/* ============================================================
+   NAVEGACIÓN inferior (discreta, safe-area, no tapa contenido)
+   ============================================================ */
+.mx-azahar .mx-bottom-nav {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+  display: flex; gap: 2px; justify-content: space-around;
+  padding: 8px max(8px, env(safe-area-inset-left)) calc(8px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-right));
+  background: var(--mx-surface); /* sólido: no backdrop-blur en sticky */
+  border-top: 1px solid color-mix(in srgb, var(--mx-text) 12%, transparent);
+  box-shadow: 0 -10px 30px rgba(56,40,32,0.08);
+  max-width: 720px; margin: 0 auto;
+}
+@media (min-width: 640px) { .mx-azahar .mx-bottom-nav { left: 50%; right: auto; transform: translateX(-50%); width: min(720px, 100%); border-radius: 18px 18px 0 0; } }
+.mx-azahar .mx-bottom-nav button {
+  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; font-weight: 700;
+  color: var(--mx-muted); padding: 6px; border-radius: 12px; border: 0; background: transparent; cursor: pointer; min-width: 0;
+}
+.mx-azahar .mx-bottom-nav button.is-active,
+.mx-azahar .mx-bottom-nav button[aria-current="page"] { color: var(--mx-accent); }
+.mx-azahar .mx-bottom-nav button:focus-visible { outline: 2px solid var(--mx-accent); outline-offset: 2px; }
+.mx-azahar .mx-bottom-order { color: var(--mx-accent); }
+
+/* Mesa pill */
+.mx-azahar .mx-table-pill {
+  position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 45;
+  background: var(--mx-espresso); color: #fffefb; border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 800;
+}
+
+/* Pedido trigger */
+.mx-azahar .mx-order-trigger { background: var(--mx-accent); color: #fffefb; border: 0; border-radius: 14px; font-weight: 800; }
+.mx-azahar .mx-order-trigger { background: #c87559 !important; }
+.mx-azahar .mx-order-sheet, .mx-azahar .mx-order-panel, .mx-azahar [role="dialog"] { color: var(--mx-text); }
+
+/* Empty */
+.mx-azahar .mx-empty { text-align: center; padding: 2.5rem 1rem; color: var(--mx-muted); display: grid; gap: 10px; justify-items: center; }
+.mx-azahar .mx-empty-title { font-size: 1.1rem; color: var(--mx-text); font-family: var(--mx-font-display); font-weight: 700; }
+
+/* ============================================================
+   Animaciones discretas + reduced motion
+   ============================================================ */
+.mx-azahar .mx-fade-in { animation: mx-fade-in 420ms ease both; }
+.mx-azahar .mx-fade-up { animation: mx-fade-up 420ms ease both; }
+@keyframes mx-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes mx-fade-up { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+.mx-azahar .mx-section { animation: mx-fade-up 360ms ease both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mx-azahar *, .mx-azahar *::before, .mx-azahar *::after {
+    animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important;
+  }
+  .mx-azahar .mx-fade-in, .mx-azahar .mx-fade-up { opacity: 1; transform: none; }
+  .mx-azahar .mx-parallax, .mx-azahar .mx-hero-media { transform: none !important; }
+  .mx-azahar .mx-product-card:hover, .mx-azahar .mx-feature-card:hover, .mx-azahar .mx-primary-action:hover, .mx-azahar .mx-hero-cta:hover { transform: none; }
+}
+
+/* foco */
+.mx-azahar :focus-visible { outline: 3px solid var(--mx-accent); outline-offset: 2px; border-radius: 6px; }
+.mx-azahar .mx-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+
+/* Pedido de mesa dentro de Azahar: misma paleta */
+.mx-azahar .mx-order-modal.mx-root { --mx-accent: var(--mx-terracota); --mx-font-display: var(--font-fraunces), Georgia, serif; --mx-font-body: var(--font-inter), system-ui, sans-serif; --mx-background: var(--mx-cream); --mx-surface: var(--mx-warm); --mx-text: var(--mx-espresso); --mx-muted: var(--mx-brown); --mx-primary: var(--mx-espresso); }
+.mx-azahar .mx-order-sheet { background: var(--mx-background) !important; color: var(--mx-text) !important; }
+
+.mx-azahar .mx-order-trigger { bottom: calc(84px + env(safe-area-inset-bottom)) !important; }
+
+/* MxImage */
+.mx-img-wrap { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.mx-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity 320ms ease; }
+.mx-img-contain { object-fit: contain; }
+.mx-img.is-loading { opacity: 0; }
+.mx-img.is-loaded { opacity: 1; }
+.mx-img-skeleton { position: absolute; inset: 0; background: linear-gradient(135deg,#efe7db 0%,#e6dccb 100%); }

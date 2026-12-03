@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
 import { ProductImage } from "@/components/product-image";
 import type { ProductModifier, ProductVariant } from "@/types/database";
@@ -8,6 +8,8 @@ import type { MxProductOverride } from "@/lib/menu-experience";
 import { activeOptions, isTotalMode, effectiveOptionPrice } from "@/lib/modifier-select";
 import { dimSuffix } from "@/lib/variant-utils";
 import { MxPrice } from "./mx-price";
+import { MxNoPhoto } from "./mx-no-photo";
+import { MxImage } from "./mx-image";
 import { AddToCartButton } from "@/components/offers/add-to-cart-button";
 import { VariantSelector } from "@/components/store/variant-selector";
 import type { CartVendor } from "@/lib/cart";
@@ -66,6 +68,13 @@ export function MxProductDetail({
   const [imgIdx, setImgIdx] = useState(0);
   const currentImg = gallery[imgIdx]?.image_url ?? (product.image_url ? String(product.image_url) : null);
 
+  // Cerrar con Escape (accesibilidad).
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) { if (e.key === "Escape") onClose(); }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   const ingredients = (override?.ingredients ?? (product.ingredients as string | null) ?? "").toString().trim();
   const allergens = (override?.allergens?.length ? override.allergens : Array.isArray(product.allergens) ? (product.allergens as string[]) : []) || [];
   const description = (product.description as string | null) ?? null;
@@ -101,7 +110,11 @@ export function MxProductDetail({
         </button>
 
         <div className="mx-sheet-media">
-          <ProductImage src={currentImg} name={product.name} category={product.category ?? null} vertical={vertical} alt={product.name} className="w-full h-full" eager />
+          {currentImg ? (
+            azahar ? <MxImage src={currentImg} name={product.name} alt={product.name} className="w-full h-full" eager /> : <ProductImage src={currentImg} name={product.name} category={product.category ?? null} vertical={vertical} alt={product.name} className="w-full h-full" eager />
+          ) : (
+            <MxNoPhoto name={product.name} />
+          )}
 
           {gallery.length > 1 && (
             <>
@@ -124,7 +137,7 @@ export function MxProductDetail({
                 aria-label={`Foto ${i + 1}`}
                 className={i === imgIdx ? "is-active" : ""}
               >
-                <ProductImage src={g.image_url} name={product.name} alt="" className="w-full h-full" />
+                {azahar ? <MxImage src={g.image_url} name={product.name} alt="" className="w-full h-full" /> : <ProductImage src={g.image_url} name={product.name} alt="" className="w-full h-full" />}
               </button>
             ))}
           </div>
@@ -133,7 +146,7 @@ export function MxProductDetail({
         <div className="mx-sheet-body">
           <div className="mx-sheet-heading">
             <div className="mx-sheet-title-wrap">
-              <p className="mx-section-kicker">{product.category ?? ""}</p>
+              {product.category ? <p className="mx-section-kicker">{product.category}</p> : null}
               <h2 className="mx-sheet-title">{product.name}</h2>
               <span className={`mx-availability ${available ? "is-available" : "is-sold"}`}>{available ? "Disponible" : "No disponible"}</span>
             </div>
@@ -178,45 +191,6 @@ export function MxProductDetail({
             </section>
           )}
 
-          {variants.length > 0 && (
-            <section className="mx-sheet-section">
-              <h3>Variantes</h3>
-              <ul className="mx-chip-row">
-                {variants.map((v) => (
-                  <li key={v.id} className="mx-chip mx-chip-muted">
-                    {(v.color || v.talle) ? dimSuffix(v.color, v.talle).replace(/^ \(|\)$/g, "") : "—"}{" "}
-                    <span className="mx-muted">${(v.promo != null ? Number(v.promo) : Number(v.price)).toLocaleString("es-AR")}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {modifiers.length > 0 && (
-            <section className="mx-sheet-section">
-              <h3>Adicionales</h3>
-              {modifiers.map((m) => {
-                const totalMode = isTotalMode(m);
-                const opts = activeOptions(m.options || []);
-                return (
-                  <div key={m.id ?? m.group_name} className="mx-modifier-group">
-                    <p>
-                      {m.group_name}
-                      {m.required ? <span className="mx-primary"> · obligatorio</span> : <span className="mx-muted"> · opcional</span>}
-                      {m.max_selections > 1 ? <span className="mx-muted"> · hasta {m.max_selections}</span> : null}
-                    </p>
-                    <ul className="mx-chip-row">
-                      {opts.map((o, i) => {
-                        const eff = effectiveOptionPrice(o, totalMode);
-                        return <li key={o.label + i} className="mx-chip mx-chip-muted">{o.label}{eff !== 0 ? ` ${eff > 0 ? "+" : ""}$${eff.toLocaleString("es-AR")}` : ""}</li>;
-                      })}
-                    </ul>
-                  </div>
-                );
-              })}
-            </section>
-          )}
-
           {/* F5/F6 personalización + agregar; server revalida precio/stock/mods. */}
           {ordering && vendor ? (
             variants.length > 0 ? (
@@ -258,6 +232,46 @@ export function MxProductDetail({
             <p className="mx-muted" style={{ marginTop: 16, fontSize: 13 }}>
               Vista de menú. {product.name} se puede pedir por WhatsApp con el local.
             </p>
+          )}
+
+          {/* Variantes + adicionales siempre visibles cuando existen (informativo). */}
+          {variants.length > 0 && (
+            <section className="mx-sheet-section">
+              <h3>Variantes</h3>
+              <ul className="mx-chip-row">
+                {variants.map((v) => (
+                  <li key={v.id} className="mx-chip mx-chip-muted">
+                    {(v.color || v.talle) ? dimSuffix(v.color, v.talle).replace(/^ \(|\)$/g, "") : "—"}{" "}
+                    <span className="mx-muted">${(v.promo != null ? Number(v.promo) : Number(v.price)).toLocaleString("es-AR")}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {modifiers.length > 0 && (
+            <section className="mx-sheet-section">
+              <h3>Adicionales</h3>
+              {modifiers.map((m) => {
+                const totalMode = isTotalMode(m);
+                const opts = activeOptions(m.options || []);
+                return (
+                  <div key={m.id ?? m.group_name} className="mx-modifier-group">
+                    <p>
+                      {m.group_name}
+                      {m.required ? <span className="mx-primary"> · obligatorio</span> : <span className="mx-muted"> · opcional</span>}
+                      {m.max_selections > 1 ? <span className="mx-muted"> · hasta {m.max_selections}</span> : null}
+                    </p>
+                    <ul className="mx-chip-row">
+                      {opts.map((o, i) => {
+                        const eff = effectiveOptionPrice(o, totalMode);
+                        return <li key={o.label + i} className="mx-chip mx-chip-muted">{o.label}{eff !== 0 ? ` ${eff > 0 ? "+" : ""}$${eff.toLocaleString("es-AR")}` : ""}</li>;
+                      })}
+                    </ul>
+                  </div>
+                );
+              })}
+            </section>
           )}
         </div>
       </div>

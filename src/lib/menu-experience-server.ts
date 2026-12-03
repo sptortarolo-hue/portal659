@@ -192,7 +192,14 @@ export async function buildMxPublicModel(opts: {
   const cats = (carta.cats || []).map((c: any) => ({ id: String(c.id ?? ""), name: String(c.name ?? ""), position: Number(c.position) || 0 }));
   const categories = mxOrderedCategories(cats, mx);
 
-  const ordering = mxOrderingEnabled({ mode: mx.mode, canCart: sells, vendorSellsOnline: sells, enabled: mx.enabled, published: mx.published, vertical });
+  const mesaOnly = mx.orderingMethods.mesa === true &&
+    mx.orderingMethods.pickup === false &&
+    mx.orderingMethods.delivery === false &&
+    mx.orderingMethods.mostrador === false;
+  // Pedidos de mesa = servicio en salón, no venta online: requiere plan con mesas,
+  // no el toggle `accepts_online_orders`. El resto de canales sigue igual.
+  const ordering = mxOrderingEnabled({ mode: mx.mode, canCart: sells, vendorSellsOnline: sells, enabled: mx.enabled, published: mx.published, vertical }) ||
+    (mesaOnly && mx.enabled && mx.published && mx.mode !== "menu_only" && plan.can("mesas") === true);
   const methods = {
     pickup: mx.orderingMethods.pickup && (vendor.delivery_options == null || String(vendor.delivery_options).includes("retiro") || String(vendor.delivery_options) === "ambos"),
     delivery: mx.orderingMethods.delivery && (vendor.delivery_options == null || String(vendor.delivery_options).includes("domicilio") || String(vendor.delivery_options) === "ambos"),

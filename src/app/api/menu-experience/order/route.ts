@@ -43,12 +43,18 @@ export const POST = withRateLimit(async (request: Request) => {
   if (mx.mode === "menu_only") return NextResponse.json({ error: "Pedidos no habilitados" }, { status: 403 });
   if (mode === "mesa" && !mx.orderingMethods.mesa) return NextResponse.json({ error: "Mesa no habilitada" }, { status: 403 });
   if (mode === "mostrador" && !mx.orderingMethods.mostrador) return NextResponse.json({ error: "Mostrador no habilitado" }, { status: 403 });
+  const mesaOnly = mx.orderingMethods.mesa && !mx.orderingMethods.pickup && !mx.orderingMethods.delivery && !mx.orderingMethods.mostrador;
+  if (mesaOnly && mode !== "mesa") return NextResponse.json({ error: "Solo pedidos de mesa" }, { status: 403 });
 
   const plans = await queryMany<Plan>(`SELECT * FROM plans ORDER BY sort ASC`).catch(() => [] as Plan[]);
   const plan = resolveVendorPlan(v, plans || []) as EffectivePlan;
   if (mode === "mesa" && !plan.can("mesas")) return NextResponse.json({ error: "Las mesas forman parte del plan Gestión integral" }, { status: 403 });
   if (mode === "mostrador" && !plan.can("pos")) return NextResponse.json({ error: "Mostrador forman parte del plan Gestión integral" }, { status: 403 });
-  if (!vendorSellsOnline(v as never, plans || [])) return NextResponse.json({ error: "Este comercio no acepta pedidos online por ahora." }, { status: 403 });
+  // Pedido de mesa = servicio en el local, no venta online. No depende de
+  // `accepts_online_orders`; mostrador sí sigue la regla de venta online.
+  if (mode === "mostrador" && !vendorSellsOnline(v as never, plans || [])) {
+    return NextResponse.json({ error: "Este comercio no acepta pedidos online por ahora." }, { status: 403 });
+  }
   if (!isStoreOpen({ hours: vendor.hours as string | null, open_override: (vendor.open_override as boolean | null) ?? null }) && (vendor as { accept_orders_when_closed?: boolean }).accept_orders_when_closed !== true) {
     return NextResponse.json({ error: "El comercio está cerrado en este momento." }, { status: 409 });
   }

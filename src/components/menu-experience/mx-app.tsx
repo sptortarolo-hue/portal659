@@ -28,6 +28,11 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
   const coverUrl = mx.brand.cover_url ?? (vendor.image_url as string | null) ?? null;
   const overridesTyped = overrides as Record<string, MxProductOverride>;
   const isAzahar = String(vendor.slug ?? "").toLowerCase() === "azahar";
+  const mesaMethods = { pickup: false, delivery: false, mesa: true, mostrador: false };
+  const activeMethods = isAzahar ? mesaMethods : (methods ?? { pickup: true, delivery: true, mesa: false, mostrador: false });
+  // Azahar: pedido solo con QR de mesa válido. Sin mesa no hay carrito activo.
+  const effectiveOrdering = isAzahar ? ordering && !!table && activeMethods.mesa : ordering;
+  const canAddToOrder = effectiveOrdering && activeMethods.mesa && !!table;
 
   const cartVendor: CartVendor = {
     id: String(vendor.id ?? ""),
@@ -59,8 +64,8 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
   return (
     <MxRoot
       theme={mx.theme}
-      template={mx.template}
-      cardStyle={mx.cardStyle}
+      template={isAzahar ? "immersive-hybrid" : mx.template}
+      cardStyle={isAzahar ? "overlay" : mx.cardStyle}
       density={mx.density}
       className={isAzahar ? "mx-azahar" : undefined}
       style={{ minHeight: "100dvh", paddingBottom: 104 }}
@@ -80,7 +85,7 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
             featured={featured as any[]}
             featuredIds={featuredSet}
             overrides={overridesTyped}
-            ordering={ordering}
+            ordering={effectiveOrdering}
             onEnterMenu={goToMenu}
             onOpenProduct={openById}
           />
@@ -94,7 +99,7 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
             variantsByProduct={model.variantsByProduct as any}
             imagesByProduct={model.imagesByProduct as any}
             vertical={vertical}
-            ordering={ordering}
+            ordering={effectiveOrdering}
             onOpenProduct={openById}
           />
         )}
@@ -115,21 +120,21 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
               setTimeout(() => el?.focus(), 50);
             }
           }}
-          ordering={ordering}
+          ordering={effectiveOrdering}
           orderCount={orderCount}
           mesa={!!table}
           onOpenOrder={() => { /* el panel de pedido tiene su propio disparador */ }}
         />
       </div>
 
-      {ordering && (
+      {effectiveOrdering && (
         <MxOrderPanel
           vendor={{ id: cartVendor.id, slug: cartVendor.slug, storeName: cartVendor.storeName, whatsapp: cartVendor.whatsapp, vertical: cartVendor.vertical ?? null, hours: cartVendor.hours ?? null }}
-          methods={methods ?? { pickup: true, delivery: true, mesa: false, mostrador: false }}
+          methods={activeMethods}
           mesaName={table?.name ?? null}
           tableId={table?.id ?? null}
           tableToken={model.context?.tableToken ?? null}
-          ordering={ordering}
+          ordering={effectiveOrdering}
         />
       )}
 
@@ -141,8 +146,8 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
           images={(model.imagesByProduct[String(openProduct.id)] as any) || []}
           override={overridesTyped[String(openProduct.id)] || null}
           vertical={vertical}
-          ordering={ordering}
-          vendor={cartVendor}
+          ordering={effectiveOrdering}
+          vendor={canAddToOrder ? cartVendor : null}
           azahar={isAzahar}
           onClose={() => setOpenProduct(null)}
         />

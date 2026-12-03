@@ -424,3 +424,18 @@
   .mx-azahar .mx-hero { min-height: min(80vh, 760px); }
 }
 
+
+
+/* Azahar gana sobre cualquier plantilla/tarjeta guardada (mismo slug). */
+.mx-root.mx-azahar.mx-template-immersive-hybrid .mx-hero { min-height: min(86dvh, 760px); }
+.mx-root.mx-azahar.mx-template-immersive-hybrid .mx-hero-content { color: #fff; }
+.mx-root.mx-azahar.mx-card-overlay .mx-card .mx-card-img,
+.mx-root.mx-azahar.mx-card-overlay .mx-product-card .mx-product-media { aspect-ratio: 4 / 3; }
+.mx-root.mx-azahar.mx-card-overlay .mx-card > div:last-child,
+.mx-root.mx-azahar.mx-card-overlay .mx-product-card > div:last-child,
+.mx-root.mx-azahar.mx-card-overlay .mx-product-body { position: static; background: transparent; color: var(--mx-text); padding: 0.95rem 1rem 1.1rem; }
+.mx-root.mx-azahar.mx-card-overlay .mx-card > div:last-child .mx-muted { color: var(--mx-muted); }
+.mx-root.mx-azahar.mx-card-stacked .mx-card > div:last-child,
+.mx-root.mx-azahar.mx-card-minimal .mx-card > div:last-child { padding: 0.95rem 1rem 1.1rem; }
+.mx-root.mx-azahar .mx-order-sheet { color: var(--mx-text); }
+

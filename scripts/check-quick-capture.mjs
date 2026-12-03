@@ -53,6 +53,10 @@ check("componente: completa foto por PATCH offers", has("component", '`/api/vend
 check("componente: lookup de código existente", has("component", "/api/vendor/barcode-lookup?code="));
 check("componente: OCR de etiqueta", has("component", '"/api/vendor/products/label-extract"'));
 check("componente: anti-duplicados por SKU", has("component", "Ya tenés un producto con este código"));
+check("componente: tarjeta producto existente con datos", has("component", "SKU:") && has("component", "Editar este producto") && has("component", "Completar foto"));
+check("componente: función editar producto existente", has("component", "editExistingProduct") && has("component", "editingId"));
+check("componente: guarda por PATCH al existente", has("component", "`/api/vendor/offers/${encodeURIComponent(draft.editingId)}`"));
+check("componente: botón guardar cambios al editar", has("component", 'draft.editingId ? "Guardar cambios"'));
 // --- Cámara: cada causa tiene una salida, no un "revisá el permiso" genérico ---
 check("cámara: helper compartido", has("camera", "export function cameraError(") && has("camera", "export function cameraAvailable("));
 check("cámara: permiso denegado", has("camera", '"NotAllowedError"') && has("camera", "candado"));

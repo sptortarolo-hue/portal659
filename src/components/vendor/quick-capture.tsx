@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Camera, Check, ScanLine } from "lucide-react";
+import { Camera, Check, Package, ScanLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -37,11 +37,14 @@ type Draft = {
   stock: string;
   cost: string;
   packSize: string;
+  /** id del producto existente que se está editando (null = producto nuevo) */
+  editingId: string | null;
 };
 
 const EMPTY: Draft = {
   name: "", price: "", sku: "", scalePlu: "", category: "", description: "",
   imageUrl: "", remotePhoto: "", unit: "unidad", stock: "", cost: "", packSize: "",
+  editingId: null,
 };
 
 type LookupHit = {
@@ -92,9 +95,16 @@ export function QuickCapture({
 
   useEffect(() => {
     const saved = loadDraft<Partial<Draft>>(vendorId, "quick-capture");
-    if (saved) setDraft({ ...EMPTY, ...saved });
+    if (saved) {
+      setDraft({ ...EMPTY, ...saved });
+      // Si se estaba editando un producto existente, reconstruir la tarjeta.
+      if (saved.editingId) {
+        const hit = offers.find((o) => o.id === saved.editingId);
+        if (hit) setExisting(hit);
+      }
+    }
     setDraftReady(true);
-  }, [vendorId]);
+  }, [vendorId, offers]);
 
   useEffect(() => {
     if (draftReady) saveDraft(vendorId, "quick-capture", draft);
@@ -154,6 +164,27 @@ export function QuickCapture({
     set("remotePhoto", lookup.image_url);
     set("imageUrl", "");
     setLookup(null);
+  }
+
+  /** Carga los campos principales de un producto existente en el draft para editarlo. */
+  function editExistingProduct(product: DBProduct) {
+    setDraft({
+      ...EMPTY,
+      name: product.name || "",
+      price: String(product.price ?? ""),
+      category: product.category || "",
+      description: product.description || "",
+      unit: product.unit === "kg" ? "kg" : "unidad",
+      stock: product.stock != null ? String(product.stock) : "",
+      cost: product.cost_last != null ? String(product.cost_last) : "",
+      packSize: product.pack_size != null ? String(product.pack_size) : "",
+      scalePlu: product.scale_plu || "",
+      sku: product.sku || "",
+      imageUrl: product.image_url || "",
+      remotePhoto: "",
+      editingId: product.id,
+    });
+    setNotice(`Editando "${product.name}". Guardá los cambios.`);
   }
 
   function handleCode(raw: string) {
@@ -321,24 +352,48 @@ export function QuickCapture({
         payload.stock_control = true;
       }
       if (draft.packSize.trim()) payload.pack_size = Number(draft.packSize);
-      const res = await fetch("/api/vendor/offers", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data?.error || "No se pudo guardar el producto");
-        return;
+
+      if (draft.editingId) {
+        // Editar producto existente.
+        const res = await fetch(`/api/vendor/offers/${encodeURIComponent(draft.editingId)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setError(data?.error || "No se pudo guardar el producto");
+          return;
+        }
+        setSaved((s) => [draft.name.trim(), ...s].slice(0, 8));
+        setDraft({ ...EMPTY, category: draft.category });
+        clearDraft(vendorId, "quick-capture");
+        setLookup(null);
+        setLabel(null);
+        setExisting(null);
+        setNotice(`"${draft.name.trim()}" editado ✓`);
+        onChanged();
+      } else {
+        // Crear producto nuevo.
+        const res = await fetch("/api/vendor/offers", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setError(data?.error || "No se pudo guardar el producto");
+          return;
+        }
+        setSaved((s) => [draft.name.trim(), ...s].slice(0, 8));
+        setDraft({ ...EMPTY, category: draft.category });
+        clearDraft(vendorId, "quick-capture");
+        setLookup(null);
+        setLabel(null);
+        setExisting(null);
+        setNotice(`"${draft.name.trim()}" guardado ✓ · Seguí con el próximo.`);
+        onChanged();
       }
-      setSaved((s) => [draft.name.trim(), ...s].slice(0, 8));
-      setDraft({ ...EMPTY, category: draft.category });
-      clearDraft(vendorId, "quick-capture");
-      setLookup(null);
-      setLabel(null);
-      setExisting(null);
-      setNotice(`"${draft.name.trim()}" guardado ✓ · Seguí con el próximo.`);
-      onChanged();
     } catch {
       setError("Sin conexión: no se guardó. Revisalo y probá de nuevo.");
     } finally {
@@ -474,22 +529,54 @@ export function QuickCapture({
           )}
 
           {existing && (
-            <Card className="p-4 space-y-2 border-amber-500/50 bg-amber-500/5">
-              <p className="text-sm">
-                ⚠️ Ya tenés un producto con este código: <strong>{existing.name}</strong>
+            <Card className="p-4 space-y-2 border-primary/40 bg-primary/5">
+              <p className="text-sm font-medium">
+                ⚠️ Ya tenés un producto con este código:{" "}
+                <strong>{existing.name}</strong>
               </p>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setMode("photos");
-                  setPhotoFor(existing.id);
-                  setExisting(null);
-                }}
-              >
-                Completar su foto
-              </Button>
+              <div className="flex flex-wrap items-start gap-3">
+                {existing.image_url ? (
+                  <img src={existing.image_url} alt="" className="w-20 h-20 rounded-lg object-cover flex-shrink-0" />
+                ) : (
+                  <div className="w-20 h-20 rounded-lg bg-muted flex items-center justify-center flex-shrink-0">
+                    <Package className="h-8 w-8 text-muted-foreground" />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium">{existing.name}</p>
+                  {existing.sku && <p className="text-[11px] text-muted-foreground">SKU: {existing.sku}</p>}
+                  <p className="text-sm text-foreground">
+                    {existing.price != null ? `$${Number(existing.price).toLocaleString("es-AR")}` : "Sin precio"}
+                    {existing.category ? ` · ${existing.category}` : ""}
+                    {existing.unit === "kg" ? ` · kg` : ""}
+                    {existing.stock != null ? ` · Stock: ${existing.stock}` : ""}
+                  </p>
+                  {existing.description && (
+                    <p className="text-[11px] text-muted-foreground line-clamp-2">{existing.description}</p>
+                  )}
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2 mt-3">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => editExistingProduct(existing)}
+                >
+                  ✏️ Editar este producto
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setMode("photos");
+                    setPhotoFor(existing.id);
+                    setExisting(null);
+                  }}
+                >
+                  📷 Completar foto
+                </Button>
+              </div>
             </Card>
           )}
 
@@ -560,7 +647,7 @@ export function QuickCapture({
               <Textarea id="qc-desc" value={draft.description} onChange={(e) => set("description", e.target.value)} rows={2} />
             </div>
             <Button type="button" onClick={saveNew} disabled={busy} className="w-full min-h-11">
-              {busy ? "Guardando…" : "Guardar y seguir con el próximo"}
+              {busy ? "Guardando…" : draft.editingId ? "Guardar cambios" : "Guardar y seguir con el próximo"}
             </Button>
           </Card>
 

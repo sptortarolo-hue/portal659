@@ -169,6 +169,8 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
           vertical={vertical}
           ordering={effectiveOrdering}
           vendor={canAddToOrder ? cartVendor : null}
+          mesaName={hasMesaTable ? table?.name ?? null : null}
+          whatsapp={String(vendor.whatsapp ?? "") || cartVendor.whatsapp}
           azahar={isAzahar}
           theme={azaharTheme}
           onClose={() => setOpenProduct(null)}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
 import { ProductImage } from "@/components/product-image";
@@ -38,9 +38,11 @@ type Props = {
   vertical?: string | null;
   ordering?: boolean;
   vendor?: CartVendor | null;
+  mesaName?: string | null;
   onAdd?: () => void;
   onClose: () => void;
   azahar?: boolean;
+  whatsapp?: string | null;
   theme: MxTheme;
 };
 
@@ -54,9 +56,11 @@ export function MxProductDetail({
   vertical,
   ordering = false,
   vendor = null,
+  mesaName = null,
   onAdd,
   onClose,
   azahar = false,
+  whatsapp,
   theme,
 }: Props) {
   const gallery = useMemo(() => {
@@ -71,17 +75,36 @@ export function MxProductDetail({
 
   const [imgIdx, setImgIdx] = useState(0);
   const [mounted, setMounted] = useState(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const pushedHistoryRef = useRef(false);
+
   useEffect(() => {
     setMounted(true);
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = previousOverflow; };
+    // Sensación app nativa: el botón "atrás" cierra la ficha en lugar de salir del menú.
+    if (!pushedHistoryRef.current) {
+      try { window.history.pushState({ mxProductSheet: true }, ""); pushedHistoryRef.current = true; } catch { /* modo privado */ }
+    }
+    const onPop = () => onCloseRef.current();
+    window.addEventListener("popstate", onPop);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("popstate", onPop);
+    };
   }, []);
+
+  function closeSheet() {
+    const state = window.history.state as { mxProductSheet?: boolean } | null;
+    if (state?.mxProductSheet) window.history.back();
+    else onCloseRef.current();
+  }
   const currentImg = gallery[imgIdx]?.image_url ?? (product.image_url ? String(product.image_url) : null);
 
   // Cerrar con Escape (accesibilidad).
   useEffect(() => {
-    function onKey(e: KeyboardEvent) { if (e.key === "Escape") onClose(); }
+    function onKey(e: KeyboardEvent) { if (e.key === "Escape") closeSheet(); }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
@@ -91,6 +114,9 @@ export function MxProductDetail({
   const description = (product.description as string | null) ?? null;
   const packSize = Number(product.pack_size) >= 2 ? Number(product.pack_size) : null;
   const available = (product as { available?: boolean }).available !== false;
+  const isMesa = !!mesaName;
+  const waNumber = String(whatsapp ?? "").replace(/\D/g, "");
+  const waHref = waNumber ? `https://wa.me/${waNumber}?text=${encodeURIComponent(`Hola, consulta por ${product.name}`)}` : null;
 
   const variantPriceRange =
     variants.length > 0
@@ -120,9 +146,9 @@ export function MxProductDetail({
       aria-modal="true"
       aria-label={product.name}
     >
-      <div style={{ position: "absolute", inset: 0 }} onClick={onClose} aria-hidden="true" />
+      <div style={{ position: "absolute", inset: 0 }} onClick={closeSheet} aria-hidden="true" />
       <div className="mx-sheet">
-        <button onClick={onClose} aria-label="Cerrar" className="mx-sheet-close">
+        <button onClick={closeSheet} aria-label="Cerrar" className="mx-sheet-close">
           <X size={20} />
         </button>
 
@@ -166,6 +192,7 @@ export function MxProductDetail({
               {product.category ? <p className="mx-section-kicker">{product.category}</p> : null}
               <h2 className="mx-sheet-title">{product.name}</h2>
               <span className={`mx-availability ${available ? "is-available" : "is-sold"}`}>{available ? "Disponible" : "No disponible"}</span>
+              {isMesa && <span className="mx-chip mx-chip-primary">Mesa {mesaName}</span>}
             </div>
             {(product.featured_today || override?.featured) && <span className="mx-chip mx-chip-primary">Recomendado</span>}
           </div>
@@ -210,45 +237,59 @@ export function MxProductDetail({
 
           {/* F5/F6 personalización + agregar; server revalida precio/stock/mods. */}
           {ordering && vendor ? (
-            variants.length > 0 ? (
-              <div className="mx-sheet-add">
-                <VariantSelector
-                  productId={product.id}
-                  name={product.name}
-                  variants={variants}
-                  vendor={vendor}
-                  stockControl={product.stock_control !== false}
-                  cashExcluded={product.cash_discount_excluded === true}
-                  image={currentImg}
-                  sizeGuide={(product.size_guide as string | null) ?? null}
-                  allowQty
-                  modifiers={modifiers}
-                  onAdded={() => { onAdd?.(); onClose(); }}
-                />
-              </div>
-            ) : (
-              <div className="mx-sheet-add">
-                <AddToCartButton
-                  offerId={product.id}
-                  name={product.name}
-                  price={product.promo_price != null ? Number(product.promo_price) : Number(product.price ?? 0)}
-                  vendor={vendor}
-                  modifiers={modifiers}
-                  cashExcluded={product.cash_discount_excluded === true}
-                  origPrice={Number(product.price ?? 0)}
-                  hasPromo={product.promo_price != null}
-                  packSize={packSize ?? undefined}
-                  packPrice={packSize ? Number(product.packPrice ?? product.price ?? 0) : undefined}
-                  image={currentImg}
-                  onAdded={() => { onAdd?.(); onClose(); }}
-                  showPickerQty
-                />
-              </div>
-            )
+            <>
+              <p className="mx-sheet-context">
+                {isMesa
+                  ? `Sumar a la Mesa ${mesaName}. El local revalida precio y disponibilidad.`
+                  : "Sumar a tu pedido. El local revalida precio y disponibilidad."}
+              </p>
+              {variants.length > 0 ? (
+                <div className="mx-sheet-add">
+                  <VariantSelector
+                    productId={product.id}
+                    name={product.name}
+                    variants={variants}
+                    vendor={vendor}
+                    stockControl={product.stock_control !== false}
+                    cashExcluded={product.cash_discount_excluded === true}
+                    image={currentImg}
+                    sizeGuide={(product.size_guide as string | null) ?? null}
+                    allowQty
+                    modifiers={modifiers}
+                    onAdded={() => { onAdd?.(); closeSheet(); }}
+                  />
+                </div>
+              ) : (
+                <div className="mx-sheet-add">
+                  <AddToCartButton
+                    offerId={product.id}
+                    name={product.name}
+                    price={product.promo_price != null ? Number(product.promo_price) : Number(product.price ?? 0)}
+                    vendor={vendor}
+                    modifiers={modifiers}
+                    cashExcluded={product.cash_discount_excluded === true}
+                    origPrice={Number(product.price ?? 0)}
+                    hasPromo={product.promo_price != null}
+                    packSize={packSize ?? undefined}
+                    packPrice={packSize ? Number(product.packPrice ?? product.price ?? 0) : undefined}
+                    image={currentImg}
+                    onAdded={() => { onAdd?.(); closeSheet(); }}
+                    showPickerQty
+                  />
+                </div>
+              )}
+            </>
           ) : (
-            <p className="mx-muted" style={{ marginTop: 16, fontSize: 13 }}>
-              Vista de menú. {product.name} se puede pedir por WhatsApp con el local.
-            </p>
+            <div className="mx-sheet-fallback">
+              <p className="mx-muted" style={{ fontSize: 13 }}>
+                Vista de menú. {product.name} se puede consultar con el local.
+              </p>
+              {waHref && (
+                <a className="mx-secondary-action" href={waHref} target="_blank" rel="noopener noreferrer">
+                  Consultar por WhatsApp
+                </a>
+              )}
+            </div>
           )}
 
           {/* Variantes + adicionales siempre visibles cuando existen (informativo). */}

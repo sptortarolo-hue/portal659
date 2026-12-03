@@ -439,3 +439,96 @@
 .mx-root.mx-azahar.mx-card-minimal .mx-card > div:last-child { padding: 0.95rem 1rem 1.1rem; }
 .mx-root.mx-azahar .mx-order-sheet { color: var(--mx-text); }
 
+
+
+/* ============================================================
+   AZAHAR — REDISEÑO PREMIUM (scoped .mx-azahar; no :root)
+   Paleta café de especialidad. No coral dominante.
+   ============================================================ */
+.mx-root.mx-azahar {
+  --mx-primary: #382820;      /* espresso */
+  --mx-accent: #c87559;       /* terracota */
+  --mx-background: #f7f3ec;   /* crema */
+  --mx-surface: #fffefb;      /* blanco cálido */
+  --mx-text: #382820;
+  --mx-muted: #796455;
+  --mx-olive: #78816a;
+  --mx-radius: 18px;
+  --mx-shadow: 0 16px 40px rgba(56, 40, 32, 0.10);
+  background: var(--mx-background);
+  color: var(--mx-text);
+}
+
+/* Portada: foto protagonista, overlay cálido espresso */
+.mx-root.mx-azahar .mx-hero { min-height: min(88dvh, 780px); background: #2a1d16; }
+.mx-root.mx-azahar .mx-hero-placeholder {
+  background:
+    radial-gradient(circle at 22% 18%, rgba(200, 117, 89, 0.30), transparent 36%),
+    linear-gradient(140deg, #382820 0%, #5a4032 55%, #241812 100%);
+}
+.mx-root.mx-azahar .mx-hero-overlay {
+  background:
+    linear-gradient(to top, rgba(36, 24, 18, 0.92) 0%, rgba(36, 24, 18, 0.52) 40%, rgba(36, 24, 18, 0.12) 70%, rgba(36, 24, 18, 0.28) 100%),
+    linear-gradient(to right, rgba(36, 24, 18, 0.45), transparent 64%);
+}
+.mx-root.mx-azahar .mx-hero-content { color: #fffefb; padding: clamp(1.25rem, 4vw, 2.75rem); padding-bottom: clamp(2.25rem, 7vw, 4rem); max-width: 760px; }
+.mx-root.mx-azahar .mx-hero-title {
+  font-size: clamp(2.2rem, 8.5vw, 4.6rem); line-height: 1.0; letter-spacing: -0.02em; font-weight: 800; max-width: 15ch;
+}
+.mx-root.mx-azahar .mx-hero-sub { font-size: clamp(1rem, 2.6vw, 1.25rem); opacity: 0.92; }
+.mx-root.mx-azahar .mx-hero-logo { border-color: rgba(255, 254, 251, 0.6); }
+.mx-root.mx-azahar .mx-chip-open { background: var(--mx-olive); color: #fff; }
+.mx-root.mx-azahar .mx-chip-closed { background: rgba(255, 254, 251, 0.16); color: rgba(255, 254, 251, 0.92); }
+.mx-root.mx-azahar .mx-primary-action { background: var(--mx-accent); color: #fff; }
+.mx-root.mx-azahar .mx-primary-action:hover { background: #b5674c; }
+
+/* Chips / categorías compactas */
+.mx-root.mx-azahar .mx-chip-primary { background: color-mix(in srgb, var(--mx-accent) 16%, transparent); color: #a4533a; }
+.mx-root.mx-azahar .mx-cat.is-active, .mx-root.mx-azahar .mx-cat[aria-current="true"] { background: var(--mx-primary); color: #fff; }
+.mx-root.mx-azahar .mx-search-wrap { background: color-mix(in srgb, var(--mx-background) 92%, transparent); }
+.mx-root.mx-azahar .mx-cats { background: color-mix(in srgb, var(--mx-background) 92%, transparent); top: 64px; }
+
+/* Destacados: carrusel */
+.mx-root.mx-azahar .mx-feature-section { padding-top: 1.25rem; }
+.mx-root.mx-azahar .mx-rail { gap: 12px; }
+.mx-root.mx-azahar .mx-feature-card { flex: 0 0 min(64vw, 230px); border-radius: 16px; }
+.mx-root.mx-azahar .mx-feature-img { aspect-ratio: 1 / 1; background: #efe7db; }
+.mx-root.mx-azahar .mx-feature-body { padding: 0.7rem 0.8rem 0.8rem; }
+.mx-root.mx-azahar .mx-feature-card .mx-card-badge { background: var(--mx-accent); }
+
+/* Listado compacto mobile-first (no tarjetas gigantes) */
+.mx-root.mx-azahar .mx-product-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+@media (min-width: 640px) { .mx-root.mx-azahar .mx-product-grid { grid-template-columns: repeat(3, 1fr); gap: 12px; } }
+@media (min-width: 1024px) { .mx-root.mx-azahar .mx-product-grid { grid-template-columns: repeat(4, 1fr); } }
+.mx-root.mx-azahar .mx-product-media { aspect-ratio: 1 / 1; background: #efe7db; }
+.mx-root.mx-azahar .mx-product-body { padding: 0.55rem 0.6rem 0.65rem; }
+.mx-root.mx-azahar .mx-product-name { font-size: 13px; line-height: 1.25; font-weight: 800; }
+.mx-root.mx-azahar .mx-product-desc { font-size: 11px; margin-top: 3px; -webkit-line-clamp: 1; }
+.mx-root.mx-azahar .mx-product-meta { margin-bottom: 3px; }
+.mx-root.mx-azahar .mx-product-category { display: none; }
+.mx-root.mx-azahar .mx-availability { font-size: 10px; padding: 0.16rem 0.45rem; }
+.mx-root.mx-azahar .mx-availability.is-available { background: color-mix(in srgb, var(--mx-olive) 18%, transparent); color: #4f5741; }
+.mx-root.mx-azahar .mx-product-footer { margin-top: 6px; }
+.mx-root.mx-azahar .mx-product-action { font-size: 11px; padding: 0.28rem 0.5rem; }
+.mx-root.mx-azahar .mx-card-badge { font-size: 10px; padding: 0.18rem 0.5rem; background: var(--mx-accent); }
+
+/* Ficha de producto */
+.mx-root.mx-azahar .mx-sheet { background: var(--mx-background); }
+.mx-root.mx-azahar .mx-sheet-media { aspect-ratio: 4 / 3; background: #efe7db; }
+.mx-root.mx-azahar .mx-sheet-price { font-size: 22px; }
+.mx-root.mx-azahar .mx-sheet-add .mx-bg-primary, .mx-root.mx-azahar .mx-sheet-add button[class*="bg-"] { background: var(--mx-accent) !important; }
+
+/* Nav inferior discreta, respeta safe-area */
+.mx-root.mx-azahar .mx-bottom-nav { background: color-mix(in srgb, var(--mx-surface) 98%, transparent); padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
+.mx-root.mx-azahar .mx-bottom-nav button.is-active, .mx-root.mx-azahar .mx-bottom-nav button[aria-current="page"] { color: var(--mx-accent); }
+
+/* Home CTA */
+.mx-root.mx-azahar .mx-home-cta h2 { font-size: clamp(1.5rem, 5vw, 2.1rem); }
+.mx-root.mx-azahar .mx-home-cta .mx-secondary-action { border-color: color-mix(in srgb, var(--mx-text) 16%, transparent); }
+
+/* Motion */
+@media (prefers-reduced-motion: reduce) {
+  .mx-root.mx-azahar .mx-parallax { transform: none !important; }
+  .mx-root.mx-azahar .mx-product-card:hover, .mx-root.mx-azahar .mx-feature-card:hover { transform: none; }
+}
+

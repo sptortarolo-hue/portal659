@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Clock3, MapPin } from "lucide-react";
+import { ArrowRight, Clock3 } from "lucide-react";
 import { ProductImage } from "@/components/product-image";
 import type { MenuExperienceConfig, MxProductOverride } from "@/lib/menu-experience";
 import { isValidPromo } from "@/lib/promo";
@@ -25,6 +25,7 @@ type Props = {
   onEnterMenu: () => void;
   onOpenProduct?: (p: any) => void;
   ordering?: boolean;
+  azahar?: boolean;
 };
 
 function useReducedMotion() {
@@ -55,6 +56,7 @@ export function MxHome({
   onEnterMenu,
   onOpenProduct,
   ordering,
+  azahar = false,
 }: Props) {
   const reduced = useReducedMotion();
   const heroRef = useRef<HTMLDivElement | null>(null);
@@ -64,13 +66,6 @@ export function MxHome({
   const [videoFailed, setVideoFailed] = useState(false);
   const heroVideo = !reduced && !videoFailed ? resolveMxVideo(hero.video_url) : null;
   const logo = mx.brand.logo_url || logoUrl || null;
-  const todayHoursText = (() => {
-    if (!hoursText) return null;
-    const weekly = parseWeeklyHours(hoursText);
-    if (!weekly) return hoursText;
-    const today = weekly.find((d) => d.dayIdx === todayWeekDay());
-    return today ? `Hoy ${today.text}` : hoursText;
-  })();
   useEffect(() => { setVideoFailed(false); }, [hero.video_url]);
 
   useEffect(() => {
@@ -82,7 +77,7 @@ export function MxHome({
       raf = requestAnimationFrame(() => {
         const rect = heroRef.current?.getBoundingClientRect();
         if (!rect) return;
-        const offset = Math.max(-36, Math.min(36, -rect.top * 0.08));
+        const offset = Math.max(-30, Math.min(30, -rect.top * 0.06));
         el.style.setProperty("--mx-parallax", `${offset}px`);
       });
     }
@@ -91,13 +86,26 @@ export function MxHome({
     return () => { cancelAnimationFrame(raf); window.removeEventListener("scroll", onScroll); };
   }, [reduced]);
 
-  const featuredItems = (featured.length ? featured : promos).slice(0, 8);
-  const promoItems = promos.filter((p) => isValidPromo({ price: p.price, promo_price: p.promo_price })).slice(0, 8);
-  const railItems = featuredItems.length ? featuredItems : promoItems;
+  const todayHoursText = (() => {
+    if (!hoursText) return null;
+    const weekly = parseWeeklyHours(hoursText);
+    if (!weekly) return hoursText;
+    const today = weekly.find((d) => d.dayIdx === todayWeekDay());
+    return today ? `Hoy ${today.text}` : hoursText;
+  })();
+
+  const featuredItems = (featured.length ? featured : promos).slice(0, 10);
+  const promoItems = promos.filter((p) => isValidPromo({ price: p.promo_price != null ? p.price : p.price, promo_price: p.promo_price })).slice(0, 10);
+  const railItems = (featuredItems.length ? featuredItems : promoItems);
+
+  // Copy de portada: Azahar tiene identidad propia; el resto usa el copy del comercio.
+  const heroTitle = hero.title ?? (azahar ? "Café de especialidad & momentos para disfrutar" : `Bienvenido a ${vendorName}`);
+  const heroSubtitle = hero.subtitle ?? (azahar ? "Desayunos, meriendas y mucho más" : null);
+  const heroCta = hero.cta ?? (azahar ? "Explorar menú" : ordering ? "Ver el menú" : "Explorar menú");
 
   return (
     <div className="mx-home">
-      {/* Portada alto impacto */}
+      {/* Portada inmersiva */}
       <section ref={heroRef} className="mx-hero mx-fade-in" aria-label="Portada">
         {heroVideo ? (
           heroVideo.kind === "direct" ? (
@@ -159,41 +167,35 @@ export function MxHome({
             </div>
           </div>
 
-          <h1 className="mx-hero-title">{hero.title ?? `Bienvenido a ${vendorName}`}</h1>
-          {hero.subtitle && <p className="mx-hero-sub">{hero.subtitle}</p>}
+          <h1 className="mx-hero-title">{heroTitle}</h1>
+          {heroSubtitle && <p className="mx-hero-sub">{heroSubtitle}</p>}
 
           <div className="mx-hero-meta">
             {open === true && <span className="mx-chip mx-chip-open">Abierto ahora</span>}
-            {open === false && <span className="mx-chip mx-chip-muted">Cerrado ahora</span>}
+            {open === false && <span className="mx-chip mx-chip-closed">Cerrado ahora</span>}
             {todayHoursText && (
               <span className="mx-hero-hours">
                 <Clock3 size={14} aria-hidden="true" />
                 {todayHoursText}
               </span>
             )}
-            <span className="mx-hero-location">
-              <MapPin size={14} aria-hidden="true" />
-              Menú digital
-            </span>
           </div>
 
           <div className="mx-hero-actions">
             <button onClick={onEnterMenu} className="mx-primary-action mx-add-pop">
-              {hero.cta ?? (ordering ? "Ver el menú" : "Explorar menú")}
+              {heroCta}
               <ArrowRight size={18} aria-hidden="true" />
             </button>
           </div>
         </div>
-
-        <div className={`mx-hero-align-${hero.align === "center" ? "center" : "left"}`} aria-hidden="true" />
       </section>
 
-      {/* Carrusel de destacados con datos reales */}
+      {/* Destacados: carrusel horizontal con datos reales */}
       {railItems.length > 0 && (
         <section className="mx-feature-section" aria-label="Destacados">
           <div className="mx-section-heading">
             <div>
-              <p className="mx-section-kicker">Selección de la casa</p>
+              <p className="mx-section-kicker">{azahar ? "Selección de la casa" : "Recomendados"}</p>
               <h2>Destacados</h2>
             </div>
             <button className="mx-text-action" onClick={onEnterMenu}>
@@ -205,6 +207,7 @@ export function MxHome({
             {railItems.map((p, i) => {
               const ov = overrides[String(p.id)] || null;
               const promo = isValidPromo({ price: p.price, promo_price: p.promo_price });
+              const recommended = featuredIds?.has(String(p.id)) || ov?.recommended === true;
               return (
                 <button
                   key={String(p.id ?? i) + i}
@@ -217,11 +220,11 @@ export function MxHome({
                   <div className="mx-feature-img">
                     <ProductImage src={ov?.heroImageUrl || p.image_url} name={p.name} category={p.category} vertical={vertical} alt={p.name} className="w-full h-full" />
                     {promo && <span className="mx-card-badge">Promo</span>}
-                    {!promo && ov?.badge && <span className="mx-card-badge">{ov.badge}</span>}
+                    {!promo && recommended && <span className="mx-card-badge">Recomendado</span>}
+                    {!promo && !recommended && ov?.badge && <span className="mx-card-badge">{ov.badge}</span>}
                   </div>
                   <div className="mx-feature-body">
                     <p className="mx-product-name">{p.name}</p>
-                    {p.description && <p className="mx-product-desc">{p.description}</p>}
                     <div className="mx-product-price">
                       <MxPrice price={p.price ?? null} promo={p.promo_price ?? null} size="sm" />
                     </div>
@@ -235,9 +238,9 @@ export function MxHome({
 
       {/* Acceso al menú completo */}
       <div className="mx-home-cta">
-        <p className="mx-section-kicker">Catálogo completo</p>
-        <h2>Elegí tu momento</h2>
-        <p>Café, desayunos, meriendas y especialidades con fotos, precio y disponibilidad.</p>
+        <p className="mx-section-kicker">{azahar ? "Carta completa" : "Catálogo"}</p>
+        <h2>{azahar ? "Elegí tu momento" : "Ver el menú"}</h2>
+        <p>{azahar ? "Café, desayunos, meriendas y especialidades con fotos y precios reales." : "Consultá todos los productos disponibles."}</p>
         <button onClick={onEnterMenu} className="mx-secondary-action">
           Ver el menú completo <ArrowRight size={18} aria-hidden="true" />
         </button>

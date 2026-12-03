@@ -88,6 +88,7 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
             ordering={effectiveOrdering}
             onEnterMenu={goToMenu}
             onOpenProduct={openById}
+            azahar={isAzahar}
           />
         ) : (
           <MxExplore

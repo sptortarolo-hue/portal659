@@ -36,7 +36,10 @@ export function MxExplore({
   onOpenProduct,
 }: Props) {
   const [query, setQuery] = useState("");
+  // `activeCat` resalta la sección visible; `filterCat` es el filtro elegido.
+  // El scroll-spy NO debe reducir el menú a una sola categoría.
   const [activeCat, setActiveCat] = useState<string | null>(null);
+  const [filterCat, setFilterCat] = useState<string | null>(null);
   const secRefs = useRef<Record<string, HTMLElement | null>>({});
 
   const filtered = useMemo(() => {
@@ -45,7 +48,7 @@ export function MxExplore({
       .map((s) => ({
         name: s.name,
         items: (s.items || []).filter((p) => {
-          if (activeCat && norm(p.category) !== norm(activeCat)) return false;
+          if (filterCat && norm(p.category) !== norm(filterCat)) return false;
           if (!q) return true;
           return (
             norm(p.name).includes(q) ||
@@ -56,7 +59,7 @@ export function MxExplore({
         }),
       }))
       .filter((s) => s.items.length > 0);
-  }, [sections, query, activeCat]);
+  }, [sections, query, filterCat]);
 
   // scroll-spy
   useEffect(() => {
@@ -73,6 +76,7 @@ export function MxExplore({
   }, [filtered]);
 
   function scrollToSection(name: string | null) {
+    setFilterCat(name);
     setActiveCat(name);
     if (!name) { window.scrollTo({ top: 0, behavior: "smooth" }); return; }
     const el = Object.values(secRefs.current).find((e) => e?.getAttribute("data-section") === name);
@@ -103,14 +107,14 @@ export function MxExplore({
 
       {/* Categorías horizontales reales */}
       <nav className="mx-cats" aria-label="Categorías">
-        <button className={`mx-cat ${!activeCat ? "is-active" : ""}`} aria-current={!activeCat} onClick={() => scrollToSection(null)}>
+        <button className={`mx-cat ${!filterCat ? "is-active" : ""}`} aria-current={!filterCat} onClick={() => scrollToSection(null)}>
           Todo
         </button>
         {catNames.map((name) => (
           <button
             key={name}
-            className={`mx-cat ${norm(activeCat) === norm(name) ? "is-active" : ""}`}
-            aria-current={norm(activeCat) === norm(name)}
+            className={`mx-cat ${norm(filterCat) === norm(name) ? "is-active" : ""}`}
+            aria-current={norm(filterCat) === norm(name)}
             onClick={() => scrollToSection(name)}
           >
             {name}
@@ -122,7 +126,7 @@ export function MxExplore({
         {filtered.length === 0 ? (
           <div className="mx-empty">
             <p>Sin resultados{query ? ` para “${query}”` : ""}.</p>
-            <button className="mx-secondary-action" onClick={() => { setQuery(""); setActiveCat(null); }}>
+            <button className="mx-secondary-action" onClick={() => { setQuery(""); setFilterCat(null); setActiveCat(null); }}>
               Ver todo el menú
             </button>
           </div>

@@ -7,6 +7,7 @@ import type { MenuExperienceConfig, MxProductOverride } from "@/lib/menu-experie
 import { isValidPromo } from "@/lib/promo";
 import { MxPrice } from "./mx-price";
 import { resolveMxVideo } from "@/lib/mx-video";
+import { parseWeeklyHours, todayWeekDay } from "@/lib/open-hours";
 
 type Props = {
   mx: MenuExperienceConfig;
@@ -63,6 +64,13 @@ export function MxHome({
   const [videoFailed, setVideoFailed] = useState(false);
   const heroVideo = !reduced && !videoFailed ? resolveMxVideo(hero.video_url) : null;
   const logo = mx.brand.logo_url || logoUrl || null;
+  const todayHoursText = (() => {
+    if (!hoursText) return null;
+    const weekly = parseWeeklyHours(hoursText);
+    if (!weekly) return hoursText;
+    const today = weekly.find((d) => d.dayIdx === todayWeekDay());
+    return today ? `Hoy ${today.text}` : hoursText;
+  })();
   useEffect(() => { setVideoFailed(false); }, [hero.video_url]);
 
   useEffect(() => {
@@ -157,10 +165,10 @@ export function MxHome({
           <div className="mx-hero-meta">
             {open === true && <span className="mx-chip mx-chip-open">Abierto ahora</span>}
             {open === false && <span className="mx-chip mx-chip-muted">Cerrado ahora</span>}
-            {hoursText && (
+            {todayHoursText && (
               <span className="mx-hero-hours">
                 <Clock3 size={14} aria-hidden="true" />
-                {hoursText}
+                {todayHoursText}
               </span>
             )}
             <span className="mx-hero-location">

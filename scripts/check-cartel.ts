@@ -47,7 +47,7 @@ for (const v of VERTICALS) {
 check("vertical desconocido cae en 'otro'", cartelPalette("no-existe").hex === CARTEL_PALETTE.otro.hex);
 
 console.log("\n2) Copy por vertical × destino");
-const targets = ["carta", "tienda"] as const;
+const targets = ["carta", "tienda", "menu"] as const;
 for (const v of [...VERTICALS.map((x) => x.slug), "otro"]) {
   for (const t of targets) {
     const c = cartelCopy(v, t);
@@ -102,6 +102,12 @@ check(
   "URL del micrositio",
   cartelTargetUrl("pepita", "tienda", "https://www.portal659.com.ar") === "https://www.portal659.com.ar/tienda/pepita"
 );
+check(
+  "URL del menú interactivo",
+  cartelTargetUrl("pepita", "menu", "https://www.portal659.com.ar") === "https://www.portal659.com.ar/menu/pepita"
+);
+check("gastronomía puede fijar menú interactivo", cartelTarget("gastronomia", "menu") === "menu");
+check("no gastronomía ignora menú interactivo", cartelTarget("comercio", "menu") === "carta");
 
 console.log("\n5) QR");
 check("zona de silencio ≥ 2 módulos", CARTEL_QR.margin >= 2, CARTEL_QR.margin);

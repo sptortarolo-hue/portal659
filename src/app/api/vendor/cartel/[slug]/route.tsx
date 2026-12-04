@@ -25,7 +25,7 @@ function parseTemplate(raw: string | null): CartelTemplate {
 }
 
 function parseTarget(raw: string | null): CartelTarget | null {
-  return raw === "carta" || raw === "tienda" ? raw : null;
+  return raw === "carta" || raw === "tienda" || raw === "menu" ? raw : null;
 }
 
 /**

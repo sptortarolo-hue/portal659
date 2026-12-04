@@ -6,6 +6,7 @@ import {
   CARTEL_SIZES,
   cartelSize,
   cartelTarget,
+  cartelTargetUrl,
   isCartelServiceVertical,
   type CartelSize,
   type CartelTarget,
@@ -42,8 +43,9 @@ const MM_TO_PX = 96 / 25.4;
 /**
  * Cartel imprimible de la carta con QR (sticker de mesa / vidrio).
  * El QR apunta al destino que elige el comercio: la carta de mesa
- * (/carta/[slug], solo lectura) o su micrositio (/tienda/[slug], con carrito
- * o turnos). Se puede imprimir desde el navegador o descargar el PNG/PDF.
+ * (/carta/[slug], solo lectura), su micrositio (/tienda/[slug], con carrito
+ * o turnos) o el menú interactivo (/menu/[slug], sólo gastronomía).
+ * Se puede imprimir desde el navegador o descargar el PNG/PDF.
  */
 export default function CartaQrPage() {
   const [vendor, setVendor] = useState<VendorMini | null>(null);
@@ -57,9 +59,11 @@ export default function CartaQrPage() {
   const [notice, setNotice] = useState("");
 
   const serviceVertical = isCartelServiceVertical(vendor?.vertical);
+  // MENU EXPERIENCE (/menu/[slug]) es sólo para gastronomía en esta etapa.
+  const menuTargetEnabled = (vendor?.vertical ?? "gastronomia").toLowerCase() === "gastronomia";
 
   function cartaUrl(slug: string, t: CartelTarget) {
-    return `${origin}${t === "tienda" ? "/tienda" : "/carta"}/${slug}`;
+    return cartelTargetUrl(slug, t, origin);
   }
 
   async function setVisibility(next: "public" | "qr_only") {
@@ -100,7 +104,9 @@ export default function CartaQrPage() {
       setNotice(
         next === "tienda"
           ? "Listo: el cartel lleva a tu tienda (el cliente puede pedir/reservar solo)."
-          : "Listo: el cartel lleva a la carta de mesa (solo lectura, el mesero toma el pedido)."
+          : next === "menu"
+            ? "Listo: el cartel lleva al menú interactivo (el cliente puede mirar y pedir desde la mesa)."
+            : "Listo: el cartel lleva a la carta de mesa (solo lectura, el mesero toma el pedido)."
       );
     } catch {
       setNotice("No se pudo guardar el destino (podés seguir usando el cartel igual).");
@@ -301,6 +307,23 @@ export default function CartaQrPage() {
                         El micrositio: el cliente pide, reserva o consulta y te escribe por WhatsApp.
                       </span>
                     </button>
+                    {menuTargetEnabled && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => saveTarget("menu")}
+                        className={`rounded-xl border px-3 py-2 text-left text-sm transition ${
+                          target === "menu"
+                            ? "border-primary bg-primary/10 font-semibold"
+                            : "border-border text-muted-foreground hover:border-primary/50"
+                        }`}
+                      >
+                        🍽️ Menú interactivo
+                        <span className="block text-xs font-normal mt-0.5">
+                          Carta nueva /menu: mirá, elegí y pedí desde la mesa.
+                        </span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

@@ -102,6 +102,12 @@ const CARTEL_COPY: Record<string, Partial<Record<CartelTarget, CartelCopy>> & { 
       steps: [step("Escaneá con la cámara", "Escaneá"), step("Armá tu pedido", "Armá"), step("Pagá online", "Pagá")],
       badge: "0% comisión",
     },
+    menu: {
+      title: "Escaneá y pedí desde tu mesa",
+      subtitle: "La carta completa, siempre actualizada",
+      steps: [step("Escaneá con la cámara", "Escaneá"), step("Elegí tu plato", "Elegí"), step("Pedí desde la mesa", "Pedí")],
+      badge: "Sin mesero",
+    },
   },
   comercio: {
     carta: {
@@ -205,7 +211,7 @@ const CARTEL_COPY: Record<string, Partial<Record<CartelTarget, CartelCopy>> & { 
 
 export function cartelCopy(vertical: string | null | undefined, target: CartelTarget): CartelCopy {
   const byVertical = CARTEL_COPY[vertical || ""] || CARTEL_COPY.otro;
-  // 'menu' no tiene copy propio en el cartel: reusar tienda/carta.
+  // 'menu' sólo aplica a gastronomía; el resto cae al micrositio como antes.
   return byVertical[target] || (target === "menu" ? byVertical.tienda : undefined) || byVertical.carta;
 }
 

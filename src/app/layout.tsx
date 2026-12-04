@@ -182,7 +182,13 @@ export default function RootLayout({
               <CartDrawer />
               <BottomNav />
               <MicroFeedback />
-              <footer className="pv2 border-t border-border py-6 text-center text-sm text-muted-foreground bg-card" data-portal-chrome>
+              {/* Colchón para el chrome fijo de mobile: bottom-nav (h-14 = 56px)
+                  y, si hay items en el carrito, la barra del carrito (bottom-14 +
+                  ~64px ⇒ tapa hasta 120px desde abajo). En sm+ no hay
+                  bottom-nav, pero la barra del carrito queda en bottom-0: de ahí
+                  el sm:pb-20. Sin esto la nav tapaba las últimas filas del
+                  footer (contacto, descargar la app, datos legales). */}
+              <footer className="pv2 border-t border-border pt-6 pb-[calc(env(safe-area-inset-bottom,0px)+7.5rem)] sm:pb-20 text-center text-sm text-muted-foreground bg-card" data-portal-chrome>
                 <div className="container mx-auto px-4 flex flex-col sm:flex-row items-center justify-center gap-2">
                   <span>© {new Date().getFullYear()} Portal 659 — El centro comercial de tu barrio · 0% comisión</span>
                   <span className="hidden sm:inline text-border">·</span>

@@ -6,7 +6,6 @@ import type { Plan } from "@/types/database";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { GastroProductRow } from "@/components/store/gastro-product-row";
-import { StickyWhatsApp } from "@/components/store/sticky-whatsapp";
 import { canPreviewVendor, getPreviewActor, isServingPreview } from "@/lib/preview";
 import type { Metadata } from "next";
 
@@ -145,10 +144,6 @@ export default async function PromoPage({
   );
 
   const v = vendor as any;
-  const isModa = v.vertical === "moda";
-  const isGastro = v.vertical === "gastronomia";
-  const isComercio = v.vertical === "comercio";
-  const isCatalog = isModa || isComercio;
 
   const listed = (offers || []).filter(
     (o: any) => o.promo_price != null || o.promo_only === true
@@ -257,13 +252,11 @@ export default async function PromoPage({
         </div>
       </div>
 
-      {waNumber && (
-        <StickyWhatsApp
-          url={`https://wa.me/${waNumber.replace(/\D/g, "")}?text=${encodeURIComponent(waText)}`}
-          isService={false}
-          isRetail={isCatalog}
-        />
-      )}
+      {/* Sin StickyWhatsApp acá a propósito: en /promo la bottom-nav del
+          portal está visible (no está en su lista de exclusión) y la tapaba
+          (z-40 vs z-50, ambas en bottom-0). El contacto por WhatsApp sigue
+          disponible en cada ficha vía consultHref ("Consultar por WhatsApp")
+          y en el "Ver menú completo" de arriba. */}
     </div>
   );
 }

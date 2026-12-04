@@ -475,7 +475,10 @@ export default async function ComerciosLanding() {
         </div>
       </section>
 
-      <footer className="container mx-auto px-4 pb-10 max-w-4xl text-center pv2-subtitle text-xs space-x-4">
+      {/* Mismo colchón que el footer del layout: la bottom-nav (y la barra del
+          carrito) tapaban el pie en mobile. Este footer vive dentro del
+          <main> de la página, así que no hereda el pb-28 del layout. */}
+      <footer className="container mx-auto px-4 pb-[calc(env(safe-area-inset-bottom,0px)+7.5rem)] sm:pb-10 max-w-4xl text-center pv2-subtitle text-xs space-x-4">
         <Link href="/" className="hover:underline">Volver al inicio</Link>
         <Link href="/privacidad" className="hover:underline">Privacidad</Link>
         <Link href="/planes" className="hover:underline">Planes</Link>

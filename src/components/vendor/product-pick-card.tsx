@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { ProductImage } from "@/components/product-image";
 import { isGiftProductRow } from "@/lib/gift-card-share";
 
@@ -7,9 +8,9 @@ export type PickProduct = {
   id: string;
   name: string;
   price: number;
-  promo_price?: number | null;
+  promo_price: number | null;
+  available: boolean;
   image_url?: string | null;
-  available?: boolean;
   category?: string | null;
   vertical?: string | null;
   /** SKU (las giftcards van por sku GC-<monto> o categoría). */
@@ -24,8 +25,14 @@ export type PickProduct = {
 
 /**
  * Ficha de producto para armar pedidos (Mostrador y Mesas comparten diseño).
+ *
+ * memoizada: con catálogos grandes (2000+ productos) el padre se re-renderiza
+ * por cada tecla del buscador o cada cambio de medio de pago; sin memo todas
+ * las tarjetas se volvían a dibujar y la pantalla perdía fluidez. El callback
+ * `onAdd` recibe el producto para que el llamador pueda pasar uno ESTABLE
+ * (useCallback) y que el memo sirva de verdad.
  */
-export function ProductPickCard({
+export const ProductPickCard = memo(function ProductPickCard({
   product,
   hasModifiers,
   onAdd,
@@ -37,7 +44,7 @@ export function ProductPickCard({
 }: {
   product: PickProduct;
   hasModifiers: boolean;
-  onAdd: () => void;
+  onAdd: (product: PickProduct) => void;
   /** El producto es combo (badge + desglose "Incluye"). */
   isCombo?: boolean;
   /** Componentes del combo (del GET offers comboItemsByProduct). */
@@ -54,7 +61,7 @@ export function ProductPickCard({
   return (
     <button
       type="button"
-      onClick={disabled ? undefined : onAdd}
+      onClick={disabled ? undefined : () => onAdd(p)}
       disabled={disabled}
       aria-disabled={disabled}
       className={`group text-left rounded-xl border border-border bg-card overflow-hidden transition-all min-w-0 ${
@@ -133,4 +140,4 @@ export function ProductPickCard({
       </div>
     </button>
   );
-}
+});

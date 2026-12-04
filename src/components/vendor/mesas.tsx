@@ -2016,7 +2016,7 @@ export function Mesas({ vendorId, liveOrders }: { vendorId?: string | null; live
             product={p}
             hasModifiers={(modifiersMap[p.id] || []).length > 0}
             vertical={vendorVertical}
-            onAdd={() => addProduct(p)}
+            onAdd={addProduct}
           />
         ))}
         {filtered.length === 0 && (
@@ -2647,7 +2647,7 @@ export function Mesas({ vendorId, liveOrders }: { vendorId?: string | null; live
                         product={p}
                         hasModifiers={(modifiersMap[p.id] || []).length > 0}
                         vertical={vendorVertical}
-                        onAdd={() => addProduct(p)}
+                        onAdd={addProduct}
                       />
                     ))}
                     {filtered.length === 0 && (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { MpQrModal } from "@/components/vendor/mp-qr-modal";
@@ -356,6 +356,21 @@ export function Mostrador({
   const [recent, setRecent] = useState<MostradorOrder[]>([]);
   const [query, setQuery] = useState("");
   const [activeCat, setActiveCat] = useState<string | null>(null);
+  // ── Paginación del catálogo ──
+  // Con catálogos grandes (2000+ productos) dibujar TODAS las tarjetas de una
+  // trababa la pantalla: cada re-render del Mostrador (tecla del buscador,
+  // medio de pago, abrir/cerrar el pedido) volvía a dibujar los miles de
+  // cards. Se muestra una página y el cajero pide más; buscar, filtrar por
+  // categoría y la pistola siguen operando sobre el catálogo COMPLETO.
+  const CATALOG_PAGE = 60;
+  const [visibleCount, setVisibleCount] = useState(CATALOG_PAGE);
+  // Al cambiar el filtro se vuelve a la primera página (patrón "derived state"
+  // de React: se ajusta durante el render, sin effect).
+  const [catalogFilter, setCatalogFilter] = useState({ q: query, cat: activeCat });
+  if (catalogFilter.q !== query || catalogFilter.cat !== activeCat) {
+    setCatalogFilter({ q: query, cat: activeCat });
+    setVisibleCount(CATALOG_PAGE);
+  }
   // ── Vista de Mostrador: classic (default, sin cambios) + pos (densa/visual + atajos) ──
   const [view, setView] = useState<MostradorView>("classic");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -749,12 +764,28 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         setModifiersMap(modsMap);
         const comboData = (off.comboItemsByProduct || {}) as Record<string, { product_id: string; name: string; qty: number; price?: number; image_url?: string | null }[]>;
         setComboMap(comboData);
-        const mapped = (off.offers || [])
+        // Mapeo del catálogo en UNA pasada. Antes, por cada producto se hacía un
+        // filter/some sobre TODAS las ofertas: O(n²) — con 2000+ productos
+        // eran millones de operaciones cada vez que se abría el Mostrador (y
+        // se sentía: la pantalla tardaba en pintar). El Set de ids y el mapa
+        // de hijos reemplazan esas búsquedas por O(1).
+        const allOffers: any[] = off.offers || [];
+        const offerIds = new Set<any>();
+        const childrenByParent = new Map<any, any[]>();
+        for (const o of allOffers) {
+          offerIds.add(o?.id);
+          const pid = o?.parent_id;
+          if (pid == null || o.available === false) continue;
+          const list = childrenByParent.get(pid);
+          if (list) list.push(o);
+          else childrenByParent.set(pid, [o]);
+        }
+        const mapped = allOffers
           // Los productos sin precio (available=false + price 0) se muestran
           // grisados para que el cajero sepa que existen y faltan preciar.
-          .filter((o: any) => (o.available !== false || Number(o.price) === 0) && !(o.parent_id != null && (off.offers || []).some((r: any) => r.id === o.parent_id)))
+          .filter((o: any) => (o.available !== false || Number(o.price) === 0) && !(o.parent_id != null && offerIds.has(o.parent_id)))
           .map((o: any) => {
-             const pres = (off.offers || []).filter((c: any) => c.parent_id === o.id && c.available !== false);
+             const pres = childrenByParent.get(o.id) || [];
              return { ...o, modifiers: modsMap[o.id] || [], presentations: pres.length > 0 ? pres : undefined };
            });
         setProducts(mapped);
@@ -764,11 +795,35 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             .filter((o: any) => new Date(o.created_at).toDateString() === today)
             .sort((a: any, b: any) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
         );
-        // Snapshot para operar offline (fire-and-forget).
+        // Snapshot para operar offline (fire-and-forget). Se guardan SOLO los
+        // campos que el Mostrador/Mesas consumen: con catálogos grandes el
+        // producto completo (descripción incluida) pesaba cientos de KB por
+        // producto y serializarlo a IndexedDB en cada apertura del tab era
+        // lento. (El snapshot solo se usa con la red caída.)
         const vid = vendorId || (me?.vendor?.id as string | undefined) || null;
           if (vid) {
           saveCatalogSnapshot(vid, {
-            products: mapped,
+            products: mapped.map((p: any) => ({
+              id: p.id,
+              name: p.name,
+              price: p.price,
+              promo_price: p.promo_price ?? null,
+              image_url: p.image_url ?? null,
+              category: p.category ?? null,
+              available: p.available,
+              requires_prep: p.requires_prep,
+              cash_discount_excluded: p.cash_discount_excluded,
+              pack_size: p.pack_size ?? null,
+              has_variants: p.has_variants,
+              unit: p.unit ?? null,
+              sku: p.sku ?? null,
+              scale_plu: p.scale_plu ?? null,
+              ...(Array.isArray(p.presentations) && p.presentations.length > 0
+                // Las presentaciones se guardan COMPLETAS (son pocas y el
+                // selector necesita stock, stock_control y presentation_qty).
+                ? { presentations: p.presentations }
+                : {}),
+            })),
             categories: [],
             modifiersByProduct: modsMap,
             variantsMap: vmap as unknown as Record<string, Record<string, any>[]>,
@@ -805,18 +860,33 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     return out;
   }, [products]);
 
+  // Índice de búsqueda precalculado: el texto en minúsculas se arma UNA vez
+  // por producto (al cargar el catálogo), no en cada tecla. Con 2000+
+  // productos evita 3-4 toLowerCase + allocations por producto por tecla.
+  const searchIndex = useMemo(
+    () =>
+      products.map((p) => ({
+        p,
+        hay: `${p.name || ""}|${(p as any).sku || ""}|${(p as any).scale_plu || ""}`.toLowerCase(),
+        varSkus: (variantsMap[p.id] || []).map((v) => String(v.sku || "").toLowerCase()),
+      })),
+    [products, variantsMap]
+  );
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const matchVariantSku = (vv: ProductVariant) => {
-      const s = String((vv as ProductVariant).sku || "").toLowerCase();
-      return s === q || s.includes(q);
-    };
-    return products.filter(
-      (p) =>
-        (!q || p.name.toLowerCase().includes(q) || ((p as any).sku || "").toLowerCase() === q || ((p as any).sku || "").toLowerCase().includes(q) || ((p as any).scale_plu || "").toLowerCase().includes(q) || (variantsMap[p.id] || []).some(matchVariantSku)) &&
-        (!activeCat || normCat(p.category) === activeCat)
-    );
-  }, [products, query, activeCat]);
+    const cat = activeCat;
+    const out: Product[] = [];
+    for (const row of searchIndex) {
+      const p = row.p;
+      if (cat && normCat(p.category) !== cat) continue;
+      // Nombre, SKU y PLU por `includes` (cubre también el match exacto que
+      // usaba el escáner) + SKU de variantes (moda).
+      if (q && !row.hay.includes(q) && !row.varSkus.some((s) => s.includes(q))) continue;
+      out.push(p);
+    }
+    return out;
+  }, [searchIndex, query, activeCat]);
 
   // Enter en el buscador: SKU exacto agrega directo (producto o variante);
   // si el filtro por nombre deja un único producto, también se agrega (carga rápida).
@@ -2445,9 +2515,25 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
 
   // Catálogo en tarjetas (vista clásica). En POS se reemplaza por la referencia
   // de teclas rápidas, pero el buscador/escáner/alta rápida se mantienen.
+  // Callback ESTABLE para la tarjeta memoizada: si cada render pasara una
+  // función nueva, el memo de ProductPickCard no serviría y con catálogos
+  // grandes se volvería a dibujar todo en cada tecla.
+  const addRef = useRef(add);
+  addRef.current = add;
+  const pickProduct = useCallback((p: Product) => {
+    if (p.available === false || Number(p.price) === 0) return;
+    if (Array.isArray((p as any).presentations) && (p as any).presentations.length > 0) {
+      setPresPicker(p);
+      return;
+    }
+    addRef.current(p);
+  }, []);
+
   const catalogCards = (
     <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2">
-      {filtered.map((p) => (
+      {/* Solo la página visible: buscar/filtrar/escanea operan sobre `filtered`
+          COMPLETO (memoria), nunca sobre lo dibujado. */}
+      {filtered.slice(0, visibleCount).map((p) => (
         <ProductPickCard
           key={p.id}
           product={p}
@@ -2457,17 +2543,29 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
           vertical={vendorVertical}
           disabled={p.available === false || Number(p.price) === 0}
           disabledLabel={Number(p.price) === 0 ? "Sin precio" : "Agotado"}
-          onAdd={() => {
-            if (p.available === false || Number(p.price) === 0) return;
-            if (Array.isArray((p as any).presentations) && (p as any).presentations.length > 0) {
-              setPresPicker(p);
-            } else {
-              add(p);
-            }
-          }}
+          onAdd={pickProduct}
         />
       ))}
       {filtered.length === 0 && <p className="text-xs text-muted-foreground col-span-full text-center py-6">Sin productos</p>}
+      {filtered.length > visibleCount && (
+        <div className="col-span-full flex flex-col items-center gap-1 pt-1">
+          <button
+            type="button"
+            onClick={() => setVisibleCount((v) => v + CATALOG_PAGE)}
+            className="w-full max-w-xs rounded-xl border border-border bg-card px-4 py-2.5 text-xs font-semibold text-primary hover:border-primary"
+          >
+            Ver {Math.min(CATALOG_PAGE, filtered.length - visibleCount)} más
+          </button>
+          <p className="text-[11px] text-muted-foreground">
+            Mostrando {Math.min(visibleCount, filtered.length)} de {filtered.length} productos
+          </p>
+        </div>
+      )}
+      {filtered.length > 0 && filtered.length <= visibleCount && (query.trim() || activeCat) && (
+        <p className="col-span-full text-center text-[11px] text-muted-foreground pt-1">
+          {filtered.length} {filtered.length === 1 ? "resultado" : "resultados"}
+        </p>
+      )}
     </div>
   );
 
@@ -2596,7 +2694,10 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
           </p>
         )}
       </div>
-      {posMode ? <PosShortcutsReference /> : catalogCards}
+      {/* Con el tab en otra pestaña el dashboard deja el Mostrador montado
+          pero oculto: no dibujamos el catálogo así no queda vivo atrás (con
+          paginación ya no pesa, pero esto lo deja en cero). */}
+      {!active ? null : posMode ? <PosShortcutsReference /> : catalogCards}
       {scanning && (
         <div className="fixed inset-0 z-[70] bg-black/80 flex flex-col items-center justify-center gap-3 p-4" onClick={stopScan}>
           <p className="text-white text-sm font-medium">Apuntá al código de barras</p>

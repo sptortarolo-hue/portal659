@@ -1,4 +1,4 @@
-import { resolveMxConfig, mxOrderingEnabled, safeColor, safeUrl, parseMxContext, mxOrderedCategories, MX_TEMPLATES } from "@/lib/menu-experience";
+import { resolveMxConfig, mxOrderingEnabled, safeColor, safeUrl, parseMxContext, mxOrderedCategories, mesaNameLabel, MX_TEMPLATES } from "@/lib/menu-experience";
 
 test("defaults BOTH + immersive-hybrid", () => {
   const mx = resolveMxConfig(null, "v1", "gastronomia");
@@ -43,6 +43,20 @@ test("sanitiza color/url (no inyecta CSS/HTML)", () => {
 test("parseMxContext mesa/campaign", () => {
   const c = parseMxContext({ table: "t1", campaign: "promo", product: "p1" });
   expect(c.table).toBe("t1"); expect(c.campaign).toBe("promo"); expect(c.product).toBe("p1");
+});
+
+test("parseMxContext no recorta el token de mesa", () => {
+  const token = "x".repeat(263);
+  const c = parseMxContext({ table: "t1", tableToken: token });
+  expect(c.tableToken).toBe(token);
+  expect(c.tableToken).toHaveLength(263);
+});
+
+test("mesaNameLabel evita 'Mesa Mesa 1'", () => {
+  expect(mesaNameLabel("Mesa 1")).toBe("Mesa 1");
+  expect(mesaNameLabel("1")).toBe("Mesa 1");
+  expect(mesaNameLabel("  Patio 2 ")).toBe("Patio 2");
+  expect(mesaNameLabel(null)).toBe(null);
 });
 
 test("orden categorías por mx + position", () => {

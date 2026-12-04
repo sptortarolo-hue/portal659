@@ -192,6 +192,26 @@ export async function buildMxPublicModel(opts: {
   const cats = (carta.cats || []).map((c: any) => ({ id: String(c.id ?? ""), name: String(c.name ?? ""), position: Number(c.position) || 0 }));
   const categories = mxOrderedCategories(cats, mx);
 
+  // La lista pública es la MISMA que ve la carta artefactos: `sections`/`promos`
+  // no pueden arrastrar productos ocultos en MX ni campos internos del catálogo.
+  const visibleProducts = new Map(products.map((p) => [String(p.id), p]));
+  const categoryOrder = new Map<string, number>();
+  categories.forEach((c, i) => categoryOrder.set(String(c.name ?? "").toLowerCase().trim(), i));
+  const sections: CartaData["sections"] = (carta.sections || [])
+    .map((section) => ({
+      name: section.name,
+      items: (section.items || [])
+        .filter((item) => visibleProducts.has(String(item.id)))
+        .map((item) => visibleProducts.get(String(item.id)) as MxProduct),
+    }))
+    .filter((section) => section.items.length > 0)
+    .sort((a, b) => {
+      const ai = categoryOrder.get(String(a.name).toLowerCase().trim()) ?? Number.MAX_SAFE_INTEGER;
+      const bi = categoryOrder.get(String(b.name).toLowerCase().trim()) ?? Number.MAX_SAFE_INTEGER;
+      return ai - bi;
+    });
+  const promos = (carta.promos || []).filter((item) => visibleProducts.has(String(item.id)));
+
   const mesaOnly = mx.orderingMethods.mesa === true &&
     mx.orderingMethods.pickup === false &&
     mx.orderingMethods.delivery === false &&
@@ -229,8 +249,8 @@ export async function buildMxPublicModel(opts: {
     vertical,
     products,
     categories,
-    sections: carta.sections,
-    promos: carta.promos,
+    sections,
+    promos,
     featuredIds: [...featuredIds],
     modifiersByProduct: carta.modifiersByProduct,
     variantsByProduct: carta.variantsByProduct,

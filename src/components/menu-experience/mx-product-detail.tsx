@@ -6,6 +6,7 @@ import { X, ChevronLeft, ChevronRight } from "lucide-react";
 import { ProductImage } from "@/components/product-image";
 import type { ProductModifier, ProductVariant } from "@/types/database";
 import type { MxProductOverride, MxTheme } from "@/lib/menu-experience";
+import { mesaNameLabel } from "@/lib/menu-experience";
 import { mxRootStyle } from "./mx-theme-engine";
 import { activeOptions, isTotalMode, effectiveOptionPrice } from "@/lib/modifier-select";
 import { dimSuffix } from "@/lib/variant-utils";
@@ -192,7 +193,7 @@ export function MxProductDetail({
               {product.category ? <p className="mx-section-kicker">{product.category}</p> : null}
               <h2 className="mx-sheet-title">{product.name}</h2>
               <span className={`mx-availability ${available ? "is-available" : "is-sold"}`}>{available ? "Disponible" : "No disponible"}</span>
-              {isMesa && <span className="mx-chip mx-chip-primary">Mesa {mesaName}</span>}
+              {isMesa && <span className="mx-chip mx-chip-primary">{mesaNameLabel(mesaName)}</span>}
             </div>
             {(product.featured_today || override?.featured) && <span className="mx-chip mx-chip-primary">Recomendado</span>}
           </div>
@@ -240,7 +241,7 @@ export function MxProductDetail({
             <>
               <p className="mx-sheet-context">
                 {isMesa
-                  ? `Sumar a la Mesa ${mesaName}. El local revalida precio y disponibilidad.`
+                  ? `Sumar a la ${mesaNameLabel(mesaName)}. El local revalida precio y disponibilidad.`
                   : "Sumar a tu pedido. El local revalida precio y disponibilidad."}
               </p>
               {variants.length > 0 ? (

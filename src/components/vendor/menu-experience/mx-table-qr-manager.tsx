@@ -102,6 +102,10 @@ export function MxTableQrManager({ slug, canMesas, onReadyChange, onTablesChange
   async function createBulk() {
     if (!canMesas) return;
     const total = Math.max(1, Math.min(40, Number(count) || 0));
+    // El contador debe avanzar mientras se crean: `tables` recién se refresca
+    // al final, así que usar `tables.length + i` dentro del loop duplica nombres.
+    let nextIndex = tables.length + 1;
+    let created = 0;
     setBusy(true);
     setError("");
     setMsg("");
@@ -110,15 +114,17 @@ export function MxTableQrManager({ slug, canMesas, onReadyChange, onTablesChange
         const res = await fetch("/api/vendor/tables", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: `Mesa ${tables.length + i}` }),
+          body: JSON.stringify({ name: `Mesa ${nextIndex}` }),
         });
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
           setError(data.error || `No se pudo crear la mesa ${i}.`);
           break;
         }
+        nextIndex += 1;
+        created += 1;
       }
-      setMsg("Mesas creadas.");
+      setMsg(created ? `${created} mesas creadas.` : "No se crearon mesas.");
       await load();
     } catch {
       setError("No se pudieron crear las mesas.");

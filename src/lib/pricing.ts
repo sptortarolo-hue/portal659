@@ -53,8 +53,9 @@ type ProductRow = {
   promo_price: number | null;
   available: boolean;
   cash_discount_excluded: boolean | null;
-  /** Si se vende en packs (ej: 6), el precio es del paquete. NULL = por unidad. */
-  pack_size: number | null;
+  /** Si se vende en packs (ej: 6), el precio es del paquete. NULL = por unidad.
+   *  Opcional: tolera `migrate-pack-size.sql` sin aplicar. */
+  pack_size?: number | null;
   /** Unidad de venta: "kg" = precio por kilo, cantidad decimal. */
   unit?: string | null;
   /** Precio fijo del PAQUETE para venta online (envasado). NULL = sin venta por paquete. */
@@ -207,8 +208,14 @@ export async function resolveOrderPricing(opts: {
     // a migrate-inventory.sql sin aplicar (sin costo, margen parcial).
     const hasCostLast = await hasColumn(tx, "products", "cost_last");
     const hasPackagingCost = await hasColumn(tx, "products", "packaging_cost");
+    // Tolerancia a migraciones sin aplicar: `pack_size` y `unit` se consultan
+    // sólo si existen. Sin la columna, el producto se comporta como unidad.
+    const hasPackSize = await hasColumn(tx, "products", "pack_size");
+    const hasUnit = await hasColumn(tx, "products", "unit");
     const prodCols = [
-      "id", "name", "price", "promo_price", "available", "cash_discount_excluded", "pack_size", "unit",
+      "id", "name", "price", "promo_price", "available", "cash_discount_excluded",
+      ...(hasPackSize ? ["pack_size"] : []),
+      ...(hasUnit ? ["unit"] : []),
       ...(hasPackagePrice ? ["package_price"] : []),
       ...(hasCostLast ? ["cost_last"] : []),
       ...(hasPackagingCost ? ["packaging_cost"] : []),

@@ -9,6 +9,7 @@ import { MxBottomNav } from "./mx-bottom-nav";
 import { MxOrderPanel } from "./mx-order-panel";
 import type { MxPublicModel } from "@/lib/menu-experience-server";
 import type { MxProductOverride } from "@/lib/menu-experience";
+import { mesaNameLabel } from "@/lib/menu-experience";
 import { rubroLabel, verticalDisplayName } from "@/lib/config";
 import { useCart, type CartVendor } from "@/lib/cart";
 
@@ -127,7 +128,7 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
 
         {table && (
           <div className="mx-table-pill" aria-live="polite">
-            Mesa {table.name}
+            {mesaNameLabel(table.name)}
           </div>
         )}
 

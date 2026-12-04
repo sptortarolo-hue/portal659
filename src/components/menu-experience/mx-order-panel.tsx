@@ -5,6 +5,7 @@ import { X, Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { useCart, type CartItem } from "@/lib/cart";
 import { cartLineTotal } from "@/lib/order-line";
 import { toE164 } from "@/lib/phone";
+import { mesaNameLabel } from "@/lib/menu-experience";
 import { MxConfirmation } from "./mx-confirmation";
 
 type VendorBrief = { id: string; slug: string; storeName: string; whatsapp?: string | null; vertical?: string | null; hours?: string | null };
@@ -27,7 +28,7 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering }
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [notes, setNotes] = useState("");
-  const [payment, setPayment] = useState<"efectivo" | "transferencia" | "mercadopago" | "whatsapp">("efectivo");
+  const [payment, setPayment] = useState<"efectivo" | "transferencia" | "whatsapp">("efectivo");
   const [sending, setSending] = useState(false);
   const isMesa = !!tableId;
   const [error, setError] = useState("");
@@ -113,7 +114,7 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering }
           <div style={{ position: "absolute", inset: 0 }} onClick={() => setOpen(false)} aria-hidden="true" />
           <div className="mx-order-sheet" style={{ position: "relative", background: "var(--mx-background)", color: "var(--mx-text)", borderRadius: "20px 20px 0 0", maxWidth: 640, width: "100%", maxHeight: "92vh", overflowY: "auto", padding: "1rem 1.1rem 1.4rem" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-              <h2 style={{ fontWeight: 800, fontSize: 18, fontFamily: "var(--mx-font-display)" }}>Tu pedido{mesaName ? ` · Mesa ${mesaName}` : ""}</h2>
+              <h2 style={{ fontWeight: 800, fontSize: 18, fontFamily: "var(--mx-font-display)" }}>Tu pedido{mesaName ? ` · ${mesaNameLabel(mesaName)}` : ""}</h2>
               <button onClick={() => setOpen(false)} aria-label="Cerrar" style={{ borderRadius: 999, width: 36, height: 36, background: "var(--mx-surface)", border: 0 }}><X size={18} /></button>
             </div>
 
@@ -143,7 +144,6 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering }
               <select value={payment} onChange={(e) => setPayment(e.target.value as typeof payment)} aria-label="Medio de pago" style={{ padding: "0.6rem 0.7rem", borderRadius: 10, border: "1px solid color-mix(in srgb, var(--mx-text) 14%, transparent)", background: "var(--mx-surface)", color: "var(--mx-text)" }}>
                 <option value="efectivo">{isMesa ? "Efectivo en la mesa" : "Efectivo"}</option>
                 <option value="transferencia">Transferencia</option>
-                <option value="mercadopago">Mercado Pago</option>
                 <option value="whatsapp">Coordinar por WhatsApp</option>
               </select>
               <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notas para la cocina" aria-label="Notas" rows={2} style={{ padding: "0.6rem 0.7rem", borderRadius: 10, border: "1px solid color-mix(in srgb, var(--mx-text) 14%, transparent)", background: "var(--mx-surface)", color: "var(--mx-text)" }} />
@@ -154,7 +154,7 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering }
             <button onClick={submit} disabled={sending || items.length === 0} className="mx-bg-primary mx-order-trigger" style={{ marginTop: 12, width: "100%", padding: "0.9rem", borderRadius: 14, fontWeight: 700, border: 0, cursor: sending ? "wait" : "pointer", opacity: sending || items.length === 0 ? 0.6 : 1 }}>
               {sending ? "Enviando…" : isMesa ? "Confirmar pedido a la mesa" : "Confirmar pedido sin mesero"}
             </button>
-            <p className="mx-muted" style={{ fontSize: 11, marginTop: 8, textAlign: "center" }}>El local revalida precio y disponibilidad.{mesaName ? ` Mesa ${mesaName}.` : ""}</p>
+            <p className="mx-muted" style={{ fontSize: 11, marginTop: 8, textAlign: "center" }}>El local revalida precio y disponibilidad.{mesaName ? ` ${mesaNameLabel(mesaName)}.` : ""}</p>
           </div>
         </div>
       )}

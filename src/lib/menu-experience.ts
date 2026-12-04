@@ -412,11 +412,11 @@ export type MxContext = {
 };
 
 export function parseMxContext(params: Record<string, string | string[] | undefined>): MxContext {
-  const one = (v: string | string[] | undefined): string | null => {
+  const one = (v: string | string[] | undefined, max = 120): string | null => {
     const s = Array.isArray(v) ? v[0] : v;
     if (typeof s !== "string") return null;
     const t = s.trim();
-    return t ? t.slice(0, 120) : null;
+    return t ? t.slice(0, max) : null;
   };
   return {
     table: one(params.table) ?? one(params.mesa),
@@ -424,8 +424,20 @@ export function parseMxContext(params: Record<string, string | string[] | undefi
     campaign: one(params.campaign) ?? one(params.ref),
     category: one(params.category),
     product: one(params.product),
-    tableToken: one(params.tableToken) ?? one(params.table_token),
+    // El token de mesa es JWT: no se puede recortar a 120 chars.
+    tableToken: one(params.tableToken, 2048) ?? one(params.table_token, 2048),
   };
+}
+
+/** Etiqueta de mesa legible: evita “Mesa Mesa 1” pero tampoco ensucia nombres propios. */
+export function mesaNameLabel(name?: string | null): string | null {
+  const clean = (name ?? "").trim();
+  if (!clean) return null;
+  if (/^mesa\b/i.test(clean)) return clean;
+  // Los nombres propios (“Patio 2”) se muestran tal cual; sólo un número
+  // desnudo recibe el prefijo para que el cliente entienda de qué se trata.
+  if (/^\d+$/.test(clean)) return `Mesa ${clean}`;
+  return clean;
 }
 
 /** No exponer campos sensibles en API pública. */

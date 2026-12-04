@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { gateRequest, gateError } from "@/lib/subscription-gate";
-import { upsertMxConfig, loadMxConfig, MxMigrationError, mxTablesReady, type MxWriteInput } from "@/lib/menu-experience-server";
+import { upsertMxConfig, loadMxConfig, loadMxProductOverrides, MxMigrationError, mxTablesReady, type MxWriteInput } from "@/lib/menu-experience-server";
 import { mxVerticalEnabled } from "@/lib/menu-experience";
 import { queryMany } from "@/lib/db";
-import { resolveVendorPlan } from "@/lib/plans";
+import { catalogPublicFor, resolveVendorPlan, vendorSellsOnline } from "@/lib/plans";
+import { isStoreOpen } from "@/lib/open-hours";
 import type { Plan } from "@/types/database";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +27,26 @@ export async function GET(request: Request) {
   const plans = await queryMany<Plan>(`SELECT * FROM plans ORDER BY sort ASC`).catch(() => [] as Plan[]);
   const plan = resolveVendorPlan(vendor, plans || []);
   const mx = await loadMxConfig(vendor.id, (vendor as { vertical?: string | null }).vertical ?? null);
-  return NextResponse.json({ mx, ready: await mxTablesReady(), plan: { slug: plan.slug, canCart: plan.can("cart"), canMesas: plan.can("mesas") }, vendorId: vendor.id });
+  const overrides = await loadMxProductOverrides(vendor.id);
+  const open = isStoreOpen({
+    hours: mx.hoursOverride ?? (vendor.hours as string | null) ?? null,
+    open_override: (vendor.open_override as boolean | null) ?? null,
+  });
+  return NextResponse.json({
+    mx,
+    overrides,
+    ready: await mxTablesReady(),
+    open,
+    vendorId: vendor.id,
+    plan: {
+      slug: plan.slug,
+      canCart: plan.can("cart"),
+      canMesas: plan.can("mesas"),
+      canPos: plan.can("pos"),
+      sellsOnline: vendorSellsOnline(vendor as never, plans || []),
+      catalogPublic: catalogPublicFor(vendor as never, plans || []),
+    },
+  });
 }
 
 export async function PUT(request: Request) {

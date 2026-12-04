@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { X, Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { useCart, type CartItem } from "@/lib/cart";
 import { cartLineTotal } from "@/lib/order-line";
 import { toE164 } from "@/lib/phone";
 import { mesaNameLabel } from "@/lib/menu-experience";
+import { newClientKey } from "@/lib/offline-actions";
 import { MxConfirmation } from "./mx-confirmation";
 
 type VendorBrief = { id: string; slug: string; storeName: string; whatsapp?: string | null; vertical?: string | null; hours?: string | null };
@@ -32,6 +33,10 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering }
   const [sending, setSending] = useState(false);
   const isMesa = !!tableId;
   const [error, setError] = useState("");
+  // Clave de idempotencia por intento: si la respuesta se pierde (red, timeout)
+  // el reintento devuelve EL MISMO pedido en vez de duplicarlo. Se renueva recién
+  // tras una confirmación OK, así que un fallo conserva la clave.
+  const orderKeyRef = useRef<string | null>(null);
   const [confirmed, setConfirmed] = useState<null | {
     orderId: string; total: number; trackToken?: string | null;
     orderNumber?: string | null; pickupNumber?: number | null;
@@ -54,6 +59,7 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering }
     // Sin mesa QR también se puede pedir sin mesero.
     if (items.length === 0) { setError("Tu pedido está vacío."); return; }
     setSending(true);
+    if (!orderKeyRef.current) orderKeyRef.current = newClientKey();
 
     const orderItems = items.map((i) => ({
       offerId: i.offerId, variantId: i.variantId, qty: i.qty,
@@ -75,6 +81,7 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering }
           notes: notes.trim() || null,
           paymentMethod: payment,
           items: orderItems,
+          clientKey: orderKeyRef.current,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -89,6 +96,7 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering }
         method: isMesa ? "mesa" : "mostrador",
       });
       clear(); setOpen(false);
+      orderKeyRef.current = null;
     } catch { setError("Sin conexión. Probá de nuevo."); }
     setSending(false);
   }

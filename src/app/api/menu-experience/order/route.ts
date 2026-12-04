@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { withRateLimit } from "@/lib/api-wrapper";
-import { withTransaction, queryMany } from "@/lib/db";
+import { withTransaction, queryMany, queryOne } from "@/lib/db";
 import { resolveOrderPricing, PricingError, type IncomingOrderItem } from "@/lib/pricing";
 import { nextOrderNumber } from "@/lib/order-number";
 import { resolveVendorPlan, vendorSellsOnline, type EffectivePlan } from "@/lib/plans";
@@ -8,7 +8,7 @@ import type { Plan, Vendor } from "@/types/database";
 import { isStoreOpen } from "@/lib/open-hours";
 import { toE164 } from "@/lib/phone";
 import {
-  loadVendorBySlug, loadMxConfig, validateMxTable, mxTablesReady, mxRequireMigration,
+  loadVendorBySlug, loadMxConfig, loadMxProductOverrides, validateMxTable, mxTablesReady, mxRequireMigration,
 } from "@/lib/menu-experience-server";
 import { mxVerticalEnabled } from "@/lib/menu-experience";
 import { randomBytes } from "crypto";
@@ -67,6 +67,50 @@ export const POST = withRateLimit(async (request: Request) => {
   const items = Array.isArray(body.items) ? (body.items as IncomingOrderItem[]) : [];
   if (items.length === 0) return NextResponse.json({ error: "El pedido no tiene productos" }, { status: 400 });
 
+  // La carta oculta productos a elección del comercio (`hidden_in_mx`): el
+  // pedido no puede colarse por la API con un ítem que ya no está en el menú.
+  const mxOverrides = await loadMxProductOverrides(vendor.id);
+  const hiddenItem = items.find(
+    (it) => it && typeof it.offerId === "string" && mxOverrides[it.offerId]?.hiddenInMx === true
+  );
+  if (hiddenItem) {
+    return NextResponse.json(
+      { error: "Un producto del pedido ya no está en el menú. Refrescá la carta y volvé a intentar." },
+      { status: 400 }
+    );
+  }
+
+  // Idempotencia "doble toque" (migrate-offline-sync.sql: orders.client_key).
+  // Tolerante a la migración sin aplicar: sin columna o sin key no hay dedup.
+  const clientKeyRaw = typeof body.clientKey === "string" ? body.clientKey
+    : (typeof body.client_key === "string" ? body.client_key : null);
+  const clientKey = clientKeyRaw && clientKeyRaw.trim() ? clientKeyRaw.trim().slice(0, 128) : null;
+  let hasClientKeyCol = false;
+  let existing: { id: string; total: number | string; pickup_number: number | null; track_token: string | null } | undefined;
+  if (clientKey) {
+    const col = await queryOne<{ exists: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+         WHERE table_name = 'orders' AND column_name = 'client_key') AS exists`
+    ).catch(() => null);
+    hasClientKeyCol = col?.exists === true;
+    if (hasClientKeyCol) {
+      existing = await queryOne<{ id: string; total: number | string; pickup_number: number | null; track_token: string | null }>(
+        `SELECT id, total, pickup_number, track_token FROM orders
+          WHERE vendor_id = $1 AND client_key = $2 LIMIT 1`,
+        [vendor.id, clientKey]
+      );
+      if (existing) {
+        // Reintento: mismo pedido, misma respuesta. Nunca un segundo pedido.
+        return NextResponse.json({
+          ok: true, dedup: true, orderId: existing.id, total: Number(existing.total),
+          pickupNumber: existing.pickup_number, trackToken: existing.track_token,
+          orderNumber: String(existing.pickup_number ?? ""), channel: mode,
+          table: table ? { id: table.id, name: table.name } : null,
+        });
+      }
+    }
+  }
+
   const customerName = typeof body.customerName === "string" && body.customerName.trim() ? body.customerName.trim() : (table?.name ?? String(vendor.store_name ?? "Mostrador"));
   const rawPhone = typeof body.customerPhone === "string" ? body.customerPhone : "";
   const customerPhone = (rawPhone ? toE164(rawPhone) : null) ?? (vendor.whatsapp ? String(vendor.whatsapp) : "");
@@ -82,13 +126,16 @@ export const POST = withRateLimit(async (request: Request) => {
       });
       const pickupNumber = await nextOrderNumber(tx, vendor.id);
       const trackToken = randomBytes(16).toString("hex");
+      const clientKeyCols = hasClientKeyCol && clientKey ? ", client_key" : "";
+      const clientKeyVals = hasClientKeyCol && clientKey ? ", $" + 12 : "";
       const order = await tx.queryOne<Record<string, unknown>>(
         `INSERT INTO orders
            (vendor_id, customer_name, customer_phone, customer_address, method, payment_method, items, total,
-            status, notes, pickup_number, track_token, channel, table_id, is_preview)
-         VALUES ($1,$2,$3,NULL,'pickup',$4,$5::jsonb,$6,'new',$7,$8,$9,$10,$11,false)
+            status, notes, pickup_number, track_token, channel, table_id, is_preview${clientKeyCols})
+         VALUES ($1,$2,$3,NULL,'pickup',$4,$5::jsonb,$6,'new',$7,$8,$9,$10,$11,false${clientKeyVals})
          RETURNING *`,
-        [vendor.id, customerName, customerPhone, paymentMethod, JSON.stringify(pricing.items), pricing.total, notes, pickupNumber, trackToken, mode, table?.id ?? null]
+        [vendor.id, customerName, customerPhone, paymentMethod, JSON.stringify(pricing.items), pricing.total, notes, pickupNumber, trackToken, mode, table?.id ?? null,
+          ...(hasClientKeyCol && clientKey ? [clientKey] : [])]
       );
       if (!order) throw new Error("No se pudo crear el pedido");
       try { await tx.queryVoid(`INSERT INTO order_status_log (order_id, status) VALUES ($1,'new')`, [order.id]); } catch { /* tolerante */ }

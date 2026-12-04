@@ -117,18 +117,19 @@ export type MxTable = { id: string; vendorId: string; name: string; status: stri
 
 export async function validateMxTable(vendorId: string, tableId: string | null | undefined, tableToken?: string | null): Promise<MxTable | null> {
   if (!tableId || typeof tableId !== "string") return null;
+  // El QR es la credencial de la mesa: sin token no hay mesa, aunque se
+  // conozca el UUID (un link capturado con `?table=` pelado no puede ordenar).
+  if (!tableToken || typeof tableToken !== "string") return null;
   try {
     const row = await queryOne<{ id: string; vendor_id: string; name: string; status: string }>(
       `SELECT id, vendor_id, name, status FROM tables WHERE id = $1 AND vendor_id = $2 LIMIT 1`,
       [tableId.trim(), vendorId]
     );
     if (!row) return null;
-    // Si se exige token de mesa, revalidar firma + vendor + table (no confiar en id público).
-    if (tableToken) {
-      const { verifyMxTableToken } = await import("@/lib/mx-table-token");
-      const ok = await verifyMxTableToken(tableToken, vendorId, row.id);
-      if (!ok) return null;
-    }
+    // Firma + vendor + table (no confiar en id público).
+    const { verifyMxTableToken } = await import("@/lib/mx-table-token");
+    const ok = await verifyMxTableToken(tableToken, vendorId, row.id);
+    if (!ok) return null;
     return { id: row.id, vendorId: row.vendor_id, name: row.name, status: row.status };
   } catch { return null; }
 }

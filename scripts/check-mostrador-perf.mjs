@@ -72,6 +72,21 @@ check("el snapshot no guarda descripción", !/description: p\.description/.test(
 // ── El tab inactivo no mantiene el catálogo dibujado ─────────────────────
 check("el catálogo no se dibuja con el tab inactivo", /\{!active \? null : posMode \? <PosShortcutsReference \/> : catalogCards\}/.test(mostrador));
 
+// ── ORDEN DE HOOKS (hotfix 04-12-2026) ────────────────────────────────────
+// Los hooks agregados para la memoización quedaron primero debajo del early
+// return de `loading`: el primer render los omitía y el segundo los llamaba →
+// "Rendered more hooks than during the previous render" → el TabErrorBoundary
+// mostraba "Error en la pestaña «pos»" y el Mostrador no aparecía. tsc y build
+// NO lo detectan; esta invariante sí.
+const earlyReturnRe = /^\s*if \(loading\) return/gm;
+earlyReturnRe.lastIndex = mostrador.search(/^  if \(loading\) return/m);
+const earlyMatch = earlyReturnRe.exec(mostrador);
+const earlyReturn = earlyMatch ? earlyMatch.index : -1;
+const afterEarlyReturn = earlyReturn >= 0 ? mostrador.slice(earlyReturn) : "";
+check("existe el early return de loading", earlyReturn >= 0);
+check("ningún hook después del early return", !/\b(useState|useEffect|useMemo|useRef|useCallback)\s*\(/.test(afterEarlyReturn));
+check("addRef/pickProduct están antes del early return", /\buseRef\(add\)[\s\S]*?\buseCallback\(\(p: Product\)[\s\S]*?^  if \(loading\) return/m.test(mostrador));
+
 console.log(failures === 0
   ? "\ncheck-mostrador-perf: OK (todas las invariantes se cumplen)"
   : `\ncheck-mostrador-perf: ${failures} invariante(s) rota(s)`);

@@ -2537,13 +2537,14 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     return () => window.removeEventListener(SYNC_COMPLETED_EVENT, handler);
   }, []);
 
-  if (loading) return <p className="text-sm text-muted-foreground">Cargando mostrador...</p>;
-
-  // Catálogo en tarjetas (vista clásica). En POS se reemplaza por la referencia
-  // de teclas rápidas, pero el buscador/escáner/alta rápida se mantienen.
   // Callback ESTABLE para la tarjeta memoizada: si cada render pasara una
   // función nueva, el memo de ProductPickCard no serviría y con catálogos
   // grandes se volvería a dibujar todo en cada tecla.
+  // ⚠️ ESTOS HOOKS VAN ANTES del `if (loading) return`. Si se llaman recién
+  // cuando cargó, el primer render tiene menos hooks que el segundo y React
+  // revienta con "Rendered more hooks than during the previous render"
+  // → TabErrorBoundary muestra "Error en la pestaña «pos»" y no dibuja el
+  // Mostrador (pasó en el deploy del 04-12-2026).
   const addRef = useRef(add);
   addRef.current = add;
   const pickProduct = useCallback((p: Product) => {
@@ -2555,6 +2556,10 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     addRef.current(p);
   }, []);
 
+  if (loading) return <p className="text-sm text-muted-foreground">Cargando mostrador...</p>;
+
+  // Catálogo en tarjetas (vista clásica). En POS se reemplaza por la referencia
+  // de teclas rápidas, pero el buscador/escáner/alta rápida se mantienen.
   const catalogCards = (
     <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2">
       {/* Solo la página visible: buscar/filtrar/escanea operan sobre `filtered`

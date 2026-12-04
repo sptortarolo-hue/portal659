@@ -6,6 +6,7 @@ import { Switch } from "@/components/ui/switch";
 import { CASH_METHOD_LABELS } from "@/lib/cash-methods";
 import { EXPENSE_CATEGORIES } from "@/lib/expenses";
 import { CashAdjustmentModal } from "@/components/dashboard/cash-adjustment-modal";
+import { OpeningBalanceSection } from "@/components/dashboard/opening-balance";
 
 type MethodTotals = { count: number; total: number };
 
@@ -112,7 +113,14 @@ function sortedMethods(byMethod: Record<string, MethodTotals>): [string, MethodT
   );
 }
 
-export function CajaManager({ closeRequest = 0 }: { closeRequest?: number }) {
+export function CajaManager({
+  closeRequest = 0,
+  canEditMoney = true,
+}: {
+  closeRequest?: number;
+  /** Dueño / Encargado pueden cargar o corregir el saldo de inicio. */
+  canEditMoney?: boolean;
+}) {
   const [summary, setSummary] = useState<ClosingSummary | null>(null);
   const [shift, setShift] = useState<CashShift | null>(null);
   const [movements, setMovements] = useState<CashMovement[]>([]);
@@ -911,6 +919,9 @@ export function CajaManager({ closeRequest = 0 }: { closeRequest?: number }) {
           </div>
         )}
       </div>
+
+      {/* Saldo de inicio de actividades (histórico, no participa del arqueo). */}
+      <OpeningBalanceSection canEdit={canEditMoney} />
 
       <div className="border border-border rounded-xl bg-card overflow-hidden">
         <button

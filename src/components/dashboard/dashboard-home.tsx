@@ -24,6 +24,7 @@ import {
 import type { Order, Booking, Vendor } from "@/types/database";
 import { StorePreviewCard } from "@/components/vendor/store-preview-card";
 import { PricingCard } from "@/components/dashboard/pricing-card";
+import { OpeningBalanceCard } from "@/components/dashboard/opening-balance";
 import {
   Badge,
   Card,
@@ -300,6 +301,8 @@ export function DashboardHome({
         <StorePreviewCard vendor={vendor} onChanged={onChanged} canManageTokens={!isPreview} />
       )}
       {!isStaffMember && canInventory && <PricingCard vendorId={vendor.id} />}
+      {/* Saldo de inicio de actividades: card de una sola vez (después vive en Caja). */}
+      <OpeningBalanceCard isPreview={isPreview} isStaffMember={isStaffMember} />
       {sellsOrders ? (
         <>
           {/* KPIs */}

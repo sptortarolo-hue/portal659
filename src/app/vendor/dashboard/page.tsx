@@ -2266,7 +2266,7 @@ function VendorDashboardInner() {
               )}
               {isHybrid && tab === "caja" && effectivePlan.can("pos") && (
                 <TabErrorBoundary tab="caja-z">
-                  <MemoCajaManager closeRequest={cashCloseReq} />
+                  <MemoCajaManager closeRequest={cashCloseReq} canEditMoney={!isEmployee} />
                 </TabErrorBoundary>
               )}
             </div>
@@ -2382,7 +2382,7 @@ function VendorDashboardInner() {
               {mountedTabs.has("caja") && (
                 <div className={tab === "caja" ? "" : "hidden"}>
                   {effectivePlan.can("pos") ? (
-                    <MemoCajaManager closeRequest={cashCloseReq} />
+                    <MemoCajaManager closeRequest={cashCloseReq} canEditMoney={!isEmployee} />
                   ) : (
                     <PlanLock
                       title="Cierre de caja"

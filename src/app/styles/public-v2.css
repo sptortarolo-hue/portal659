@@ -1,6 +1,14 @@
 /* Portal 659 — sistema visual público v2 (Home + chrome público).
    Scope: SOLO bajo .pv2. Nunca en :root: el panel (.ts-ui) y los micrositios
-   siguen con sus tokens actuales. Ver AGENTS.md (regla de oro de .ts-ui). */
+   siguen con sus tokens actuales. Ver AGENTS.md (regla de oro de .ts-ui).
+
+   REGLA: toda página que monte componentes pv2-* (GastroProductRow, ProductCard,
+   PromoSection, cartas, combos, packs, formularios de oferta...) TIENE que
+   envolver su contenido en .pv2 — es lo que hacen /tienda, /carta, /buscar,
+   /comercios, /checkout, el nav y el footer. Sin el scope los tokens no
+   existen y cada superficie sale transparente (bug de /promo/[slug]). La red
+   de seguridad de tokens crudos de abajo cubre el olvido, pero el scope es la
+   forma correcta. */
 
 .pv2 {
   --pv2-bg: #eef0ff;
@@ -52,6 +60,38 @@ html.dark .pv2 {
   --color-input: var(--pv2-line);
   --color-ink: var(--pv2-ink-strong);
   --color-accent: #1f2a12;
+}
+
+/* Red de seguridad: las primitivas pv2-* a veces se montan fuera de una
+   página con scope .pv2 (una página que se olvida de envolver, como pasó con
+   /promo/[slug]). Fuera del scope estos tokens no existen, `var(--pv2-*)` es
+   inválido y las superficies quedan TRANSPARENTES (síntoma: la ficha del
+   producto "se mezclaba con el fondo"). Estos valores espejan el scope de
+   arriba; dentro de .pv2 el scope los vuelve a declarar en el elemento, así
+   que no cambia nada. OJO: la regla "nunca en :root" sigue en pie para los
+   remapeos --color-* (esos SÍ repintan panel y micrositios); estos tokens
+   crudos sólo los consumen reglas .pv2-* y valores arbitrarios. */
+:root {
+  --pv2-bg: #eef0ff;
+  --pv2-surface: #ffffff;
+  --pv2-ink: #4f46e5;
+  --pv2-ink-strong: #312e81;
+  --pv2-muted: #64748b;
+  --pv2-line: #e2e8f0;
+  --pv2-accent: #a3e635;
+  --pv2-accent-hover: #8bc34a;
+  --pv2-shadow: 0 4px 20px rgba(79, 70, 229, 0.06);
+  --pv2-shadow-hover: 0 12px 32px rgba(79, 70, 229, 0.1);
+}
+html.dark {
+  --pv2-bg: #0b1020;
+  --pv2-surface: #151b2e;
+  --pv2-ink: #a5b4fc;
+  --pv2-ink-strong: #eef2ff;
+  --pv2-muted: #94a3b8;
+  --pv2-line: #2a3350;
+  --pv2-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+  --pv2-shadow-hover: 0 12px 32px rgba(0, 0, 0, 0.5);
 }
 
 /* El fondo del documento depende del tema elegido por el usuario. */

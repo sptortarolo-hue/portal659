@@ -209,7 +209,11 @@ export default async function PromoPage({
 
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-red-50 to-white">
+    /* Scope .pv2 obligatorio: esta página monta GastroProductRow (y su ficha
+       con .pv2-card). Sin el scope los tokens --pv2-* no existen, `var()` es
+       inválido y las superficies quedaban transparentes (la ficha se mezclaba
+       con el fondo). Mismo patrón que /tienda, /carta, /buscar y /comercios. */
+    <div className="pv2 min-h-screen bg-gradient-to-b from-red-50 to-white">
       <div className="max-w-4xl mx-auto px-4 py-8">
         <div className="text-center mb-8">
           <Badge className="bg-red-500 text-white text-lg px-4 py-1 mb-4">

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Logo } from "@/components/brand/logo";
+import { LEGAL } from "@/lib/legal";
 
 export const metadata = {
   title: "Eliminar cuenta | Portal 659",
@@ -14,7 +15,7 @@ export default function EliminarCuentaPage() {
         <Logo markClassName="h-9 w-9 text-primary" />
         <h1 className="font-display text-2xl font-semibold">Eliminar cuenta — Portal 659</h1>
       </div>
-      <p className="text-muted-foreground mb-8">Última actualización: {new Date().toLocaleDateString("es-AR", { day: "numeric", month: "long", year: "numeric" })}</p>
+      <p className="text-muted-foreground mb-8">Última actualización: {LEGAL.lastUpdate}</p>
 
       <section className="space-y-6 text-sm leading-relaxed text-foreground">
         <div>

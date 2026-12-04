@@ -482,6 +482,11 @@ export default async function ComerciosLanding() {
         <Link href="/" className="hover:underline">Volver al inicio</Link>
         <Link href="/privacidad" className="hover:underline">Privacidad</Link>
         <Link href="/planes" className="hover:underline">Planes</Link>
+        <Link href="/arrepentimiento" className="hover:underline">Botón de arrepentimiento</Link>
+        <Link href="/baja-servicio" className="hover:underline">Botón de baja de servicio</Link>
+        <Link href="/defensa-al-consumidor" className="hover:underline">Defensa al consumidor</Link>
+        <Link href="/terminos" className="hover:underline">Términos</Link>
+        <Link href="/cookies" className="hover:underline">Cookies</Link>
       </footer>
     </main>
   );

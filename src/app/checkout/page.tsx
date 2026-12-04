@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   AlertTriangle, ArrowDown, Banknote, Check, ClipboardList, Clock, CreditCard,
   FlaskConical, Gift, Hand, Handshake, Home, Landmark, MapPin, MessageCircle,
@@ -458,6 +459,15 @@ const [doneWeightPending, setDoneWeightPending] = useState(false);
           <Button variant="outline" className="w-full" onClick={() => router.push(tiendaLink)}>
             Volver a la tienda
           </Button>
+          {s.status !== "failure" && (
+            <p className="text-xs text-muted-foreground pt-1">
+              ¿Te arrepentiste? Tenés{" "}
+              <Link href="/arrepentimiento" className="underline hover:text-foreground">
+                10 días corridos
+              </Link>{" "}
+              para revocar la compra desde el Botón de Arrepentimiento.
+            </p>
+          )}
         </div>
       </main>
     );
@@ -531,6 +541,15 @@ const [doneWeightPending, setDoneWeightPending] = useState(false);
           </div>
         )}
         <Button className="pv2-btn pv2-btn-primary" onClick={() => router.push("/")}>Seguir viendo ofertas</Button>
+        {!doneIsPreview && (
+          <p className="text-xs text-muted-foreground pt-1">
+            ¿Te arrepentiste? Tenés{" "}
+            <Link href="/arrepentimiento" className="underline hover:text-foreground">
+              10 días corridos
+            </Link>{" "}
+            para revocar la compra desde el Botón de Arrepentimiento.
+          </p>
+        )}
       </main>
     );
   }
@@ -1452,6 +1471,17 @@ const [doneWeightPending, setDoneWeightPending] = useState(false);
         )}
 
         {error && <p className="text-sm text-red-600">{error}</p>}
+
+        {/* Aviso de tratamiento de datos antes de confirmar (Ley 25.326, art. 6):
+            el comprador tiene que saber que sus datos de entrega van al COMERCIO,
+            que es quien prepara y entrega el pedido (no al portal). */}
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          Al confirmar, tus datos de contacto y entrega se comparten con{" "}
+          <span className="font-medium">{v.storeName}</span>, que es quien prepara y entrega tu pedido y es
+          responsable de esos datos. Ver{" "}
+          <Link href="/privacidad" className="underline hover:text-foreground">Privacidad</Link> y{" "}
+          <Link href="/terminos" className="underline hover:text-foreground">Términos</Link>.
+        </p>
 
         {/* Pesables (modo confirmar): el total se cierra cuando el comercio pesa. */}
         {mpDeferred && (

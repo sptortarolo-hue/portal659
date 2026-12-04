@@ -22,6 +22,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${base}/mapa`, changeFrequency: "weekly", priority: 0.6 },
     { url: `${base}/planes`, changeFrequency: "monthly", priority: 0.6 },
     { url: `${base}/manuales`, changeFrequency: "monthly", priority: 0.4 },
+    // Legales: indexables a propósito (información al consumidor y aviso de
+    // privacidad tienen que ser encontrables sin entrar al footer).
+    { url: `${base}/terminos`, changeFrequency: "yearly", priority: 0.3 },
+    { url: `${base}/privacidad`, changeFrequency: "yearly", priority: 0.3 },
+    { url: `${base}/cookies`, changeFrequency: "yearly", priority: 0.3 },
+    { url: `${base}/arrepentimiento`, changeFrequency: "yearly", priority: 0.3 },
+    { url: `${base}/baja-servicio`, changeFrequency: "yearly", priority: 0.3 },
+    { url: `${base}/defensa-al-consumidor`, changeFrequency: "yearly", priority: 0.3 },
   ];
 
   // lastModified real: alta del comercio o su producto más reciente (los

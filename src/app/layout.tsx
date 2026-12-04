@@ -16,8 +16,10 @@ import { BottomNav } from "@/components/nav/bottom-nav";
 import { OnboardingOverlay } from "@/components/onboarding/onboarding-overlay";
 import { MicroFeedback } from "@/components/ui/micro-feedback";
 import { AnalyticsBeacon } from "@/components/analytics/analytics-beacon";
+import { CookieConsent } from "@/components/legal/cookie-consent";
 import { PANEL_UI_PRE_PAINT } from "@/lib/panel-ui";
 import { PanelUiProvider } from "@/components/panel-ui/panel-ui-provider";
+import { LEGAL } from "@/lib/legal";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -173,6 +175,7 @@ export default function RootLayout({
               <UpdateAvailableBanner />
               <PushSubscribe />
               <AnalyticsBeacon />
+              <CookieConsent />
               <OnboardingOverlay />
               <Navigation />
               <ErrorBoundary>
@@ -200,8 +203,50 @@ export default function RootLayout({
                     <Link href="/manuales" className="hover:text-foreground transition-colors">Manuales</Link>
                     <Link href="/comercios" className="hover:text-foreground transition-colors">Sistema para comercios</Link>
                     <Link href="/logisticas" className="hover:text-foreground transition-colors">Logísticas</Link>
-                    <Link href="/privacidad" className="hover:text-foreground transition-colors">Privacidad</Link>
                   </div>
+                </div>
+
+                {/* Banda legal (Defensa del Consumidor, Ley 25.326 y Disposición
+                    954/2025): los dos "botones" tienen que estar a simple vista y
+                    en lugar destacado en cualquier acceso al sitio, sin obligar a
+                    entrar a otra página para verlos. */}
+                <div className="container mx-auto px-4 mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs" data-portal-legal>
+                  <Link href="/arrepentimiento" className="font-medium hover:text-foreground transition-colors">
+                    Botón de arrepentimiento
+                  </Link>
+                  <span className="text-border">·</span>
+                  <Link href="/baja-servicio" className="font-medium hover:text-foreground transition-colors">
+                    Botón de baja de servicio
+                  </Link>
+                  <span className="text-border">·</span>
+                  <Link href="/defensa-al-consumidor" className="hover:text-foreground transition-colors">
+                    Defensa al consumidor
+                  </Link>
+                  <span className="text-border">·</span>
+                  <Link href="/privacidad" className="hover:text-foreground transition-colors">Privacidad</Link>
+                  <span className="text-border">·</span>
+                  <Link href="/cookies" className="hover:text-foreground transition-colors">Cookies</Link>
+                  <span className="text-border">·</span>
+                  <Link href="/terminos" className="hover:text-foreground transition-colors">Términos</Link>
+                  <span className="text-border">·</span>
+                  <Link href="/eliminar-cuenta" className="hover:text-foreground transition-colors">Eliminar cuenta</Link>
+                </div>
+
+                {/* Datos del responsable y atención al consumidor: lo exige la
+                    información al consumidor (Ley 24.240) y la Disposición
+                    954/2025 (canal y horario de atención informados). */}
+                <div className="container mx-auto px-4 mt-2 text-[11px] leading-relaxed" data-portal-legal-entity>
+                  <p>
+                    {LEGAL.site} · {LEGAL.tagline} · Titular: {LEGAL.owner} · CUIT {LEGAL.cuit} ·{" "}
+                    {LEGAL.taxCondition} · {LEGAL.address}
+                  </p>
+                  <p>
+                    Atención al consumidor:{" "}
+                    <a href={`mailto:${LEGAL.contact.email}`} className="hover:text-foreground transition-colors">
+                      {LEGAL.contact.email}
+                    </a>{" "}
+                    · {LEGAL.consumer.area} · {LEGAL.consumer.hours} ({LEGAL.consumer.weekend})
+                  </p>
                 </div>
                 {/* Descargá la app */}
                 <div className="container mx-auto px-4 mt-4 flex justify-center" data-portal-app-download>

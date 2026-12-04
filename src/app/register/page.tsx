@@ -35,6 +35,8 @@ export default function RegisterPage() {
   const [message, setMessage] = useState("");
   const [phoneMsg, setPhoneMsg] = useState("");
   const [phoneOk, setPhoneOk] = useState(false);
+  /** Consentimiento informado: aviso de privacidad + términos (Ley 25.326, art. 6). */
+  const [accepted, setAccepted] = useState(false);
 
   function updatePhone(raw: string) {
     setWhatsapp(raw);
@@ -63,6 +65,12 @@ export default function RegisterPage() {
 
     if (password !== confirm) {
       setMessage("Las contraseñas no coinciden");
+      setLoading(false);
+      return;
+    }
+
+    if (!accepted) {
+      setMessage("Tenés que aceptar los Términos y Condiciones y la Política de Privacidad para crear tu comercio.");
       setLoading(false);
       return;
     }
@@ -245,7 +253,23 @@ export default function RegisterPage() {
           </p>
         )}
 
-        <Button type="submit" className="w-full" disabled={loading}>
+        <label className="flex items-start gap-2 text-xs text-muted-foreground">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4"
+            checked={accepted}
+            onChange={(e) => setAccepted(e.target.checked)}
+            required
+          />
+          <span>
+            Tengo 18 años o más, soy titular o representante del comercio y acepto los{" "}
+            <Link href="/terminos" className="text-primary hover:underline">Términos y Condiciones</Link> y la{" "}
+            <Link href="/privacidad" className="text-primary hover:underline">Política de Privacidad</Link>, y
+            declaro que los datos y precios que publique son reales.
+          </span>
+        </label>
+
+        <Button type="submit" className="w-full" disabled={loading || !accepted}>
           {loading ? "Creando tu comercio..." : "Crear mi comercio gratis"}
         </Button>
       </form>

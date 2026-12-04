@@ -26,6 +26,8 @@ function RegistroForm() {
   const [error, setError] = useState("");
   const [phoneMsg, setPhoneMsg] = useState("");
   const [phoneOk, setPhoneOk] = useState(false);
+  /** Consentimiento informado: aviso de privacidad + términos (Ley 25.326, art. 6). */
+  const [accepted, setAccepted] = useState(false);
 
   function updatePhone(raw: string) {
     setPhone(raw);
@@ -54,6 +56,12 @@ function RegistroForm() {
 
     if (password !== confirm) {
       setError("Las contraseñas no coinciden");
+      setLoading(false);
+      return;
+    }
+
+    if (!accepted) {
+      setError("Tenés que aceptar los Términos y Condiciones y la Política de Privacidad para crear tu cuenta.");
       setLoading(false);
       return;
     }
@@ -99,6 +107,11 @@ function RegistroForm() {
           label="Crear cuenta con Google"
           hint="Usamos tu nombre y email de Google. Después podés agregar tu WhatsApp en Mi perfil."
         />
+        <p className="mt-2 text-xs text-muted-foreground text-center">
+          Al crear la cuenta con Google aceptás nuestros{" "}
+          <Link href="/terminos" className="underline hover:text-foreground">Términos y Condiciones</Link> y la{" "}
+          <Link href="/privacidad" className="underline hover:text-foreground">Política de Privacidad</Link>.
+        </p>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -185,7 +198,23 @@ function RegistroForm() {
 
         {error && <p className="text-sm text-red-600">{error}</p>}
 
-        <Button type="submit" className="w-full" disabled={loading}>
+        <label className="flex items-start gap-2 text-xs text-muted-foreground">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4"
+            checked={accepted}
+            onChange={(e) => setAccepted(e.target.checked)}
+            required
+          />
+          <span>
+            Tengo 18 años o más y acepto los{" "}
+            <Link href="/terminos" className="text-primary hover:underline">Términos y Condiciones</Link> y la{" "}
+            <Link href="/privacidad" className="text-primary hover:underline">Política de Privacidad</Link> de
+            Portal 659. Sé que mis datos se comparten con el comercio donde compre, para preparar mi pedido.
+          </span>
+        </label>
+
+        <Button type="submit" className="w-full" disabled={loading || !accepted}>
           {loading ? "Creando cuenta..." : "Crear mi cuenta"}
         </Button>
       </form>

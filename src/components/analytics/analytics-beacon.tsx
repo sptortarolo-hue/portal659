@@ -2,10 +2,14 @@
 
 import { Suspense, useEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { analyticsAllowed } from "@/lib/cookie-consent";
 
 const SKIP_PREFIXES = ["/vendor", "/admin", "/preview"];
 
 function sendBeacon(url: string, body: Record<string, unknown>) {
+  // Consentimiento de analítica (opt-in): sin decisión explícita no se manda
+  // nada. El visitante que toca "Solo necesarias" no se mide.
+  if (!analyticsAllowed()) return;
   try {
     fetch(url, {
       method: "POST",

@@ -466,6 +466,10 @@ export function Mostrador({
   const [customerQuery, setCustomerQuery] = useState("");
   // "Avanzado" plegado: monto manual + fiscal (lo diario queda siempre visible).
   const [showAdvanced, setShowAdvanced] = useState(false);
+  // Refs de los paneles de Descuento y Monto: los atajos F3/F4 no solo
+  // despliegan, dejan el cursor listo para escribir.
+  const discountValueRef = useRef<HTMLInputElement | null>(null);
+  const manualNameRef = useRef<HTMLInputElement | null>(null);
   // Ref del buscador de productos: tras agregar con Enter el foco vuelve acá
   // (flujo escáner, solo puntero fino para no levantar el teclado en mobile).
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -1851,13 +1855,14 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [active, finePointer]);
 
-  // ── Vista "Mostrador POS": atajos adicionales conservando los existentes ──
-  // Se suman F2/F4/F5/Supr/F8/+/-/↑↓. NO se saca nada (Enter escáner, Enter×2,
-  // Espacio balanza, CustomerPicker, PosSuccessModal siguen). No dispara si hay
-  // modal abierto, si el foco está en un campo (salvo kg/qty propios) o si hay
-  // una ráfaga de escáner en curso. Todo reusa handlers ya existentes.
+  // ── Atajos del teclado (Mostrador) ────────────────────────────────────
+  // Redefinidos por el pedido del comercio:
+  //   F2 = consultar precio · F3 = descuento · F4 = monto manual
+  //   Supr = quitar el último ítem agregado · F8 = con comprobante fiscal
+  // Se conservan: Enter del lector, Enter×2 para cobrar directa, Espacio para
+  // balanza, +/− para cantidad y ↑↓ para elegir fila.
   useEffect(() => {
-    if (!active || view !== "pos") return;
+    if (!active) return;
     function onKeyDown(e: KeyboardEvent) {
       if (e.isComposing) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1870,40 +1875,61 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       const scanInProgress = b.code.length >= 4 && Date.now() - b.lastAt <= SCAN_BURST_MS;
       if (scanInProgress) return; // el escáner procesa su Enter
 
-      if (key === "F2") {
-        e.preventDefault();
-        if (qcOpen || posPriceCheckOpen) return; // no cobrar mientras se edita algo
-        const st = chargeStateRef.current;
-        if (st.hasItems && !st.saving && !st.blocked && !paymentBlocked) chargeFnRef.current(true);
-        return;
-      }
-      if (key === "F4") {
-        e.preventDefault();
+      // F2: consultar precio (antes cobraba).
+      if (key === "F2" || key === "F5") {
         if (inField) return;
-        if (items.length > 0 && !window.confirm("¿Iniciar una nueva venta? Se limpia la venta actual.")) return;
-        clearSaleForm();
-        setSelectedKey(null);
-        return;
-      }
-      if (key === "F5") {
-        e.preventDefault(); // no recargar la página
-        if (inField) return;
+        e.preventDefault(); // F5 no recarga la página
+        if (qcOpen || posPriceCheckOpen) return;
         setPosPriceCheckOpen(true);
         return;
       }
+
+      // F3: abrir/cerrar el panel de descuento y enfocar el importe.
+      if (key === "F3") {
+        if (inField) return;
+        e.preventDefault();
+        setDiscountOpen((v) => !v);
+        requestAnimationFrame(() => discountValueRef.current?.focus());
+        return;
+      }
+
+      // F4: abrir/cerrar el panel de monto manual ("Varios").
+      if (key === "F4") {
+        if (inField) return;
+        e.preventDefault();
+        setManualOpen((v) => !v);
+        requestAnimationFrame(() => manualNameRef.current?.focus());
+        return;
+      }
+
+      // Supr: quitar el ÚLTIMO ítem agregado (no el seleccionado).
       if (key === "Delete") {
         if (inField) return;
         e.preventDefault();
-        if (selectedKey) removeLine(selectedKey);
+        const last = items[items.length - 1];
+        if (!last) return;
+        const lastKey = lineKey(last.product_id, last.variant_id, last.modifiers, last._sig);
+        removeLine(lastKey);
+        const prev = items[items.length - 2];
+        setSelectedKey(prev ? lineKey(prev.product_id, prev.variant_id, prev.modifiers, prev._sig) : null);
+        setMsg(`Quitado: ${last.name}`);
         return;
       }
+
+      // F8: cobrar con comprobante fiscal (toggle; el cobro sigue en el botón
+      // o con Enter×2 en directa). Facturar requiere tenerlo configurado.
       if (key === "F8") {
         if (inField) return;
         e.preventDefault();
-        const line = selectedKey ? items.find((i) => lineKey(i.product_id, i.variant_id, i.modifiers, i._sig) === selectedKey) : undefined;
-        if (line && line.unit !== "kg") changeQty(selectedKey!, 1);
+        if (!fiscalReady) {
+          setMsg("Con comprobante fiscal requiere facturación configurada (Config → Fiscal)");
+          return;
+        }
+        setWithFiscal((v) => !v);
+        setMsg(withFiscal ? "Sin comprobante fiscal" : "Se va a emitir Factura C con el cobro");
         return;
       }
+
       const isPlus = key === "+" || key === "Add" || key === "NumpadAdd";
       const isMinus = key === "-" || key === "Subtract" || key === "NumpadSubtract";
       if (isPlus || isMinus) {
@@ -1928,7 +1954,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [active, view, items, selectedKey, paymentBlocked, qcOpen, posPriceCheckOpen]);
+  }, [active, items, selectedKey, paymentBlocked, qcOpen, posPriceCheckOpen, fiscalReady, withFiscal]);
 
   async function chargeInner(payment: string, withReceipt: boolean, defer?: boolean) {
     if (items.length === 0) return;
@@ -3177,6 +3203,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                           ))}
                         </div>
                         <input
+                          ref={discountValueRef}
                           type="number"
                           inputMode="decimal"
                           min="0"
@@ -3224,6 +3251,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                       )}
                       <div className="flex flex-wrap items-center gap-1.5">
                         <input
+                          ref={manualNameRef}
                           type="text"
                           value={manualName}
                           onChange={(e) => setManualName(e.target.value)}

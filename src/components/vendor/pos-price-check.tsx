@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * PosPriceCheck — "F5 Ver precio". Solo lectura sobre datos ya cargados
+ * PosPriceCheck — "F2 Ver precio". Solo lectura sobre datos ya cargados
  * (`products` + `variantsMap` + `promo_price` + `pack`). No toca `items`,
  * no crea nada, no llama al servidor.
  */
@@ -58,7 +58,7 @@ export function PosPriceCheck({
   if (!open) return null;
 
   return (
-    <Modal open onClose={onClose} title="F5 · Ver precio" size="sm" zIndex={85}>
+    <Modal open onClose={onClose} title="F2 · Ver precio" size="sm" zIndex={85}>
       <div className="space-y-2">
         <input
           autoFocus

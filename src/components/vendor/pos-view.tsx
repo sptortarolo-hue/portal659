@@ -96,10 +96,10 @@ export function PosView(s: PosSale) {
               Quitar <span className="opacity-60">Supr</span>
             </button>
             <button type="button" onClick={s.onDiscount} className="rounded-lg bg-muted px-2.5 py-1 text-[11px] font-medium hover:bg-accent">
-              Descuento
+              Descuento <span className="opacity-60">F3</span>
             </button>
             <button type="button" onClick={s.onChangeQty} disabled={!sel || sel.unit === "kg"} className="rounded-lg bg-muted px-2.5 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-40">
-              Cambiar cantidad <span className="opacity-60">F8 ±</span>
+              Cantidad <span className="opacity-60">+ −</span>
             </button>
           </div>
           <div className="min-h-0 flex-1 overflow-auto">{s.scanAndCommandSlot}</div>

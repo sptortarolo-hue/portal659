@@ -275,12 +275,12 @@ export function Mostrador({
   const [discountKind, setDiscountKind] = useState<"amount" | "percent">("amount");
   const [discountValue, setDiscountValue] = useState("");
   const [discountReason, setDiscountReason] = useState("");
-  function clearManualDiscount() {
+  const clearManualDiscount = useCallback(() => {
     setDiscountValue("");
     setDiscountReason("");
     setDiscountKind("amount");
-  }
-  const clearSaleForm = () => {
+  }, []);
+  const clearSaleForm = useCallback(() => {
     clearDraft(vendorId, "mostrador");
     setItems([]);
     setCustomerQuery("");
@@ -312,7 +312,7 @@ export function Mostrador({
     setSplitPayments([]);
     setSheetOpen(false);
     setSaving(false);
-  };
+  }, [vendorId, clearManualDiscount]);
   // Progressive disclosure: el desglose y las opciones avanzadas se ocultan
   // por defecto para reducir la carga visual (se expanden on-demand).
   const [desgloseOpen, setDesgloseOpen] = useState(false);
@@ -1692,6 +1692,8 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   const chargeFnRef = useRef(charge);
   chargeFnRef.current = charge;
   const lastEnterRef = useRef(0);
+  // Doble F9 para restablecer la venta (evita borrar una venta por accidente).
+  const lastClearRef = useRef(0);
 
   // ── Escáner de código de barras "manos libres" ────────────────────────────
   // Un lector USB "tipea" el código y manda Enter a una velocidad que un
@@ -1859,14 +1861,32 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   // Redefinidos por el pedido del comercio:
   //   F2 = consultar precio · F3 = descuento · F4 = monto manual
   //   Supr = quitar el último ítem agregado · F8 = con comprobante fiscal
+  //   F9 ×2 = restablecer la venta en curso
   // Se conservan: Enter del lector, Enter×2 para cobrar directa, Espacio para
   // balanza, +/− para cantidad y ↑↓ para elegir fila.
+  //
+  // Las teclas de función NO escriben texto: se atienden siempre (también con
+  // el foco en el buscador, que es el estado normal del mostrador) y se frena
+  // SIEMPRE su acción nativa (F3 = buscar, F5 = recargar). Las teclas que sí
+  // escriben (Supr, +, −, flechas) se ignoran dentro de un campo.
+  const posOverlayOpen = !!(
+    sheetOpen ||
+    methodModal ||
+    variantPicker ||
+    presPicker ||
+    pickerProduct ||
+    comboPicker ||
+    qcOpen ||
+    posPriceCheckOpen ||
+    successData ||
+    qrOpen ||
+    accountPickerOpen
+  );
   useEffect(() => {
     if (!active) return;
     function onKeyDown(e: KeyboardEvent) {
       if (e.isComposing) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (document.querySelector("div.fixed.inset-0")) return; // modal/sheet abierto
       const t = e.target as HTMLElement | null;
       const tag = t?.tagName;
       const inField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || !!t?.isContentEditable;
@@ -1874,20 +1894,21 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       const b = scanBurstRef.current;
       const scanInProgress = b.code.length >= 4 && Date.now() - b.lastAt <= SCAN_BURST_MS;
       if (scanInProgress) return; // el escáner procesa su Enter
+      // Cualquier tecla que no sea F9 desarma el doble F9 (no borrar por error).
+      if (key !== "F9") lastClearRef.current = 0;
 
       // F2: consultar precio (antes cobraba).
       if (key === "F2" || key === "F5") {
-        if (inField) return;
         e.preventDefault(); // F5 no recarga la página
-        if (qcOpen || posPriceCheckOpen) return;
+        if (posOverlayOpen) return;
         setPosPriceCheckOpen(true);
         return;
       }
 
       // F3: abrir/cerrar el panel de descuento y enfocar el importe.
       if (key === "F3") {
-        if (inField) return;
         e.preventDefault();
+        if (posOverlayOpen) return;
         setDiscountOpen((v) => !v);
         requestAnimationFrame(() => discountValueRef.current?.focus());
         return;
@@ -1895,16 +1916,54 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
 
       // F4: abrir/cerrar el panel de monto manual ("Varios").
       if (key === "F4") {
-        if (inField) return;
         e.preventDefault();
+        if (posOverlayOpen) return;
         setManualOpen((v) => !v);
         requestAnimationFrame(() => manualNameRef.current?.focus());
         return;
       }
 
+      // F8: cobrar con comprobante fiscal (toggle; el cobro sigue en el botón
+      // o con Enter×2 en directa). Facturar requiere tenerlo configurado.
+      if (key === "F8") {
+        e.preventDefault();
+        if (posOverlayOpen) return;
+        if (!fiscalReady) {
+          setMsg("Con comprobante fiscal requiere facturación configurada (Config → Fiscal)");
+          return;
+        }
+        setWithFiscal((v) => !v);
+        setMsg(withFiscal ? "Sin comprobante fiscal" : "Se va a emitir Factura C con el cobro");
+        return;
+      }
+
+      // F9 ×2: restablecer la venta en curso (mismo patrón que Enter×2).
+      if (key === "F9") {
+        e.preventDefault();
+        if (posOverlayOpen) return;
+        if (chargeStateRef.current.saving) return;
+        if (items.length === 0) {
+          lastClearRef.current = 0;
+          setMsg("No hay nada que restablecer");
+          return;
+        }
+        const now = Date.now();
+        if (now - lastClearRef.current <= 3000) {
+          lastClearRef.current = 0;
+          clearSaleForm();
+          setMsg("Venta restablecida");
+        } else {
+          lastClearRef.current = now;
+          setMsg("F9 otra vez para restablecer la venta");
+        }
+        return;
+      }
+
+      // De acá abajo, teclas que escriben o tienen función nativa en un campo.
+      if (inField) return;
+
       // Supr: quitar el ÚLTIMO ítem agregado (no el seleccionado).
       if (key === "Delete") {
-        if (inField) return;
         e.preventDefault();
         const last = items[items.length - 1];
         if (!last) return;
@@ -1916,31 +1975,15 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         return;
       }
 
-      // F8: cobrar con comprobante fiscal (toggle; el cobro sigue en el botón
-      // o con Enter×2 en directa). Facturar requiere tenerlo configurado.
-      if (key === "F8") {
-        if (inField) return;
-        e.preventDefault();
-        if (!fiscalReady) {
-          setMsg("Con comprobante fiscal requiere facturación configurada (Config → Fiscal)");
-          return;
-        }
-        setWithFiscal((v) => !v);
-        setMsg(withFiscal ? "Sin comprobante fiscal" : "Se va a emitir Factura C con el cobro");
-        return;
-      }
-
       const isPlus = key === "+" || key === "Add" || key === "NumpadAdd";
       const isMinus = key === "-" || key === "Subtract" || key === "NumpadSubtract";
       if (isPlus || isMinus) {
-        if (inField) return; // no pisar tipeo numérico
         e.preventDefault();
         const line = selectedKey ? items.find((i) => lineKey(i.product_id, i.variant_id, i.modifiers, i._sig) === selectedKey) : undefined;
         if (line && line.unit !== "kg" && selectedKey) changeQty(selectedKey, isPlus ? 1 : -1);
         return;
       }
       if (key === "ArrowUp" || key === "ArrowDown") {
-        if (inField) return;
         e.preventDefault();
         const keys = items.map((i) => lineKey(i.product_id, i.variant_id, i.modifiers, i._sig));
         if (keys.length === 0) return;
@@ -1954,7 +1997,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [active, items, selectedKey, paymentBlocked, qcOpen, posPriceCheckOpen, fiscalReady, withFiscal]);
+  }, [active, items, selectedKey, paymentBlocked, posOverlayOpen, fiscalReady, withFiscal, clearSaleForm]);
 
   async function chargeInner(payment: string, withReceipt: boolean, defer?: boolean) {
     if (items.length === 0) return;

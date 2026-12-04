@@ -23,6 +23,7 @@ const SHORTCUTS: Shortcut[] = [
   { keys: ["Supr"], label: "Quitar último ítem", tone: "danger" },
   { keys: ["Enter", "⏎⏎"], label: "Cobrar directa", tone: "success" },
   { keys: ["F8"], label: "Con comprobante fiscal", tone: "success" },
+  { keys: ["F9", "F9"], label: "Restablecer venta", tone: "danger" },
   { keys: ["Espacio"], label: "Pesar (balanza)", tone: "success" },
   { keys: ["Enter"], label: "Código / buscar", tone: "primary" },
   { keys: ["+", "−"], label: "Cantidad", tone: "warning" },
@@ -68,7 +69,10 @@ export function PosShortcutsReference() {
         ))}
       </div>
       <p className="mt-2 text-[10px] leading-snug text-muted-foreground">
-        Los atajos no se disparan mientras hay un modal abierto ni al escribir en un campo.
+        Las teclas F (F2–F9) funcionan siempre, incluso con el cursor en el
+        buscador. Supr, +, − y las flechas no se disparan mientras escribís en
+        un campo, y ningún atajo se dispara con un modal abierto. En notebooks,
+        si F2–F9 hacen brillo o volumen, usá Fn o activá FnLock.
       </p>
     </section>
   );

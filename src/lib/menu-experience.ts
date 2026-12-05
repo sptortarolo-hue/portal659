@@ -20,6 +20,14 @@ export type MxMode = "menu_only" | "ordering" | "both";
 export type MxTemplate = "immersive-hybrid" | "editorial" | "minimal" | "fast-kitchen";
 export type MxCardStyle = "overlay" | "split" | "stacked" | "minimal";
 export type MxDensity = "comfortable" | "compact";
+/**
+ * Navegación de la carta:
+ * - `lista`: buscador + chips de categoría + secciones apiladas (la de siempre).
+ * - `carta`: grilla de categorías primero y productos después, con volver.
+ */
+export type MxNavMode = "lista" | "carta";
+export const MX_NAV_MODES: MxNavMode[] = ["lista", "carta"];
+export const MX_NAV_DEFAULT: MxNavMode = "lista";
 
 export type MxOrderingMethods = { pickup: boolean; delivery: boolean; mesa: boolean; mostrador: boolean };
 
@@ -82,6 +90,8 @@ export type MenuExperienceConfig = {
   cardStyle: MxCardStyle;
   density: MxDensity;
   orderingMethods: MxOrderingMethods;
+  /** Navegación de la carta (migrate-menu-experience-nav.sql). */
+  navMode: MxNavMode;
   sections: unknown[];
   featured: unknown[];
   categoryOrder: string[];
@@ -106,6 +116,7 @@ export type MenuExperienceRow = {
   card_style?: string | null;
   density?: string | null;
   ordering_methods?: unknown;
+  nav_mode?: string | null;
   sections?: unknown;
   featured?: unknown;
   category_order?: unknown;
@@ -331,6 +342,9 @@ export function resolveMxConfig(row: MenuExperienceRow | null | undefined, vendo
       mesa: om.mesa === true,
       mostrador: om.mostrador === true,
     },
+    navMode: typeof r.nav_mode === "string" && MX_NAV_MODES.includes(r.nav_mode as MxNavMode)
+      ? (r.nav_mode as MxNavMode)
+      : MX_NAV_DEFAULT,
     sections: asArray(r.sections),
     featured: asArray(r.featured),
     categoryOrder: strList(r.category_order, 200),

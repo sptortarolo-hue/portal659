@@ -28,6 +28,7 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
 function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initialProductId?: string | null }) {
   const mxList = useMxList();
   const { vendor, mx, products, sections, promos, categories, featuredIds, overrides, ordering, vertical, open, table, methods, hours } = model;
+  const navMode = (model.navMode ?? mx.navMode ?? "lista") as "lista" | "carta";
   const [view, setView] = useState<View>("home");
   const [openProduct, setOpenProduct] = useState<any | null>(null);
   const { count: orderCount } = useCart();
@@ -130,12 +131,11 @@ function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initial
             featuredIds={featuredSet}
             overrides={overridesTyped}
             modifiersByProduct={model.modifiersByProduct as any}
-            variantsByProduct={model.variantsByProduct as any}
-            imagesByProduct={model.imagesByProduct as any}
             vertical={vertical}
             azahar={isAzahar}
             ordering={effectiveOrdering}
             informative={informative}
+            navMode={navMode}
             vendor={canAddToOrder ? cartVendor : null}
             onOpenProduct={openById}
           />

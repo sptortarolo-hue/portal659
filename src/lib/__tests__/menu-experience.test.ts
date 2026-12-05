@@ -1,4 +1,7 @@
-import { resolveMxConfig, mxOrderingEnabled, safeColor, safeUrl, parseMxContext, mxOrderedCategories, mesaNameLabel, MX_TEMPLATES } from "@/lib/menu-experience";
+import {
+  resolveMxConfig, mxOrderingEnabled, safeColor, safeUrl, parseMxContext, mxOrderedCategories,
+  mesaNameLabel, sanitizeMxSections, MX_SECTION_OTHERS, MX_NAV_MODES, MX_TEMPLATES,
+} from "@/lib/menu-experience";
 
 test("defaults BOTH + immersive-hybrid", () => {
   const mx = resolveMxConfig(null, "v1", "gastronomia");
@@ -63,4 +66,35 @@ test("orden categorías por mx + position", () => {
   const cats = [{ id: "a", name: "A", position: 2 }, { id: "b", name: "B", position: 1 }];
   const mx = resolveMxConfig({ category_order: ["a"] }, "v", null);
   expect(mxOrderedCategories(cats, mx).map((c) => c.id)).toEqual(["a", "b"]);
+});
+
+test("sanitizeMxSections: nombre obligatorio, items saneada y sin duplicados", () => {
+  const out = sanitizeMxSections([
+    { id: "s1", name: "  Cafetería  ", items: ["p1", "p2"] },
+    { name: "", items: ["p3"] },                     // sin nombre: se cae
+    { name: "Para compartir", items: ["p1", "p2"] }, // duplicados: se vacía y se cae
+    { name: "Bebidas", items: ["p3", "p4", "p3"] },  // dup interno
+  ]);
+  expect(out.map((s) => s.name)).toEqual(["Cafetería", "Bebidas"]);
+  expect(out[0].items).toEqual(["p1", "p2"]);
+  expect(out[1].items).toEqual(["p3", "p4"]);
+});
+
+test("sanitizeMxSections: valida ids contra el catálogo visible", () => {
+  const valid = new Set(["p1", "p9"]);
+  const out = sanitizeMxSections([
+    { name: "X", items: ["p1", "pXX", "p9"] },
+  ], valid);
+  expect(out[0].items).toEqual(["p1", "p9"]);
+});
+
+test("navMode: default 'lista' y acepta 'carta'", () => {
+  expect(resolveMxConfig(null, "v", null).navMode).toBe("lista");
+  expect(resolveMxConfig({ nav_mode: "carta" }, "v", null).navMode).toBe("carta");
+  expect(resolveMxConfig({ nav_mode: "cualquier cosa" }, "v", null).navMode).toBe("lista");
+  expect(MX_NAV_MODES).toEqual(["lista", "carta"]);
+});
+
+test("bucket Otros como constante estable", () => {
+  expect(MX_SECTION_OTHERS).toBe("Otros");
 });

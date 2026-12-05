@@ -77,6 +77,8 @@ function sanitizeInput(body: MxWriteInput): MxWriteInput {
   if (typeof body.cardStyle === "string") out.cardStyle = body.cardStyle as MxWriteInput["cardStyle"];
   if (typeof body.density === "string") out.density = body.density as MxWriteInput["density"];
   if (body.orderingMethods && typeof body.orderingMethods === "object") out.orderingMethods = body.orderingMethods;
+  // Navegación: sólo 'lista' o 'carta' (el default se aplica en el servidor).
+  if (body.navMode === "lista" || body.navMode === "carta") out.navMode = body.navMode;
   // Secciones propias: se sanean acá (nombres, ids, duplicados, topes). El
   // chequeo de "producto existe" lo hace el servidor al armar el modelo
   // público, que es el que conoce el catálogo visible.

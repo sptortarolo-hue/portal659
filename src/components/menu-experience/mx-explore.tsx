@@ -1,7 +1,7 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useState, useEffect, useRef } from "react";
-import { Search, X, ArrowRight } from "lucide-react";
+import { useLayoutEffect, useMemo, useState, useEffect, useRef, createContext, useContext } from "react";
+import { Search, X, ArrowRight, ArrowLeft, List } from "lucide-react";
 import { ProductImage } from "@/components/product-image";
 import type { MxProductOverride } from "@/lib/menu-experience";
 import type { CartVendor } from "@/lib/cart";
@@ -13,19 +13,41 @@ import { MxImage } from "./mx-image";
 
 type Section = { name: string; items: any[] };
 
+/**
+ * Contexto interno: la tarjeta de producto se dibuja en dos vistas (lista y
+ * carta), así que en vez de pasar 10 props por todos lados vive acá.
+ */
+const CardCtx = createContext<{
+  featuredIds: Set<string>;
+  overrides: Record<string, MxProductOverride>;
+  modifiersByProduct: Record<string, unknown[]>;
+  azahar: boolean;
+  vertical?: string | null;
+  ordering: boolean;
+  informative: boolean;
+  vendor: CartVendor | null;
+  onOpenProduct: (product: any) => void;
+} | null>(null);
+
+function useCardContext() {
+  const ctx = useContext(CardCtx);
+  if (!ctx) throw new Error("ProductCard debe usarse dentro de MxExplore");
+  return ctx;
+}
+
 type Props = {
   sections: Section[];
   categories: { id: string; name: string; position: number }[];
   featuredIds: Set<string>;
   overrides: Record<string, MxProductOverride>;
   modifiersByProduct: Record<string, unknown[]>;
-  variantsByProduct: Record<string, unknown[]>;
-  imagesByProduct: Record<string, unknown[]>;
   vertical?: string | null;
   azahar?: boolean;
   ordering?: boolean;
   /** Carta sola: se puede armar la lista informativa (no es un pedido). */
   informative?: boolean;
+  /** Navegación: 'lista' (chips + secciones) o 'carta' (categorías → productos). */
+  navMode?: "lista" | "carta";
   vendor?: CartVendor | null;
   onOpenProduct: (product: any) => void;
 };
@@ -40,15 +62,18 @@ export function MxExplore({
   featuredIds,
   overrides,
   modifiersByProduct,
-  variantsByProduct,
   vertical,
   azahar = false,
   ordering = false,
   informative = false,
+  navMode = "lista",
   vendor = null,
   onOpenProduct,
 }: Props) {
   const [query, setQuery] = useState("");
+  // Navegación por niveles: null = grilla de categorías; string = dentro de una.
+  const [openCat, setOpenCat] = useState<string | null>(null);
+  const drill = navMode === "carta";
   // `activeCat` resalta la sección visible; `filterCat` es el filtro elegido.
   const [activeCat, setActiveCat] = useState<string | null>(null);
   const [filterCat, setFilterCat] = useState<string | null>(null);
@@ -96,6 +121,29 @@ export function MxExplore({
 
   function prefersReduced() { return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
 
+  // Botón "atrás" del navegador: dentro de una categoría, volver a la grilla
+  // (mismo patrón que la ficha de producto).
+  useEffect(() => {
+    if (!drill) return;
+    const onPop = () => setOpenCat(null);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [drill]);
+
+  function enterCat(name: string) {
+    setQuery("");
+    setFilterCat(null);
+    setOpenCat(name);
+    try { window.history.pushState({ mxCat: name }, ""); } catch { /* privado */ }
+    requestAnimationFrame(() => window.scrollTo({ top: 0 }));
+  }
+
+  function leaveCat() {
+    const pushed = (window.history.state as { mxCat?: string } | null)?.mxCat != null;
+    if (pushed) window.history.back(); // el popstate cierra la categoría
+    else setOpenCat(null);
+  }
+
 function scrollToSection(name: string | null) {
     setQuery("");
     setFilterCat(name);
@@ -140,6 +188,7 @@ function scrollToSection(name: string | null) {
       : `${totalResults} productos en todo el menú`;
 
   return (
+    <CardCtx.Provider value={{ featuredIds, overrides, modifiersByProduct, azahar, vertical, ordering, informative, vendor, onOpenProduct }}>
     <div className="mx-menu-shell">
       {/* Buscador */}
       <div className="mx-search-wrap">
@@ -159,6 +208,69 @@ function scrollToSection(name: string | null) {
         </label>
       </div>
 
+      {/* Navegación por niveles: la búsqueda siempre gana (es global). */}
+      {drill && !query ? (
+        openCat ? (
+          <>
+            <div className="mx-drill-head">
+              <button type="button" className="mx-drill-back" onClick={leaveCat}>
+                <ArrowLeft size={16} aria-hidden="true" /> Volver
+              </button>
+              <h2 className="mx-drill-title">{openCat}</h2>
+              <span className="mx-drill-count">
+                {(sections.find((s) => norm(s.name) === norm(openCat))?.items || []).length}{" "}
+                {(sections.find((s) => norm(s.name) === norm(openCat))?.items || []).length === 1 ? "producto" : "productos"}
+              </span>
+            </div>
+            <div className="mx-menu-content">
+              {sections
+                .filter((s) => norm(s.name) === norm(openCat))
+                .map((s, si) => (
+                  <section key={`drill-${s.name}-${si}`} data-section={s.name} className="mx-section" aria-label={s.name}>
+                    <div className="mx-product-grid">
+                      {s.items.map((p) => (
+                        <ProductCard key={String(p.id)} p={p} />
+                      ))}
+                    </div>
+                  </section>
+                ))}
+            </div>
+          </>
+        ) : (
+          <div className="mx-menu-content">
+            <nav className="mx-cat-grid" aria-label="Categorías de la carta">
+              <button type="button" className="mx-cat-tile mx-cat-tile-all" onClick={() => scrollToSection(null)}>
+                <span className="mx-cat-tile-icon" aria-hidden="true"><List size={20} /></span>
+                <span className="mx-cat-tile-name">Todo el menú</span>
+                <span className="mx-cat-tile-count">{sections.reduce((n, s) => n + (s.items?.length || 0), 0)} productos</span>
+              </button>
+              {catNames.map((name) => {
+                const items = sections.filter((s) => norm(s.name) === norm(name)).flatMap((s) => s.items);
+                const photo = items.find((p) => p.image_url)?.image_url ?? null;
+                const spotlightName = items.find((p) => p.image_url)?.name || items[0]?.name || name;
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    className="mx-cat-tile"
+                    onClick={() => enterCat(name)}
+                    aria-label={`${name}, ${items.length} productos`}
+                  >
+                    <span className="mx-cat-tile-media" aria-hidden="true">
+                      {photo
+                        ? (azahar ? <MxImage src={photo} name={spotlightName} alt="" category={name} className="w-full h-full" /> : <ProductImage src={photo} name={spotlightName} category={name} vertical={vertical} alt="" className="w-full h-full" />)
+                        : <MxNoPhoto name={name} category={name} />}
+                    </span>
+                    <span className="mx-cat-tile-name">{name}</span>
+                    <span className="mx-cat-tile-count">{items.length} {items.length === 1 ? "producto" : "productos"}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+        )
+      ) : (
+        <>
       {/* Categorías horizontales reales */}
       <nav ref={navRailRef} className={`mx-cats${catIndicator ? " has-indicator" : ""}`} aria-label="Categorías">
         {catIndicator && (
@@ -240,93 +352,100 @@ function scrollToSection(name: string | null) {
               })()}
 
               <div className="mx-product-grid">
-                {s.items.map((p) => {
-                  const ov = overrides[String(p.id)] || null;
-                  const featured = featuredIds.has(String(p.id)) || ov?.recommended === true;
-                  const promo = isValidPromo({ price: p.price, promo_price: p.promo_price });
-                  const available = p.available !== false;
-                  const photo = ov?.heroImageUrl || p.image_url;
-                  const desc = typeof p.description === "string" ? p.description.trim() : "";
-                  const variants = (variantsByProduct[String(p.id)] || []) as any[];
-                  const packSize = Number(p.pack_size) >= 2 ? Number(p.pack_size) : null;
-                  // Se puede sumar a la lista aunque no haya pedido (carta sola): la lista es
-// informativa y vive en su propio almacenamiento.
-                  const canQuickAdd = (ordering || informative) && vendor && available && variants.length === 0;
-                  const price = p.promo_price != null ? Number(p.promo_price) : Number(p.price ?? 0);
-                  return (
-                    <div
-                      key={p.id}
-                      className="mx-card mx-product-card"
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => onOpenProduct(p)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          onOpenProduct(p);
-                        }
-                      }}
-                      aria-label={`Ver ${p.name}`}
-                      data-quick-add={canQuickAdd ? "true" : undefined}
-                    >
-                      <div className="mx-card-img mx-product-media">
-                        {photo ? (
-                          azahar ? <MxImage src={photo} name={p.name} alt={p.name} category={p.category} className="w-full h-full" /> : <ProductImage src={photo} name={p.name} category={p.category} vertical={vertical} alt={p.name} className="w-full h-full" />
-                        ) : (
-                          <MxNoPhoto name={p.name} category={p.category} />
-                        )}
-                        {!available && <span className="mx-card-badge mx-card-badge-muted">Agotado</span>}
-                        {available && promo && <span className="mx-card-badge">Promo</span>}
-                        {available && !promo && featured && <span className="mx-card-badge">Recomendado</span>}
-                        {available && !promo && !featured && ov?.badge ? <span className="mx-card-badge">{ov.badge}</span> : null}
-                      </div>
-                      <div className="mx-product-body">
-                        <p className="mx-product-name">{p.name}</p>
-                        {desc && <p className="mx-product-desc">{desc}</p>}
-                        <div className="mx-product-footer">
-                          <div className="mx-product-price">
-                            <MxPrice
-                              price={p.price ?? null}
-                              promo={p.promo_price ?? null}
-                              unit={p.unit ?? null}
-                              packSize={packSize}
-                              hasPromo={p.promo_price != null}
-                              size="sm"
-                            />
-                          </div>
-                          {canQuickAdd ? (
-                            <div className="mx-quick-add" onClick={(e) => e.stopPropagation()}>
-                              <AddToCartButton
-                                offerId={p.id}
-                                name={p.name}
-                                price={price}
-                                vendor={vendor!}
-                                modifiers={(modifiersByProduct[String(p.id)] as any) || []}
-                                cashExcluded={p.cash_discount_excluded === true}
-                                origPrice={Number(p.price ?? 0)}
-                                hasPromo={p.promo_price != null}
-                                packSize={packSize ?? undefined}
-                                packPrice={packSize ? Number(p.packPrice ?? p.price ?? 0) : undefined}
-                                image={photo ?? null}
-                                showPickerQty
-                                target={informative && !ordering ? "mx-list" : "cart"}
-                              />
-                            </div>
-                          ) : (
-                            <span className="mx-product-action" aria-hidden="true">
-                              Ver
-                              <ArrowRight size={13} aria-hidden="true" />
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
+                {s.items.map((p) => (
+                  <ProductCard key={p.id} p={p} />
+                ))}
               </div>
             </section>
           ))
         )}
+      </div>
+        </>
+      )}
+    </div>
+    </CardCtx.Provider>
+  );
+}
+
+/** Tarjeta de producto. Reutilizada por la vista lista y por la vista carta. */
+function ProductCard({ p }: { p: any }) {
+  const {
+    featuredIds, overrides, modifiersByProduct, azahar, vertical,
+    ordering, informative, vendor, onOpenProduct,
+  } = useCardContext();
+  const ov = overrides[String(p.id)] || null;
+  const featured = featuredIds.has(String(p.id)) || ov?.recommended === true;
+  const promo = isValidPromo({ price: p.price, promo_price: p.promo_price });
+  const available = p.available !== false;
+  const photo = ov?.heroImageUrl || p.image_url;
+  const desc = typeof p.description === "string" ? p.description.trim() : "";
+  const variants = (modifiersByProduct[String(p.id)] || []) as any[];
+  const packSize = Number(p.pack_size) >= 2 ? Number(p.pack_size) : null;
+  // Se puede sumar a la lista aunque no haya pedido (carta sola): la lista es
+  // informativa y vive en su propio almacenamiento.
+  const canQuickAdd = (ordering || informative) && vendor && available && variants.length === 0;
+  const price = p.promo_price != null ? Number(p.promo_price) : Number(p.price ?? 0);
+
+  return (
+    <div
+      className="mx-card mx-product-card"
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpenProduct(p)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpenProduct(p);
+        }
+      }}
+      aria-label={`Ver ${p.name}`}
+      data-quick-add={canQuickAdd ? "true" : undefined}
+    >
+      <div className="mx-card-img mx-product-media">
+        {photo ? (
+          azahar
+            ? <MxImage src={photo} name={p.name} alt={p.name} category={p.category} className="w-full h-full" />
+            : <ProductImage src={photo} name={p.name} category={p.category} vertical={vertical} alt={p.name} className="w-full h-full" />
+        ) : (
+          <MxNoPhoto name={p.name} category={p.category} />
+        )}
+        {!available && <span className="mx-card-badge mx-card-badge-muted">Agotado</span>}
+        {available && promo && <span className="mx-card-badge">Promo</span>}
+        {available && !promo && featured && <span className="mx-card-badge">Recomendado</span>}
+        {available && !promo && !featured && ov?.badge ? <span className="mx-card-badge">{ov.badge}</span> : null}
+      </div>
+      <div className="mx-product-body">
+        <p className="mx-product-name">{p.name}</p>
+        {desc && <p className="mx-product-desc">{desc}</p>}
+        <div className="mx-product-footer">
+          <div className="mx-product-price">
+            <MxPrice price={p.price ?? null} promo={p.promo_price ?? null} unit={p.unit ?? null} packSize={packSize} hasPromo={p.promo_price != null} size="sm" />
+          </div>
+          {canQuickAdd ? (
+            <div className="mx-quick-add" onClick={(e) => e.stopPropagation()}>
+              <AddToCartButton
+                offerId={p.id}
+                name={p.name}
+                price={price}
+                vendor={vendor!}
+                modifiers={(modifiersByProduct[String(p.id)] as any) || []}
+                cashExcluded={p.cash_discount_excluded === true}
+                origPrice={Number(p.price ?? 0)}
+                hasPromo={p.promo_price != null}
+                packSize={packSize ?? undefined}
+                packPrice={packSize ? Number(p.packPrice ?? p.price ?? 0) : undefined}
+                image={photo ?? null}
+                showPickerQty
+                target={informative && !ordering ? "mx-list" : "cart"}
+              />
+            </div>
+          ) : (
+            <span className="mx-product-action" aria-hidden="true">
+              Ver
+              <ArrowRight size={13} aria-hidden="true" />
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );

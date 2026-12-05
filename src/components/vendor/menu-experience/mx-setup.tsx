@@ -40,6 +40,8 @@ type MxState = {
   categoryOrder?: string[];
   /** Secciones propias de la carta ([{id, name, items:[productIds]}]). */
   sections?: unknown[];
+  /** Navegación: lista (chips + secciones) o carta (grilla de categorías). */
+  navMode?: "lista" | "carta";
 };
 
 const DEFAULT_ORDERING: OrderingMethods = { pickup: false, delivery: false, mesa: true, mostrador: false };
@@ -60,6 +62,7 @@ const DEFAULTS: MxState = {
   promoIds: [],
   categoryOrder: [],
   sections: [],
+  navMode: "lista",
 };
 
 const TEMPLATES: { id: MxTemplate; label: string; hint: string }[] = [
@@ -133,6 +136,7 @@ export function MxSetup() {
         setMx({
           ...DEFAULTS,
           ...(cfg.mx || {}),
+          navMode: cfg.mx?.navMode === "carta" ? "carta" : "lista",
           hero: { ...DEFAULTS.hero, ...(cfg.mx?.hero || {}) },
           theme: { ...(cfg.mx?.theme || {}) },
           brand: { ...(cfg.mx?.brand || {}) },
@@ -459,6 +463,46 @@ export function MxSetup() {
                     </button>
                   ))}
                 </div>
+              </Card>
+
+              <Card variant="default" padding="lg">
+                <h3 className="ts-title text-lg">Cómo se navega la carta</h3>
+                <p className="ts-body mt-1 text-muted-foreground">
+                  Elegí si el cliente ve primero las categorías o la carta completa. La búsqueda siempre busca en todo el menú.
+                </p>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => updateMx({ navMode: "lista" })}
+                    className={`rounded-xl border p-3 text-left transition-colors ${
+                      (mx.navMode ?? "lista") === "lista" ? "border-primary bg-primary/10" : "border-border hover:bg-muted/40"
+                    }`}
+                    aria-pressed={(mx.navMode ?? "lista") === "lista"}
+                  >
+                    <p className="ts-body-strong">Lista única</p>
+                    <p className="ts-body mt-1 text-muted-foreground">
+                      Buscador arriba, chips de categoría y todos los productos en una sola página. Es la carta clásica.
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateMx({ navMode: "carta" })}
+                    className={`rounded-xl border p-3 text-left transition-colors ${
+                      (mx.navMode ?? "lista") === "carta" ? "border-primary bg-primary/10" : "border-border hover:bg-muted/40"
+                    }`}
+                    aria-pressed={(mx.navMode ?? "lista") === "carta"}
+                  >
+                    <p className="ts-body-strong">Por categorías</p>
+                    <p className="ts-body mt-1 text-muted-foreground">
+                      Primero una grilla de categorías; al entrar, los productos de esa categoría y un botón para volver.
+                    </p>
+                  </button>
+                </div>
+                {(mx.navMode ?? "lista") === "carta" && (
+                  <p className="ts-body mt-3 rounded-md bg-muted/40 px-3 py-2 text-sm">
+                    Probala en tu celular: en el pie de la carta queda el botón para volver, y también funciona el botón atrás del navegador.
+                  </p>
+                )}
               </Card>
 
               <Card variant="default" padding="lg">

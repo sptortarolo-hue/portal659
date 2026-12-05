@@ -5,7 +5,7 @@
  * `menu_experience*` responde 503 nombrando `migrate-menu-experience.sql`
  * (ver `mxRequireMigration`); el resto funciona como `/carta`.
  */
-import { queryOne, queryMany, hasTable, type Tx } from "@/lib/db";
+import { queryOne, queryMany, hasTable, hasColumn, type Tx } from "@/lib/db";
 import { getPool } from "@/lib/db";
 import { loadCartaData, type CartaData } from "@/lib/carta-data";
 import { catalogPublicFor, vendorSellsOnline, resolveVendorPlan, type EffectivePlan } from "@/lib/plans";
@@ -13,8 +13,8 @@ import type { Plan, Vendor } from "@/types/database";
 import { isStoreOpen } from "@/lib/open-hours";
 import {
   resolveMxConfig, defaultMxConfig, mxOrderedCategories, mxFeaturedIds, mxOrderingEnabled, MX_PUBLIC_PRODUCT_OMIT,
-  sanitizeMxSections, MX_SECTION_OTHERS,
-  type MenuExperienceConfig, type MxProductOverride, type MxProduct, type MxContext,
+  sanitizeMxSections, MX_SECTION_OTHERS, MX_NAV_DEFAULT,
+  type MenuExperienceConfig, type MxProductOverride, type MxProduct, type MxContext, type MxNavMode,
 } from "@/lib/menu-experience";
 
 const MIGRATION_FILE = "migrate-menu-experience.sql";
@@ -142,6 +142,8 @@ export async function validateMxTable(vendorId: string, tableId: string | null |
 export type MxPublicModel = {
   vendor: Record<string, unknown>;
   mx: MenuExperienceConfig;
+  /** Navegación de la carta: 'lista' (chips + secciones) o 'carta' (grilla → productos). */
+  navMode: MxNavMode;
   catalogPublic: boolean;
   ordering: boolean;
   open: boolean | null;
@@ -264,6 +266,8 @@ export async function buildMxPublicModel(opts: {
   return {
     vendor: vendorBrief,
     mx,
+    // El modelo público manda 'lista' si la migración no está aplicada.
+    navMode: mx.navMode ?? MX_NAV_DEFAULT,
     catalogPublic,
     ordering,
     open: storeOpen,
@@ -310,32 +314,47 @@ export function publicVendorBrief(vendor: Record<string, unknown>): Record<strin
 /* ------------------------------------------------------------------ */
 
 export type MxWriteInput = Partial<Pick<MenuExperienceConfig,
-  "enabled" | "published" | "mode" | "template" | "cardStyle" | "density" | "orderingMethods" |
+  "enabled" | "published" | "mode" | "template" | "cardStyle" | "density" | "orderingMethods" | "navMode" |
   "sections" | "featured" | "categoryOrder" | "promoIds" | "hero" | "theme" | "brand" | "hoursOverride" | "qr" | "locale">>;
+
+/** Modo de navegación válido (por si llega basura desde el cliente). */
+function safeNavMode(raw: unknown): MxNavMode {
+  return raw === "carta" ? "carta" : MX_NAV_DEFAULT;
+}
 
 export async function upsertMxConfig(vendorId: string, input: MxWriteInput, vertical?: string | null): Promise<MenuExperienceConfig> {
   if (!(await mxTablesReady())) mxRequireMigration();
   const current = await loadMxConfig(vendorId, vertical);
-  // Las secciones se sanean acá también: es el único punto por el que entran
-  // a la base (la API y cualquier otro llamador pasan por este merge).
-  const safeInput: MxWriteInput = input.sections !== undefined
-    ? { ...input, sections: sanitizeMxSections(input.sections) }
-    : input;
+  // Las secciones y el modo de navegación se sanean acá: es el único punto por
+  // el que entran a la base (la API y cualquier otro llamador pasan por acá).
+  const safeInput: MxWriteInput = {
+    ...input,
+    ...(input.sections !== undefined ? { sections: sanitizeMxSections(input.sections) } : {}),
+    ...(input.navMode !== undefined ? { navMode: safeNavMode(input.navMode) } : {}),
+  };
   const merged: MenuExperienceConfig = { ...current, ...safeInput, vendorId };
+  // `nav_mode` es de una migración posterior: si la columna no existe todavía,
+  // se guarda sin ella (la carta sigue en 'lista' y el panel avisa al guardar).
+  const hasNavMode = await hasColumn(poolTx(), "menu_experience", "nav_mode");
+  const navCols = hasNavMode ? ", nav_mode" : "";
+  const navVals = hasNavMode ? ", $" + 19 : "";
+  const navSet = hasNavMode ? ", nav_mode=EXCLUDED.nav_mode" : "";
   await queryOne(
     `INSERT INTO menu_experience
-       (vendor_id, enabled, published, mode, template, card_style, density, ordering_methods, sections, featured, category_order, promo_ids, hero, theme, brand, hours_override, qr, locale, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10::jsonb,$11::jsonb,$12::jsonb,$13::jsonb,$14::jsonb,$15::jsonb,$16,$17::jsonb,$18, now())
+       (vendor_id, enabled, published, mode, template, card_style, density, ordering_methods${navCols}, sections, featured, category_order, promo_ids, hero, theme, brand, hours_override, qr, locale, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb${navVals},$9::jsonb,$10::jsonb,$11::jsonb,$12::jsonb,$13::jsonb,$14::jsonb,$15::jsonb,$16,$17::jsonb,$18, now())
      ON CONFLICT (vendor_id) DO UPDATE SET
        enabled=EXCLUDED.enabled, published=EXCLUDED.published, mode=EXCLUDED.mode, template=EXCLUDED.template,
-       card_style=EXCLUDED.card_style, density=EXCLUDED.density, ordering_methods=EXCLUDED.ordering_methods,
+       card_style=EXCLUDED.card_style, density=EXCLUDED.density, ordering_methods=EXCLUDED.ordering_methods${navSet},
        sections=EXCLUDED.sections, featured=EXCLUDED.featured, category_order=EXCLUDED.category_order,
        promo_ids=EXCLUDED.promo_ids, hero=EXCLUDED.hero, theme=EXCLUDED.theme, brand=EXCLUDED.brand,
        hours_override=EXCLUDED.hours_override, qr=EXCLUDED.qr, locale=EXCLUDED.locale, updated_at=now()
      RETURNING *`,
     [
       vendorId, merged.enabled, merged.published, merged.mode, merged.template, merged.cardStyle, merged.density,
-      JSON.stringify(merged.orderingMethods), JSON.stringify(merged.sections), JSON.stringify(merged.featured),
+      JSON.stringify(merged.orderingMethods),
+      ...(hasNavMode ? [merged.navMode] : []),
+      JSON.stringify(merged.sections), JSON.stringify(merged.featured),
       JSON.stringify(merged.categoryOrder), JSON.stringify(merged.promoIds), JSON.stringify(merged.hero),
       JSON.stringify(merged.theme), JSON.stringify(merged.brand), merged.hoursOverride, JSON.stringify(merged.qr), merged.locale,
     ]

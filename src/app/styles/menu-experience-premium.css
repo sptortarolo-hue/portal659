@@ -676,6 +676,108 @@
   -webkit-box-orient: vertical;
 }
 
+/* -------- navegación por niveles (nav_mode: carta) -------- */
+/* Cabecera dentro de una categoría: volver + título + conteo. */
+.mx-root .mx-drill-head {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  flex-wrap: wrap;
+  padding: .35rem 0 .9rem;
+}
+
+.mx-root .mx-drill-back {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  padding: .5rem .85rem;
+  border: 1px solid color-mix(in srgb, var(--mx-text, #101623) 14%, transparent);
+  border-radius: 999px;
+  background: var(--mx-surface, #fff);
+  color: var(--mx-text, #101623);
+  font-size: .85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mx-root .mx-drill-title {
+  margin: 0;
+  font-family: var(--mx-font-display, inherit);
+  font-size: clamp(1.15rem, 4.5vw, 1.5rem);
+  font-weight: 800;
+  letter-spacing: -.01em;
+}
+
+.mx-root .mx-drill-count {
+  margin-left: auto;
+  font-size: .8rem;
+  color: var(--mx-muted, #667085);
+}
+
+/* Grilla de categorías: la puerta de entrada a los productos. */
+.mx-root .mx-cat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(.7rem, 2.5vw, 1.1rem);
+  padding-bottom: 1.5rem;
+}
+
+@media (min-width: 720px) {
+  .mx-root .mx-cat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.mx-root .mx-cat-tile {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: .1rem .7rem;
+  padding: .8rem .9rem;
+  text-align: left;
+  border: 1px solid color-mix(in srgb, var(--mx-text, #101623) 10%, transparent);
+  border-radius: 20px;
+  background: var(--mx-surface, #fff);
+  color: var(--mx-text, #101623);
+  cursor: pointer;
+  transition: transform 160ms ease, border-color 160ms ease;
+}
+
+.mx-root .mx-cat-tile:hover { border-color: color-mix(in srgb, var(--mx-primary, #ff6b4a) 45%, transparent); }
+.mx-root .mx-cat-tile:active { transform: scale(.985); }
+
+.mx-root .mx-cat-tile-media {
+  grid-row: span 2;
+  position: relative;
+  width: clamp(48px, 14vw, 64px);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--mx-text, #101623) 7%, transparent);
+}
+
+.mx-root .mx-cat-tile-name {
+  font-weight: 700;
+  font-size: clamp(.92rem, 3.4vw, 1.05rem);
+  line-height: 1.15;
+}
+
+.mx-root .mx-cat-tile-count {
+  font-size: .78rem;
+  color: var(--mx-muted, #667085);
+}
+
+/* "Todo el menú": mismo lenguaje, sin foto. */
+.mx-root .mx-cat-tile-all .mx-cat-tile-icon {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: clamp(48px, 14vw, 64px);
+  aspect-ratio: 1;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--mx-primary, #ff6b4a) 14%, transparent);
+  color: var(--mx-primary, #ff6b4a);
+}
+
 /* -------- spotlight de categoría -------- */
 .mx-root .mx-category-spotlight {
   position: relative;

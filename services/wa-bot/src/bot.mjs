@@ -20,6 +20,7 @@ import { getServices, buildGreeting, isServiceVertical } from "./services.mjs";
 import { feedPush } from "./metrics.mjs";
 import { isSandbox, appFetch } from "./sandbox.mjs";
 import { getBotConfig, buildAgentPrompt } from "./bot-config.mjs";
+import { runAgentTurn, agentEnabled } from "./agent.mjs";
 
 const DEFAULT_STATE = {
   step: "idle",
@@ -240,6 +241,34 @@ function chosenVendorFromState(state, fallback) {
   };
 }
 
+/** Convierte los "renders" que pide el agente en texto real con las funciones
+ *  deterministas ya existentes (catálogo, secciones, resumen, portal). */
+async function resolveAgentReplies({ state, vendor, waId, raw }) {
+  const out = [];
+  for (const item of raw || []) {
+    if (typeof item === "string") { out.push(item); continue; }
+    const r = item.render;
+    if (r === "summary") {
+      out.push(summaryText(state, chosenVendorFromState(state, vendor)));
+    } else if (r === "questions") {
+      out.push(pendingQuestions(state));
+    } else if (r === "catalog" || r === "products" || r === "categories") {
+      if (state.currentVendorId) await renderCatalogScreen(state, chosenVendorFromState(state, vendor), waId, out);
+    } else if (r === "portal_stores") {
+      await renderAllStores(state, vendor, waId, out);
+    } else if (r === "portal_open") {
+      await renderOpenStores(state, vendor, waId, out, false);
+    } else if (r === "portal_all") {
+      await renderAllStores(state, vendor, waId, out);
+    } else if (r === "rubros") {
+      await renderRubrosScreen(state, vendor, waId, out);
+    } else if (r === "offers") {
+      await sendOffers(state, vendor, waId, out, null);
+    }
+  }
+  return out;
+}
+
 export async function handleInbound({ vendor, waId, body, waPhone, timestamp, agentConfig }) {
   // Modo portal SOLO para el relay del número central de Portal 659: se
   // identifica por slug del vendor (infraestructura del bot), NO por env
@@ -379,6 +408,25 @@ export async function handleInbound({ vendor, waId, body, waPhone, timestamp, ag
 if (state.pausedUntil && state.pausedUntil > Date.now()) {
   return { replies: [] };
 }
+
+    // AGENTE CONVERSACIONAL (modo orders): el LLM elige acciones, el motor
+    // valida. Si no responde, cae al flujo determinista de siempre.
+    if (agentEnabled() && ordersEnabled && (config.llmProviders || []).some((p) => p.apiKey)) {
+      try {
+        const products = await getMenu(vendor.id);
+        const turn = await runAgentTurn({ vendor, state, text, products, portal: false, waId });
+        if (turn) {
+          const raw = await resolveAgentReplies({ state, vendor, waId, raw: turn.replies });
+          if (turn.handoff) {
+            const r = await handoffHuman(vendor, waId, state._handoffReason || text, state);
+            return await persist(state, vendor.id, waId, [...raw, ...(r.replies || [])]);
+          }
+          return await persist(state, vendor.id, waId, raw);
+        }
+      } catch (e) {
+        console.error("[bot][agent] error:", e?.message);
+      }
+    }
 
     // Historial para el contexto del LLM (cap 8 mensajes).
     state.history.push({ role: "user", text: text.slice(0, 200) });
@@ -3371,6 +3419,25 @@ async function handlePortalInbound({ vendor, waId, body, waPhone, timestamp, age
       replies.push("No encontré pagos en cripto entre los comercios de la zona. 🙌");
       replies.push(methods.length ? `Los medios que veo son: ${methods.slice(0, 6).join(", ")}. Confirmalo con el local.` : "Consultá los medios de pago directamente con el local.");
       return await persist(state, vendor.id, waId, replies);
+    }
+
+    // AGENTE CONVERSACIONAL (portal): el LLM elige acciones sobre tiendas,
+    // catálogo y carrito. Si no responde, cae al flujo determinista.
+    if (agentEnabled() && (config.llmProviders || []).some((p) => p.apiKey)) {
+      try {
+        const products = state.currentVendorId ? await getMenu(state.currentVendorId) : [];
+        const turn = await runAgentTurn({ vendor, state, text, products, portal: true, waId });
+        if (turn) {
+          const raw = await resolveAgentReplies({ state, vendor, waId, raw: turn.replies });
+          if (turn.handoff) {
+            const r = await handoffHuman(vendor, waId, state._handoffReason || text, state);
+            return await persist(state, vendor.id, waId, [...raw, ...(r.replies || [])]);
+          }
+          return await persist(state, vendor.id, waId, raw);
+        }
+      } catch (e) {
+        console.error("[bot][agent][portal] error:", e?.message);
+      }
     }
 
     // ———————————————————————————————————————————————————————————————————————

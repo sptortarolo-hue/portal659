@@ -41,7 +41,12 @@ Se despliega con Docker (`docker-compose.yml` → servicio `wabot`, `mem_limit: 
 
 ### Núcleo de pedidos (refactor)
 
-El flujo de toma de pedido quedó separado del adaptador de WhatsApp:
+El flujo de toma de pedido quedó separado del adaptador de WhatsApp. Encima vive el **agente conversacional**:
+
+- `src/agent.mjs` — loop de herramientas: el LLM elige `respond` / `add_item` / `set_field` / `navigate` / `confirm_order` / `cancel_order` / `handoff`. El carrito y los validadores siguen en `order-cart` + `order-flow` (el LLM nunca toca el estado).
+- `src/tools.mjs` — schemas y handlers de cada acción (comercio y portal).
+- `src/nlu.mjs` — `llmChat` con function calling y rotación de proveedores (Gemini Flash‑Lite → Groq → OpenRouter free → reglas).
+- **Modo agente**: `BOT_AGENT_MODE=0` lo apaga; por default está **on** para comercios con `mode='orders'` y para el portal. Si el proveedor no responde, el bot cae al flujo determinista (nunca silencio).
 
 - `src/order-cart.mjs` — única representación de línea y operaciones del carrito
   (kg decimales, modificadores por identidad real, add/setQty/remove).

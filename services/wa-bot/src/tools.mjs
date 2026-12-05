@@ -238,6 +238,154 @@ export function toolSchemasForLlm() {
     }));
 }
 
+// ———————————————————————————————————————————————————————————————————————————
+// AGENTE CONVERSACIONAL (Magalu/Runchise): el LLM elige ACCIONES, el motor
+// determinista valida y aplica. El texto al cliente sale por `respond`.
+// ———————————————————————————————————————————————————————————————————————————
+
+const STR = (v, max = 200) => String(v ?? "").slice(0, max);
+
+defTool("respond", {
+  description: "Responder al cliente en español rioplatense, en 1-3 renglones, tono de vendedor de barrio. SIEMPRE que el turno sea una charla (saludo, pregunta, aclaración, confirmación verbal) y no una acción de carrito.",
+  parameters: {
+    type: "object",
+    properties: {
+      text: { type: "string", description: "Texto del mensaje de WhatsApp (con emojis moderados)" },
+    },
+    required: ["text"],
+  },
+  exposeToLlm: true,
+  handler(args) {
+    return { op: "respond", say: STR(args?.text, 700) };
+  },
+});
+
+defTool("add_item", {
+  description: "Agregar ítem(s) al carrito de la tienda activa. Usar SOLO con productos que aparecieron en un listado del catálogo real en esta conversación.",
+  parameters: {
+    type: "object",
+    properties: {
+      items: {
+        type: "array",
+        description: "1 o más ítems",
+        items: {
+          type: "object",
+          properties: {
+            name: { type: "string", description: "Nombre EXACTO del producto del catálogo" },
+            qty: { type: "number" },
+            unit: { type: "string", enum: ["unidad", "kg", "pack"] },
+            weightKg: { type: "number" },
+            modifiers: { type: "array", items: { type: "string" } },
+          },
+          required: ["name", "qty"],
+        },
+      },
+      op: { type: "string", enum: ["add", "setQty", "remove"], description: "add agrega; setQty reemplaza cantidades ('solo X'); remove quita ('sacá X')" },
+      say: { type: "string", description: "Confirmación breve al cliente (opcional)" },
+    },
+    required: ["items"],
+  },
+  exposeToLlm: true,
+  handler(args) {
+    const items = Array.isArray(args?.items) ? args.items.slice(0, 20).map((i) => ({
+      name: STR(i?.name, 120),
+      qty: Math.max(1, Math.min(99, Number(i?.qty) || 1)),
+      unit: i?.unit === "kg" || i?.unit === "pack" ? i.unit : "unidad",
+      weightKg: Number.isFinite(Number(i?.weightKg)) ? Number(i?.weightKg) : null,
+      modifiers: Array.isArray(i?.modifiers) ? i.modifiers.slice(0, 8).map((m) => STR(m, 80)) : [],
+    })) : [];
+    return { op: "add_item", items, opKind: args?.op === "setQty" ? "setQty" : args?.op === "remove" ? "remove" : "add", say: STR(args?.say, 400) };
+  },
+});
+
+defTool("set_field", {
+  description: "Actualizar datos del pedido: método de entrega, pago, nombre, dirección o nota. Usar cuando el cliente los aclara.",
+  parameters: {
+    type: "object",
+    properties: {
+      method: { type: "string", enum: ["pickup", "delivery"] },
+      payment: { type: "string", enum: ["efectivo", "transferencia", "mercadopago", "whatsapp"] },
+      customerName: { type: "string" },
+      customerAddress: { type: "string" },
+      note: { type: "string" },
+      say: { type: "string" },
+    },
+  },
+  exposeToLlm: true,
+  handler(args) {
+    return {
+      op: "set_field",
+      method: args?.method === "pickup" || args?.method === "delivery" ? args.method : null,
+      payment: ["efectivo", "transferencia", "mercadopago", "whatsapp"].includes(args?.payment) ? args.payment : null,
+      customerName: args?.customerName ? STR(args.customerName, 60) : null,
+      customerAddress: args?.customerAddress ? STR(args.customerAddress, 140) : null,
+      note: args?.note ? STR(args.note, 300) : null,
+      say: STR(args?.say, 400),
+    };
+  },
+});
+
+defTool("navigate", {
+  description: "Mostrar al cliente una pantalla del catálogo o del portal. Usar para 'ver menú', 'categorías', 'otras plantas', 'tiendas', 'ofertas', 'rubro X'.",
+  parameters: {
+    type: "object",
+    properties: {
+      screen: { type: "string", enum: ["catalog", "categories", "products", "portal_stores", "portal_open", "portal_all", "rubros", "offers"] },
+      category: { type: "string", description: "Categoría/rubro a mostrar (si aplica)" },
+      say: { type: "string" },
+    },
+    required: ["screen"],
+  },
+  exposeToLlm: true,
+  handler(args) {
+    const screen = String(args?.screen || "").slice(0, 20);
+    return { op: "navigate", screen, category: args?.category ? STR(args.category, 60) : null, say: STR(args?.say, 400) };
+  },
+});
+
+defTool("confirm_order", {
+  description: "Confirmar y crear el pedido. SOLO cuando el cliente confirmó explícitamente y el resumen ya fue mostrado.",
+  parameters: {
+    type: "object",
+    properties: { say: { type: "string" } },
+  },
+  exposeToLlm: true,
+  handler(args) {
+    return { op: "confirm_order", say: STR(args?.say, 400) };
+  },
+});
+
+defTool("cancel_order", {
+  description: "Cancelar todo el pedido en curso.",
+  parameters: { type: "object", properties: { say: { type: "string" } } },
+  exposeToLlm: true,
+  handler(args) {
+    return { op: "cancel_order", say: STR(args?.say, 400) };
+  },
+});
+
+defTool("handoff", {
+  description: "Derivar a una persona. SOLO si el cliente lo pide explícitamente, reclamo, o el pedido no se puede tomar.",
+  parameters: { type: "object", properties: { reason: { type: "string" } } },
+  exposeToLlm: true,
+  handler(args) {
+    return { op: "handoff", reason: STR(args?.reason, 200) };
+  },
+});
+
+/** Schemas para el agente: un subconjunto por modo (portal vs comercio). */
+export function toolSchemasForAgent({ portal = false } = {}) {
+  const wanted = portal
+    ? ["respond", "add_item", "set_field", "navigate", "confirm_order", "cancel_order", "handoff", "search_products"]
+    : ["respond", "add_item", "set_field", "navigate", "confirm_order", "cancel_order", "handoff", "search_products"];
+  return [...REGISTRY.entries()]
+    .filter(([name]) => wanted.includes(name))
+    .map(([name, t]) => ({
+      type: "function",
+      function: { name, description: t.description, parameters: t.parameters },
+    }));
+}
+
 export function toolNames() {
   return [...REGISTRY.keys()];
 }

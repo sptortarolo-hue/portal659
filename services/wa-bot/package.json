@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node index.mjs",
     "lab": "node laboratorio.mjs",
-    "test": "node test-order-cart.mjs && node test-order-intent.mjs && node test-order-acceptance.mjs && node test-order-v2.mjs && node test-delivery-flow.mjs && node test-golden.mjs && node test-llm.mjs && node test-llm-accounting.mjs && node test-sandbox.mjs && node test-bot-studio.mjs && node test-portal-search.mjs && node test-portal-transcript.mjs && node test-portal-navigation.mjs && node test.mjs && node test-concierge.mjs && node test-portal.mjs"
+    "test": "node test-order-cart.mjs && node test-order-intent.mjs && node test-order-acceptance.mjs && node test-order-v2.mjs && node test-agent.mjs && node test-delivery-flow.mjs && node test-golden.mjs && node test-llm.mjs && node test-llm-accounting.mjs && node test-sandbox.mjs && node test-bot-studio.mjs && node test-portal-search.mjs && node test-portal-transcript.mjs && node test-portal-navigation.mjs && node test.mjs && node test-concierge.mjs && node test-portal.mjs"
   },
   "dependencies": {
     "@upstash/redis": "^1.38.2",

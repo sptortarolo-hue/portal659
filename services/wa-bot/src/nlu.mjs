@@ -37,7 +37,7 @@ const EXCLUDE = /vision|guard|embed|rerank|code|chatqa|nemo(retriever|guard)/i;
 const ALTERNATIVAS = {
   // Verificados contra el catálogo real de Gemini (sep-2026: gemini-2.0-flash
   // quedó deprecado — el alias flash-latest auto-trackea y no vuelve a pasar).
-  gemini: ["gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"],
+  gemini: ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-2.5-flash"],
   openrouter: [
     "google/gemma-4-31b-it:free",
     "google/gemma-4-26b-a4b-it:free",
@@ -371,16 +371,19 @@ export async function llmChat(messages, opts = {}) {
     // ¿El modelo respondió con tool_calls? (los queremos sobre content en este caso)
     const toolCalls = data?.choices?.[0]?.message?.tool_calls;
     if (opts.tools && Array.isArray(toolCalls) && toolCalls[0]?.function?.name) {
-      const tc = toolCalls[0];
-      const functionName = tc.function.name;
-      let args = {};
-      try { args = JSON.parse(tc.function.arguments || '{}'); } catch (e) { console.error(`[bot] LLM tool args parse err: ${e?.message}`); }
-      if (functionName === 'create_order' || functionName === 'not_an_order') {
-        llmStats.ok++;
-        llmStats.lastModel = `${provider.name}:${provider.model}`;
-        llmStats.lastAt = new Date().toISOString();
-        return { content: tc.function.arguments || '{}', provider: `${provider.name}:${provider.model}`, __toolCall: { name: functionName, args } };
+      const parsed = [];
+      for (const tc of toolCalls) {
+        let args = {};
+        try { args = JSON.parse(tc.function?.arguments || '{}'); } catch (e) { console.error(`[bot] LLM tool args parse err: ${e?.message}`); }
+        parsed.push({ name: tc.function?.name, args });
       }
+      const tc = toolCalls[0];
+      const functionName = tc.function?.name;
+      const first = parsed[0];
+      llmStats.ok++;
+      llmStats.lastModel = `${provider.name}:${provider.model}`;
+      llmStats.lastAt = new Date().toISOString();
+      return { content: tc.function?.arguments || '{}', provider: `${provider.name}:${provider.model}`, __toolCall: first, __toolCalls: parsed };
     }
     const content = data?.choices?.[0]?.message?.content || "";
     if (!content) {

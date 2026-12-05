@@ -70,7 +70,10 @@ check("el snapshot proyecta campos (no el producto crudo)", /products: mapped\.m
 check("el snapshot no guarda descripción", !/description: p\.description/.test(mostrador));
 
 // ── El tab inactivo no mantiene el catálogo dibujado ─────────────────────
-check("el catálogo no se dibuja con el tab inactivo", /\{!active \? null : posMode \? <PosShortcutsReference \/> : catalogCards\}/.test(mostrador));
+// Variantes del slot (POS puede mostrar búsqueda por nombre o referencia de
+// teclas): lo invariante es que el catálogo (o su reemplazo) no se dibuja con
+// el tab inactivo. Atajo contenido en `catalogCards` (vista clásica).
+check("el catálogo no se dibuja con el tab inactivo", /\{!active \? null\s*:\s*posMode/.test(mostrador));
 
 // ── ORDEN DE HOOKS (hotfix 04-12-2026) ────────────────────────────────────
 // Los hooks agregados para la memoización quedaron primero debajo del early

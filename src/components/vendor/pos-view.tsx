@@ -90,7 +90,7 @@ export function PosView(s: PosSale) {
           />
           <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card px-2 py-1.5">
             <span className="mr-1 truncate text-[11px] text-muted-foreground">
-              {sel ? `#${selIndex + 1} ${sel.name}` : "Ningún ítem seleccionado"}
+              {sel ? `Fila activa #${selIndex + 1} de ${s.items.length}: ${sel.name}` : "Ningún ítem seleccionado"}
             </span>
             <button type="button" onClick={() => sel && s.onRemove(s.selectedKey!)} disabled={!sel} className="rounded-lg bg-muted px-2.5 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-40">
               Quitar <span className="opacity-60">Supr</span>

@@ -6,6 +6,7 @@
  * columnas `# / Código / Descripción / Cantidad / Unitario / Importe`.
  * fila activa (clic + ↑/↓ externo), scroll interno, `tabular-nums`, moneda.
  */
+import { useEffect, useRef } from "react";
 import { ProductImage } from "@/components/product-image";
 
 export type PosLineItem = {
@@ -58,6 +59,23 @@ export function PosItemGrid({
   onRemove: (key: string) => void;
   kgReading?: boolean;
 }) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  // Auto-scroll: al navegar con ↑/↓ (o al hacer clic), la fila activa queda
+  // siempre visible dentro del scroll interno de la grilla.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || !selectedKey) return;
+    const row = Array.from(container.querySelectorAll<HTMLTableRowElement>("tr[data-line-key]")).find(
+      (el) => el.dataset.lineKey === selectedKey
+    );
+    if (!row) return;
+    const cr = container.getBoundingClientRect();
+    const rr = row.getBoundingClientRect();
+    if (rr.top < cr.top) container.scrollTop -= cr.top - rr.top;
+    else if (rr.bottom > cr.bottom) container.scrollTop += rr.bottom - cr.bottom;
+  }, [selectedKey, items]);
+
   if (items.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
@@ -67,7 +85,7 @@ export function PosItemGrid({
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-border bg-card">
+    <div ref={containerRef} className="min-h-0 flex-1 overflow-auto rounded-xl border border-border bg-card">
       <table className="w-full border-collapse text-sm">
         <thead className="sticky top-0 z-10 bg-muted/60 text-[11px] uppercase tracking-wide text-muted-foreground">
           <tr>
@@ -89,12 +107,17 @@ export function PosItemGrid({
             return (
               <tr
                 key={key}
+                data-line-key={key}
+                aria-selected={active}
+                title={active ? "Fila activa" : undefined}
                 onClick={() => onSelect(key)}
                 className={`cursor-pointer border-t border-border ${
-                  active ? "bg-primary/10 outline outline-1 -outline-offset-1 outline-primary/40" : "hover:bg-muted/50"
+                  active ? "bg-primary/10 outline outline-2 outline-[var(--color-accent)]" : "hover:bg-muted/50"
                 }`}
               >
-                <td className="px-2 py-1.5 text-right tabular-nums text-muted-foreground">{idx + 1}</td>
+                <td className={`px-2 py-1.5 text-right tabular-nums ${active ? "font-bold text-primary" : "text-muted-foreground"}`}>
+                  {active ? `▶ ${idx + 1}` : idx + 1}
+                </td>
                 <td className="px-2 py-1.5 font-mono text-[11px] text-muted-foreground break-all">{code}</td>
                 <td className="px-2 py-1.5">
                   <div className="flex min-w-0 items-center gap-2">

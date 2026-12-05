@@ -50,6 +50,8 @@ import { MostradorViewSwitch } from "@/components/vendor/mostrador-view-switch";
 import { PosView } from "@/components/vendor/pos-view";
 import { PosPriceCheck } from "@/components/vendor/pos-price-check";
 import { PosShortcutsReference } from "@/components/vendor/pos-shortcuts-reference";
+import { PosProductSearch } from "@/components/vendor/pos-product-search";
+import type { PosSearchProduct } from "@/components/vendor/pos-product-search-results";
 import { readMostradorView, persistMostradorView, type MostradorView } from "@/lib/mostrador-view";
 import { useOnlineStatus, usePendingSyncCount, usePendingPrintsCount } from "@/hooks/use-online-status";
 
@@ -355,6 +357,8 @@ export function Mostrador({
   const msgIsErr = /^(No se pudo|Sin |Error|Hay |Ingresá|El envío|Completá)/.test(msg) || msg.includes("⚠️");
   const [recent, setRecent] = useState<MostradorOrder[]>([]);
   const [query, setQuery] = useState("");
+  // Fila resaltada de la búsqueda por nombre inline (POS). -1 = sin resaltar.
+  const [posSearchHighlight, setPosSearchHighlight] = useState(-1);
   const [activeCat, setActiveCat] = useState<string | null>(null);
   // ── Paginación del catálogo ──
   // Con catálogos grandes (2000+ productos) dibujar TODAS las tarjetas de una
@@ -892,6 +896,23 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     return out;
   }, [searchIndex, query, activeCat]);
 
+  // Búsqueda por nombre inline (POS): filas compactas para la vista Mostrador
+  // POS. NO reemplaza a `filtered` (clásico sigue con las tarjetas paginadas):
+  // es otra proyección, sobre el catálogo completo en memoria, recortada a 30
+  // filas para no dibujar 2000+ filas en cada tecla.
+  const POS_SEARCH_LIMIT = 30;
+  const posSearchAll = useMemo(
+    () => filtered.filter((p) => p.available !== false && Number(p.price) > 0),
+    [filtered]
+  );
+  const posSearchRows = useMemo(
+    () => posSearchAll.slice(0, POS_SEARCH_LIMIT),
+    [posSearchAll]
+  );
+  useEffect(() => {
+    setPosSearchHighlight(posSearchRows.length > 0 ? 0 : -1);
+  }, [posSearchRows]);
+
   // Enter en el buscador: SKU exacto agrega directo (producto o variante);
   // si el filtro por nombre deja un único producto, también se agrega (carga rápida).
   function findVariantBySku(val: string): { p: Product; v: ProductVariant } | null {
@@ -1049,7 +1070,36 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     // Sin coincidencia única (tipeo manual): ofrecer crear el producto pre-llenado.
     openQuickCreate(/^\d+$/.test(q) ? { sku: q } : { name: code.trim() });
   }
+  // ¿El texto es un código "duro" (SKU de producto/variante o etiqueta de
+  // balanza)? Si sí, Enter agrega directo aunque haya resultados por nombre.
+  function isExactCodeQuery(raw: string): boolean {
+    const q = raw.trim().toLowerCase();
+    if (!q) return false;
+    if (scanProducts.some((p) => ((p as Product & { sku?: string | null }).sku || "").toLowerCase() === q && p.available !== false)) return true;
+    if (findVariantBySku(q)) return true;
+    if (scaleCfg.enabled) {
+      try {
+        if (parseScaleLabel(q, scaleCfg)) return true;
+      } catch {
+        /* noop: sigue como texto */
+      }
+    }
+    return false;
+  }
+
+  // Agregar desde la búsqueda por nombre inline (POS). Siempre por el mismo
+  // camino estable que las tarjetas (`pickProduct`: variantes/combos/mods/
+  // presentaciones) y devuelve el foco al buscador para el próximo scan.
+  // (Definido más abajo, junto a `pickProduct`, para no romper el orden de hooks.)
+
   function submitCodeSearch() {
+    // POS con resultados por nombre: Enter mantiene la lista (o agrega si se
+    // eligió una fila desde el buscador, ver onKeyDown). La alta rápida solo
+    // aparece cuando NO hay coincidencias, como antes.
+    if (posMode && query.trim() && posSearchRows.length > 0 && !isExactCodeQuery(query)) {
+      setPosSearchHighlight(0);
+      return;
+    }
     resolveScanCode(query, false);
   }
   // El listener global de escáner (montado con deps []) llama siempre a la
@@ -1897,9 +1947,19 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       // Cualquier tecla que no sea F9 desarma el doble F9 (no borrar por error).
       if (key !== "F9") lastClearRef.current = 0;
 
-      // F2: consultar precio (antes cobraba).
-      if (key === "F2" || key === "F5") {
-        e.preventDefault(); // F5 no recarga la página
+      // F2: cobrar (misma acción que el botón "Cobrar" / Enter×2 en directa).
+      // No exige finePointer ni venta directa: es el atajo general del mostrador.
+      if (key === "F2") {
+        e.preventDefault();
+        if (posOverlayOpen) return;
+        const st = chargeStateRef.current;
+        if (st.hasItems && !st.saving && !st.blocked && !paymentBlocked) chargeFnRef.current(true);
+        return;
+      }
+
+      // F5: consultar precio (solo lectura; no recarga la página).
+      if (key === "F5") {
+        e.preventDefault();
         if (posOverlayOpen) return;
         setPosPriceCheckOpen(true);
         return;
@@ -2601,6 +2661,16 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
 
   if (loading) return <p className="text-sm text-muted-foreground">Cargando mostrador...</p>;
 
+  // Agregar desde la búsqueda por nombre inline (POS). Mismo camino estable
+  // que las tarjetas (`pickProduct`: variantes/combos/mods/presentaciones) y
+  // devuelve el foco al buscador para el próximo escaneo.
+  function pickFromSearch(p: PosSearchProduct) {
+    pickProduct(p as unknown as Product);
+    setQuery("");
+    setPosSearchHighlight(-1);
+    searchRef.current?.focus();
+  }
+
   // Catálogo en tarjetas (vista clásica). En POS se reemplaza por la referencia
   // de teclas rápidas, pero el buscador/escáner/alta rápida se mantienen.
   const catalogCards = (
@@ -2653,7 +2723,36 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") submitCodeSearch(); }}
+            onKeyDown={(e) => {
+              // POS + resultados por nombre: ↑/↓/Enter/Esc operan sobre la lista.
+              // Un código "duro" (SKU / etiqueta) tiene prioridad y agrega directo.
+              if (posMode && query.trim() && posSearchRows.length > 0 && !isExactCodeQuery(query)) {
+                e.preventDefault();
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  setPosSearchHighlight((h) => {
+                    const n = posSearchRows.length;
+                    const cur = h < 0 ? -1 : h;
+                    const next = e.key === "ArrowDown" ? cur + 1 : cur - 1;
+                    if (next < 0) return n - 1;
+                    if (next > n - 1) return 0;
+                    return next;
+                  });
+                  return;
+                }
+                if (e.key === "Escape") {
+                  setQuery("");
+                  setPosSearchHighlight(-1);
+                  return;
+                }
+                if (e.key === "Enter") {
+                  const row = posSearchRows[Math.min(Math.max(posSearchHighlight, 0), posSearchRows.length - 1)];
+                  if (row) pickFromSearch(row);
+                  return;
+                }
+                return;
+              }
+              if (e.key === "Enter") submitCodeSearch();
+            }}
             placeholder="Escaneá el código o buscá por nombre…"
             className="flex-1 min-w-0 h-10 px-3 text-sm rounded-xl border border-input bg-background"
           />
@@ -2771,7 +2870,22 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       {/* Con el tab en otra pestaña el dashboard deja el Mostrador montado
           pero oculto: no dibujamos el catálogo así no queda vivo atrás (con
           paginación ya no pesa, pero esto lo deja en cero). */}
-      {!active ? null : posMode ? <PosShortcutsReference /> : catalogCards}
+      {!active ? null
+        : posMode
+          ? query.trim()
+            ? (
+              <PosProductSearch
+                query={query.trim()}
+                rows={posSearchRows}
+                total={posSearchAll.length}
+                variantsMap={variantsMap}
+                selectedIndex={posSearchRows.length === 0 ? -1 : Math.min(Math.max(posSearchHighlight, 0), posSearchRows.length - 1)}
+                onPick={pickFromSearch}
+                onHighlight={setPosSearchHighlight}
+              />
+            )
+            : <PosShortcutsReference />
+          : catalogCards}
       {scanning && (
         <div className="fixed inset-0 z-[70] bg-black/80 flex flex-col items-center justify-center gap-3 p-4" onClick={stopScan}>
           <p className="text-white text-sm font-medium">Apuntá al código de barras</p>

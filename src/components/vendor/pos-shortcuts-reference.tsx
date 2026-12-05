@@ -17,9 +17,10 @@ type Shortcut = {
 };
 
 const SHORTCUTS: Shortcut[] = [
-  { keys: ["F2"], label: "Consultar precio", tone: "primary" },
+  { keys: ["F2"], label: "Cobrar", tone: "success" },
   { keys: ["F3"], label: "Descuento", tone: "warning" },
   { keys: ["F4"], label: "Monto manual", tone: "warning" },
+  { keys: ["F5"], label: "Ver precio", tone: "primary" },
   { keys: ["Supr"], label: "Quitar último ítem", tone: "danger" },
   { keys: ["Enter", "⏎⏎"], label: "Cobrar directa", tone: "success" },
   { keys: ["F8"], label: "Con comprobante fiscal", tone: "success" },

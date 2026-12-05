@@ -65,8 +65,15 @@ normativa argentina. Verificación: `node scripts/check-legal.mjs`.
   rate-limit (5 pedidos / 10 min por IP, en memoria + Upstash si está configurado), generan código
   (`AR-2026-00001`, `BAJA-…`, `REC-…`) y mandan el mail a la casilla interna.
 - `src/lib/legal-requests.ts` — validación, generación de código, armado del mail y logging.
-- `src/app/layout.tsx` — banda legal en el footer (los dos "botones" + enlaces) y bloque con los
-  datos del responsable y la atención al consumidor.
+- `src/app/layout.tsx` — footer público en 4 filas cortas: (1) marca + navegación secundaria,
+  (2) los dos "botones" de la Disp. 954/2025 **como pills siempre visibles**,
+  (3) contacto del portal + alta de la app y (4) un `<details>` **cerrado por defecto**
+  ("Información legal y datos del responsable") con el resto de los enlaces legales, los datos del
+  responsable y el canal/horario de atención. El bloque plegado no cambia el cumplimiento (la
+  información sigue publicada a un clic y sin JS) y baja el ruido del pie; el check verifica que los
+  enlaces y los datos sigan presentes en el layout. Clases nuevas en `src/app/styles/public-v2.css`
+  (`.pv2-link`, `.pv2-legal-pill`, `.pv2-footer-more`): viven **sin capa**, así que ganan a los
+  utilitarios de Tailwind y no se las puede pisar con `text-*`/`bg-*` desde el JSX.
 - `src/app/registro/page.tsx` y `src/app/register/page.tsx` — checkbox obligatorio de aceptación
   de Términos + Privacidad (bloquea el submit; Google muestra el mismo aviso como texto).
 - `src/app/checkout/page.tsx` — aviso de que los datos de entrega van **al comercio** (responsable

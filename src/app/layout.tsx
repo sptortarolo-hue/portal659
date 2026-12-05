@@ -20,6 +20,7 @@ import { CookieConsent } from "@/components/legal/cookie-consent";
 import { PANEL_UI_PRE_PAINT } from "@/lib/panel-ui";
 import { PanelUiProvider } from "@/components/panel-ui/panel-ui-provider";
 import { LEGAL } from "@/lib/legal";
+import { Ban, ChevronRight, ShieldCheck } from "lucide-react";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -192,99 +193,115 @@ export default function RootLayout({
                   el sm:pb-20. Sin esto la nav tapaba las últimas filas del
                   footer (contacto, descargar la app, datos legales). */}
               <footer className="pv2 border-t border-border pt-6 pb-[calc(env(safe-area-inset-bottom,0px)+7.5rem)] sm:pb-20 text-center text-sm text-muted-foreground bg-card" data-portal-chrome>
-                <div className="container mx-auto px-4 flex flex-col sm:flex-row items-center justify-center gap-2">
-                  <span>© {new Date().getFullYear()} Portal 659 — El centro comercial de tu barrio · 0% comisión</span>
-                  <span className="hidden sm:inline text-border">·</span>
-                  <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
-                    <Link href="/" className="hover:text-foreground transition-colors">Inicio</Link>
-                    <Link href="/buscar" className="hover:text-foreground transition-colors">Comercios</Link>
-                    <Link href="/barrio" className="hover:text-foreground transition-colors">Info del barrio</Link>
-                    <Link href="/planes" className="hover:text-foreground transition-colors">Planes</Link>
-                    <Link href="/manuales" className="hover:text-foreground transition-colors">Manuales</Link>
-                    <Link href="/comercios" className="hover:text-foreground transition-colors">Sistema para comercios</Link>
-                    <Link href="/logisticas" className="hover:text-foreground transition-colors">Logísticas</Link>
+                <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-3 px-4">
+                  {/* Fila 1 — marca + navegación secundaria. Una sola línea: los
+                      links se separan por gap (no con "·" repetidos a mano) y
+                      bajan renglón solos cuando no entran. */}
+                  <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs">
+                    <span className="font-semibold text-foreground">
+                      © {new Date().getFullYear()} Portal 659 — El centro comercial de tu barrio · 0% comisión
+                    </span>
+                    <span aria-hidden="true" className="hidden text-border sm:inline">
+                      ·
+                    </span>
+                    <div className="flex flex-wrap items-center justify-center gap-x-3">
+                      <Link href="/" className="pv2-link">Inicio</Link>
+                      <Link href="/buscar" className="pv2-link">Comercios</Link>
+                      <Link href="/barrio" className="pv2-link">Info del barrio</Link>
+                      <Link href="/planes" className="pv2-link">Planes</Link>
+                      <Link href="/manuales" className="pv2-link">Manuales</Link>
+                      <Link href="/comercios" className="pv2-link">Sistema para comercios</Link>
+                      <Link href="/logisticas" className="pv2-link">Logísticas</Link>
+                    </div>
                   </div>
-                </div>
 
-                {/* Banda legal (Defensa del Consumidor, Ley 25.326 y Disposición
-                    954/2025): los dos "botones" tienen que estar a simple vista y
-                    en lugar destacado en cualquier acceso al sitio, sin obligar a
-                    entrar a otra página para verlos. */}
-                <div className="container mx-auto px-4 mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs" data-portal-legal>
-                  <Link href="/arrepentimiento" className="font-medium hover:text-foreground transition-colors">
-                    Botón de arrepentimiento
-                  </Link>
-                  <span className="text-border">·</span>
-                  <Link href="/baja-servicio" className="font-medium hover:text-foreground transition-colors">
-                    Botón de baja de servicio
-                  </Link>
-                  <span className="text-border">·</span>
-                  <Link href="/defensa-al-consumidor" className="hover:text-foreground transition-colors">
-                    Defensa al consumidor
-                  </Link>
-                  <span className="text-border">·</span>
-                  <Link href="/privacidad" className="hover:text-foreground transition-colors">Privacidad</Link>
-                  <span className="text-border">·</span>
-                  <Link href="/cookies" className="hover:text-foreground transition-colors">Cookies</Link>
-                  <span className="text-border">·</span>
-                  <Link href="/terminos" className="hover:text-foreground transition-colors">Términos</Link>
-                  <span className="text-border">·</span>
-                  <Link href="/eliminar-cuenta" className="hover:text-foreground transition-colors">Eliminar cuenta</Link>
-                </div>
+                  {/* Fila 2 — los dos "botones" de la Disp. 954/2025. SIEMPRE a
+                      la vista (sin registro previo y en lugar destacado en
+                      cualquier acceso al sitio): van como pills con tinte lima
+                      para que no se pierdan entre el resto del texto gris. */}
+                  <div className="flex flex-wrap items-center justify-center gap-2" data-portal-legal>
+                    <Link href="/arrepentimiento" className="pv2-legal-pill">
+                      <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                      Botón de arrepentimiento
+                    </Link>
+                    <Link href="/baja-servicio" className="pv2-legal-pill">
+                      <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                      Botón de baja de servicio
+                    </Link>
+                  </div>
 
-                {/* Datos del responsable y atención al consumidor: lo exige la
-                    información al consumidor (Ley 24.240) y la Disposición
-                    954/2025 (canal y horario de atención informados). */}
-                <div className="container mx-auto px-4 mt-2 text-[11px] leading-relaxed" data-portal-legal-entity>
-                  <p>
-                    {LEGAL.site} · {LEGAL.tagline} · Titular: {LEGAL.owner} · CUIT {LEGAL.cuit} ·{" "}
-                    {LEGAL.taxCondition} · {LEGAL.address}
-                  </p>
-                  <p>
-                    Atención al consumidor:{" "}
-                    <a href={`mailto:${LEGAL.contact.email}`} className="hover:text-foreground transition-colors">
-                      {LEGAL.contact.email}
-                    </a>{" "}
-                    · {LEGAL.consumer.area} · {LEGAL.consumer.hours} ({LEGAL.consumer.weekend})
-                  </p>
-                </div>
-                {/* Descargá la app */}
-                <div className="container mx-auto px-4 mt-4 flex justify-center" data-portal-app-download>
-                  <a
-                    href="https://play.google.com/store/apps/details?id=ar.portal659.app"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 rounded-full bg-black text-white px-4 py-2 text-xs font-semibold hover:bg-black/80 transition-colors"
-                  >
-                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                      <path d="M3.609 1.814L13.792 12 3.61 22.186a.996.996 0 0 1-.61-.92V2.734a1 1 0 0 1 .609-.92zm10.89 10.893l2.302 2.302-10.937 6.333 8.635-8.635zm3.199-3.198l2.807 1.626a1 1 0 0 1 0 1.728l-2.807 1.626L15.206 12l2.492-2.491zM5.864 2.658L16.8 8.99l-2.302 2.302-8.634-8.634z" />
-                    </svg>
-                    Descargá la app en Google Play
-                  </a>
-                </div>
+                {/* Fila 3 — contacto del portal + alta de la app. El
+                        contacto es sección fija (no flotante), visible en
+                        todas las páginas públicas (reemplazó al botón
+                        flotante); la app comparte el renglón en desktop y
+                        baja sola cuando no entra. */}
+                  <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-3 text-xs" data-portal-contacto>
+                    <span className="font-medium text-foreground">Contacto del portal</span>
+                    <a
+                      href="https://wa.me/5492212010898?text=Hola%2C%20tengo%20una%20consulta%20sobre%20Portal%20659"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="pv2-link inline-flex items-center gap-1.5"
+                    >
+                      <svg className="h-3.5 w-3.5 text-[#25D366]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
+                      </svg>
+                      WhatsApp 22 1201 0898
+                    </a>
+                    <a href="mailto:info@portal659.com.ar" className="pv2-link inline-flex items-center gap-1.5">
+                      <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                        <rect x="2" y="4" width="20" height="16" rx="2" />
+                        <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+                      </svg>
+                      info@portal659.com.ar
+                    </a>
+                    {/* Descargá la app: alta en Google Play. */}
+                    <a
+                      href="https://play.google.com/store/apps/details?id=ar.portal659.app"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-portal-app-download
+                      className="inline-flex items-center gap-2 rounded-full bg-black px-4 py-2 text-xs font-semibold text-white hover:bg-black/80 transition-colors"
+                    >
+                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M3.609 1.814L13.792 12 3.61 22.186a.996.996 0 0 1-.61-.92V2.734a1 1 0 0 1 .609-.92zm10.89 10.893l2.302 2.302-10.937 6.333 8.635-8.635zm3.199-3.198l2.807 1.626a1 1 0 0 1 0 1.728l-2.807 1.626L15.206 12l2.492-2.491zM5.864 2.658L16.8 8.99l-2.302 2.302-8.634-8.634z" />
+                      </svg>
+                      Descargá la app en Google Play
+                    </a>
+                  </div>
 
-                {/* Contacto del portal: sección fija (no flotante), visible en
-                    todas las páginas públicas. Reemplaza el botón flotante. */}
-                <div className="container mx-auto px-4 mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs" data-portal-contacto>
-                  <span className="font-medium text-foreground">Contacto del portal</span>
-                  <a
-                    href="https://wa.me/5492212010898?text=Hola%2C%20tengo%20una%20consulta%20sobre%20Portal%20659"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 hover:text-foreground transition-colors"
-                  >
-                    <svg className="h-3.5 w-3.5 text-[#25D366]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                      <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
-                    </svg>
-                    WhatsApp 22 1201 0898
-                  </a>
-                  <a href="mailto:info@portal659.com.ar" className="inline-flex items-center gap-1.5 hover:text-foreground transition-colors">
-                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                      <rect x="2" y="4" width="20" height="16" rx="2" />
-                      <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-                    </svg>
-                    info@portal659.com.ar
-                  </a>
+{/* Fila 4 — bloque plegable: resto de legales + datos del
+                      responsable. Cerrado por defecto a propósito: la
+                      información sigue publicada (Ley 24.240 y Disp. 954/2025)
+                      a un clic y sin JS (`<details>` nativo, accesible por
+                      teclado), pero deja de protagonizar el pie de todas las
+                      páginas. */}
+                  <details className="w-full max-w-2xl" data-portal-legal-more>
+                    <summary className="pv2-footer-more">
+                      <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      Información legal y datos del responsable
+                    </summary>
+                    <div className="mt-3 space-y-3 border-t border-border pt-3 text-[11px] leading-relaxed">
+                      <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+                        <Link href="/defensa-al-consumidor" className="pv2-link">Defensa al consumidor</Link>
+                        <Link href="/privacidad" className="pv2-link">Privacidad</Link>
+                        <Link href="/cookies" className="pv2-link">Cookies</Link>
+                        <Link href="/terminos" className="pv2-link">Términos</Link>
+                        <Link href="/eliminar-cuenta" className="pv2-link">Eliminar cuenta</Link>
+                      </div>
+                      <p className="mx-auto max-w-xl">
+                        {LEGAL.site} · {LEGAL.tagline} · Titular: {LEGAL.owner} · CUIT {LEGAL.cuit} ·{" "}
+                        {LEGAL.taxCondition} · {LEGAL.address}
+                      </p>
+                      <p className="mx-auto max-w-xl">
+                        Atención al consumidor:{" "}
+                        <a href={`mailto:${LEGAL.contact.email}`} className="pv2-link">
+                          {LEGAL.contact.email}
+                        </a>{" "}
+                        · {LEGAL.consumer.area} · {LEGAL.consumer.hours} ({LEGAL.consumer.weekend})
+                      </p>
+                    </div>
+                  </details>
                 </div>
               </footer>
             </ToastProvider>

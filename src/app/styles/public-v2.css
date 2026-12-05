@@ -346,6 +346,68 @@ html.dark:has(main.pv2) { background: #0b1020 !important; }
   transform: translateY(-2px);
 }
 
+/* --- Footer público ----------------------------------------------------- */
+
+/* Enlaces discretos del pie: sin borde ni sombra, sólo aclaran al pasar.
+   OJO: estas clases viven acá (sin capa) y GANAN a los utilitarios de Tailwind
+   (@layer utilities). No las pises desde el JSX con utilidades de color o
+   tamaño de fuente (text-*, bg-*): no van a tomar. Si hace falta una variante,
+   se agrega otra regla acá. */
+.pv2-link {
+  color: var(--pv2-muted);
+  font-weight: 600;
+  text-decoration: none;
+  transition: color 150ms ease;
+}
+.pv2-link:hover { color: var(--pv2-ink-strong); text-decoration: underline; }
+
+/* Los dos "botones" de la Disp. 954/2025 (arrepentimiento / baja de servicio):
+   SIEMPRE visibles en el pie, con tinte lima para que no compitan con el
+   resto del texto. Mismo lenguaje que .pv2-chip, más grandes y 700. */
+.pv2-legal-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--pv2-accent) 16%, var(--pv2-surface));
+  border: 1px solid color-mix(in srgb, var(--pv2-accent) 50%, var(--pv2-line));
+  color: var(--pv2-ink-strong);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.3rem 0.7rem;
+  white-space: nowrap;
+  transition: box-shadow 180ms ease, transform 180ms ease, border-color 180ms ease;
+}
+.pv2-legal-pill:hover {
+  border-color: var(--pv2-accent);
+  box-shadow: var(--pv2-shadow);
+  transform: translateY(-1px);
+}
+
+/* Resumen del bloque plegable (info legal + datos del responsable). El
+   triángulo nativo del <summary> se saca con list-style + el marker de
+   WebKit; la flecha la dibuja el SVG del JSX y gira con [open]. */
+.pv2-footer-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border-radius: 9999px;
+  color: var(--pv2-muted);
+  cursor: pointer;
+  font-size: 0.7rem;
+  font-weight: 600;
+  list-style: none;
+  padding: 0.25rem 0.6rem;
+  transition: color 150ms ease, background-color 150ms ease;
+}
+.pv2-footer-more::-webkit-details-marker { display: none; }
+.pv2-footer-more:hover {
+  background: color-mix(in srgb, var(--pv2-muted) 12%, transparent);
+  color: var(--pv2-ink-strong);
+}
+.pv2-footer-more svg { transition: transform 180ms ease; }
+details[open] > summary.pv2-footer-more svg { transform: rotate(90deg); }
+
 /* --- Estados de carga y dinamismo -------------------------------------- */
 
 .pv2-skeleton {

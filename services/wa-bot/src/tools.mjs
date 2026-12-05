@@ -246,7 +246,7 @@ export function toolSchemasForLlm() {
 const STR = (v, max = 200) => String(v ?? "").slice(0, max);
 
 defTool("respond", {
-  description: "Responder al cliente en español rioplatense, en 1-3 renglones, tono de vendedor de barrio. SIEMPRE que el turno sea una charla (saludo, pregunta, aclaración, confirmación verbal) y no una acción de carrito.",
+  description: "Responder al cliente en español rioplatense, en 1-3 renglones, tono de vendedor de barrio. SOLO para charla simple (saludo, aclaración, confirmación verbal, dato ya conocido). NUNCA para mostrar listas de tiendas/rubros/productos: para eso usá navigate.",
   parameters: {
     type: "object",
     properties: {
@@ -326,7 +326,7 @@ defTool("set_field", {
 });
 
 defTool("navigate", {
-  description: "Mostrar al cliente una pantalla del catálogo o del portal. Usar para 'ver menú', 'categorías', 'otras plantas', 'tiendas', 'ofertas', 'rubro X'.",
+  description: "Mostrar al cliente una pantalla del catálogo o del portal. Usar para 'ver menú', 'categorías', 'otras plantas', 'tiendas', 'ofertas', 'quién tiene X' (pizzas, empanadas, vivero…), 'rubro X'.",
   parameters: {
     type: "object",
     properties: {

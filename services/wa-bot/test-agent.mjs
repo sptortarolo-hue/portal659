@@ -80,5 +80,26 @@ ok("setea método/nombre/pago", scenario?.method === "pickup" && scenario?.custo
 ok("crea el pedido real", orderCalls === 1 && lastOrder?.items?.[0]?.offerId === "mila");
 ok("no inventa productos", !log.join(" ").includes("No encontré"));
 
+// Agregado parcial: un ítem matchea, otro no → agregar el válido y pedir solo el faltante.
+{
+  orderCalls = 0;
+  const wa2 = "5491100000032";
+  await clearState(VENDOR.id, wa2);
+  const r2 = (await handleInbound({ vendor: VENDOR, waId: wa2, body: "hola" })).replies.join("\n");
+  ok("2: saludo del agente", /¡Hola!/.test(r2));
+  globalThis.fetch = async (url, opts) => {
+    const u = String(url);
+    if (u.includes("/chat/completions")) {
+      return toolResponse([{ name: "add_item", args: { items: [{ name: "Coca-Cola 500ml", qty: 1 }, { name: "nafta", qty: 1 }] } }]);
+    }
+    if (u.includes("/api/wa/menu")) return { ok: true, json: async () => ({ vendor: VENDOR, products: PRODUCTS }) };
+    if (u.includes("/api/wa/order")) { orderCalls++; lastOrder = JSON.parse(opts?.body || "{}"); return { ok: true, json: async () => ({ ok: true, orderId: "x", total: 1000 }) }; }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const r3 = (await handleInbound({ vendor: VENDOR, waId: wa2, body: "agregá una coca y una nafta" })).replies.join("\n");
+  const st2 = await getState(VENDOR.id, wa2);
+  ok("2: agrega lo válido y pregunta lo faltante", st2.items?.some((i) => i.offerId === "coca") && /nafta/.test(r3));
+}
+
 console.log(`\n=== AGENT: ${fails === 0 ? "TODO OK" : `${fails} FALLAS`} ===`);
 process.exit(fails ? 1 : 0);

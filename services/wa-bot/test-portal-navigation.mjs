@@ -121,5 +121,22 @@ ok("pedido creado en la tienda elegida", orderCalls === 1 && lastOrder?.vendorId
   ok("gracias: cierre amable", /De nada/i.test(r) && !/No te entendí/.test(r));
 }
 
+// 8) Pregunta pendiente tiene prioridad sobre la navegación por números:
+//    el "1" resuelve el ítem ambiguo, NO abre la primera sección.
+{
+  orderCalls = 0;
+  const wa3 = "5491100000097";
+  await clearState(PORTAL.id, wa3);
+  const send3 = async (body) => (await handleInbound({ vendor: PORTAL, waId: wa3, body })).replies.join("\n");
+  await send3("hola");
+  await send3("2");
+  await send3("1"); // Vivero
+  let r = await send3("quiero limon");
+  ok("8: desambiguación abierta", /de cu[aá]l/i.test(r));
+  r = await send3("1");
+  const st8 = await getState(PORTAL.id, wa3);
+  ok("8: el número resuelve el ítem, no la sección", st8.items?.length > 0 && !/elegí:/i.test(r));
+}
+
 console.log(`\n=== PORTAL NAVIGATION: ${fails === 0 ? "TODO OK" : `${fails} FALLAS`} ===`);
 process.exit(fails ? 1 : 0);

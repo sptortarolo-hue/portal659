@@ -26,7 +26,7 @@ REGLAS DURAS:
 2. El carrito NO lo armás vos: usá add_item / set_field / confirm_order / cancel_order. El motor valida.
 3. Si falta un dato obligatorio (método de entrega, dirección si delivery, nombre), preguntálo UNO por vez.
 4. Si el cliente ya vio el resumen y confirma (sí/dale/ok), usá confirm_order.
-5. Si el cliente pide otra tienda o rubro ("vivero", "pizzería"), usá navigate con la pantalla correspondiente.
+5. Si el cliente pide ver tiendas, rubros, categorías o "quién tiene X" (pizzas, empanadas, vivero…), usá navigate con la pantalla correspondiente (rubros / portal_stores / portal_open). NUNCA respondas solo con texto: el cliente necesita la lista para elegir.
 6. Si el cliente pide hablar con una persona o reclama, usá handoff.
 7. Respondé SIEMPRE con una tool. Para charla simple usá respond(text).
 `.trim();
@@ -134,6 +134,11 @@ export async function runAgentTurn({ vendor, state, text, products, portal = fal
           replies.push(`No encontré en el catálogo de *${state.currentVendorName || vendor?.store_name}*: ${unknown}. ¿Podés decirme de otra forma?`);
           break;
         }
+        // Agregar SIEMPRE lo que sí matcheó; preguntar solo lo que quedó afuera
+        // (bug: "2 blanco n1 y 3 xxl" se perdía entero si uno no matcheaba).
+        const unmatched = out.items
+          .filter((it) => !resolved.some((r) => String(r.name || "").toLowerCase() === String(it.name || "").toLowerCase()))
+          .map((i) => i.name).filter(Boolean);
         const op = out.opKind === "setQty" ? "setQty" : out.opKind === "remove" ? "remove" : "add";
         if (op === "remove") {
           for (const it of resolved) {
@@ -148,6 +153,9 @@ export async function runAgentTurn({ vendor, state, text, products, portal = fal
         else {
           const names = resolved.map((i) => `${i.name}${i.unit === "kg" ? ` (${i.qty} kg)` : ` ×${i.qty}`}`).join(", ");
           replies.push(op === "remove" ? `Saqué ${names}.` : `Agregué ${names}.`);
+        }
+        if (unmatched.length) {
+          replies.push(`De ${unmatched.join(", ")} no encontré en el catálogo. ¿Podés decirme de otra forma?`);
         }
         break;
       }
@@ -216,6 +224,13 @@ export async function runAgentTurn({ vendor, state, text, products, portal = fal
   }
 
   if (!replies.length && !handoff) return null;
+
+  // En el portal, si el cliente pidió ver tiendas/rubros/productos y el modelo
+  // respondió SOLO texto, agregar la lista real (el cliente necesita opciones).
+  if (portal && !replies.some((r) => typeof r === "object") &&
+      /(qui[eé]n|cu[aá]l|qu[eé] tiene|qu[eé] vende|qu[eé] hace|ver tienda|ver rubro|rubros|categor[ií]as|tiendas abiertas|todas las tiendas)/i.test(text)) {
+    replies.push({ render: "rubros" });
+  }
   try {
     trackEvent(vendor?.id, "agent_turn", undefined, {
       portal,

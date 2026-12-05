@@ -54,6 +54,12 @@ const AWAITING_RECEIPT_TTL = 15 * 60; // 15 min para acreditar el comprobante
 const HANDOFF_PAUSE_MIN = 30;
 const MAX_PARSE_MISSES = 2;
 
+/** ¿Hay una pregunta del pedido pendiente? En ese caso los NÚMEROS de
+ *  sección/catálogo/rubros se ignoran: el número resuelve la pregunta. */
+function hasPendingPrompt(state) {
+  return !!(state?.pendingProduct || state?.pendingVariant || state?.pendingMods || state?.deliverySelectionPending);
+}
+
 // Regexes
 const RE_CANCEL   = /^(cancelar|no gracias|basta)\b/i;
 // Palabras de flujo: método de entrega / pago / saludo / navegación.
@@ -619,7 +625,7 @@ async function handleIdle({ vendor, text, state, replies, waId }) {
     return await persist(state, vendor.id, waId, replies);
   }
   // — Número sobre las SECCIONES del comercio (mostradas al elegir tienda) —
-  if (state.currentVendorId && Array.isArray(state.catalogSections) && state.catalogSections.length) {
+  if (!hasPendingPrompt(state) && state.currentVendorId && Array.isArray(state.catalogSections) && state.catalogSections.length) {
     const bm = t.match(/^(\d{1,2})$/);
     if (bm && Date.now() - Number(state.catalogSectionsAt || 0) < 10 * 60 * 1000) {
       const n = Number(bm[1]);
@@ -653,7 +659,7 @@ async function handleIdle({ vendor, text, state, replies, waId }) {
     }
   }
   // — Número sobre el catálogo de la tienda (1..N): abrir la ficha del producto —
-  if (state.currentVendorId && Array.isArray(state.catalogSeen) && state.catalogSeen.length) {
+  if (!hasPendingPrompt(state) && state.currentVendorId && Array.isArray(state.catalogSeen) && state.catalogSeen.length) {
     const bm = t.match(/^(\d{1,2})$/);
     if (bm && Date.now() - Number(state.catalogSeenAt || 0) < 10 * 60 * 1000) {
       const n = Number(bm[1]);
@@ -691,7 +697,7 @@ async function handleIdle({ vendor, text, state, replies, waId }) {
     }
   }
   // — Multi-pick en catálogo con cantidades: "4 del 1 y del 17 3" —
-  if (state.currentVendorId && Array.isArray(state.catalogSeen) && state.catalogSeen.length > 1) {
+  if (!hasPendingPrompt(state) && state.currentVendorId && Array.isArray(state.catalogSeen) && state.catalogSeen.length > 1) {
     const parsed = parseCatalogQtyPicks(String(text || ""), state.catalogSeen.length);
     if (parsed.picks.length > 0 && parsed.leftoversOk && (parsed.hasQty || parsed.picks.length > 1)) {
       const products = await getMenu(vendor.id);
@@ -3474,7 +3480,7 @@ async function handlePortalInbound({ vendor, waId, body, waPhone, timestamp, age
       };
       // 0.5) Número sobre la lista de RUBROS (opción 1): elige rubro.
       const rubSel = _t.match(/^(\d{1,2})$/);
-      if (rubSel && Array.isArray(state.rubroList) && state.rubroList.length > 0 && Date.now() - Number(state.rubroShownAt || 0) < 10 * 60 * 1000) {
+      if (!hasPendingPrompt(state) && rubSel && Array.isArray(state.rubroList) && state.rubroList.length > 0 && Date.now() - Number(state.rubroShownAt || 0) < 10 * 60 * 1000) {
         const n = Number(rubSel[1]);
         if (n === 0) {
           state.rubroList = [];
@@ -3543,7 +3549,7 @@ async function handlePortalInbound({ vendor, waId, body, waPhone, timestamp, age
 
       // 0.6) Número sobre Ofertas del día: elegir categoría (0 = todas).
       const offSel = _t.match(/^(\d{1,2})$/);
-      if (offSel && Array.isArray(state.offerCats) && state.offerCats.length > 0 && Date.now() - Number(state.offerCatsAt || 0) < 10 * 60 * 1000) {
+      if (!hasPendingPrompt(state) && offSel && Array.isArray(state.offerCats) && state.offerCats.length > 0 && Date.now() - Number(state.offerCatsAt || 0) < 10 * 60 * 1000) {
         const n = Number(offSel[1]);
         const cat = n === 0 ? "all" : state.offerCats[n - 1]?.norm;
         if (n === 0 || cat) {
@@ -4151,7 +4157,7 @@ async function handlePortalInbound({ vendor, waId, body, waPhone, timestamp, age
     // — Portal idle: sin comercio elegido —
     // 1) Si el cliente responde un número de la última lista mostrada → elegir comercio.
     const numMatch = text.trim().match(/^(\d+)$/);
-    if (numMatch && state.portalVendorList && state.portalVendorList.length > 0) {
+    if (!hasPendingPrompt(state) && numMatch && state.portalVendorList && state.portalVendorList.length > 0) {
       const idx = Number(numMatch[1]) - 1;
       if (idx >= 0 && idx < state.portalVendorList.length) {
         const chosen = state.portalVendorList[idx];
@@ -4282,6 +4288,16 @@ async function handlePortalInbound({ vendor, waId, body, waPhone, timestamp, age
 
     // Filtrar por texto si hay búsqueda (sobre el menú completo, en cliente).
     let matches = [];
+    // Texto sin contenido real ("?", ".", "-", "…"): devolver el menú, no "No encontré".
+    if (/^[\s?¡!.,;:\-—–*#]+$/.test(text.trim())) {
+      if (!state.welcomed) {
+        replies.push(portalGreeting(state.customerName ? ` ${state.customerName}` : ""));
+        state.welcomed = true;
+      }
+      replies.push(portalMainMenuText());
+      replies.push("Respondé el número de una opción o escribí qué buscás. 🛒");
+      return await persist(state, vendor.id, waId, replies);
+    }
     if (text.length > 2 && !/^(hola|buenas|buenos|chau|adios|gracias|ok|si|no|cancelar|ayuda|menu|menú|comercios)$/i.test(text.trim())) {
       const qTokens = searchTokens(text);
       for (const v of vendorsWithProducts) {

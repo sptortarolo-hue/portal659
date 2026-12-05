@@ -107,6 +107,7 @@ import { OfflineBanner } from "@/components/vendor/offline-banner";
 import { OfflineConflicts } from "@/components/vendor/offline-conflicts";
 import { usePendingSyncCount } from "@/hooks/use-online-status";
 import { clearVendorData, ensurePersisted, getVendorSnapshot, saveVendorSnapshot } from "@/lib/offline-db";
+import { cashPctFromVendor, saveCatalogFromDashboardLoad, saveTablesFromDashboardLoad } from "@/lib/offline-snapshot";
 import { enqueueOrderPatch, isLocalOrderId } from "@/lib/offline-kitchen";
 import { syncOutbox } from "@/lib/sync-engine";
 import { useToast } from "@/lib/toast";
@@ -640,7 +641,7 @@ function VendorDashboardInner() {
     // "Cargando..." para siempre (antes Promise.all esperaba a todos).
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 25000);
-    try {      const [meRes, offersRes, ordersRes, catsRes, modsRes, galRes, bkRes, variantsRes, imagesRes, plansRes, subsMeRes] = await Promise.all([
+    try {      const [meRes, offersRes, ordersRes, catsRes, modsRes, galRes, bkRes, variantsRes, imagesRes, plansRes, subsMeRes, tablesRes] = await Promise.all([
         fetch("/api/vendor/me", { signal: ctrl.signal }).catch(() => null),
         fetch("/api/vendor/offers", { signal: ctrl.signal }).catch(() => null),
         fetch("/api/vendor/orders", { signal: ctrl.signal }).catch(() => null),
@@ -652,6 +653,9 @@ function VendorDashboardInner() {
         fetch("/api/vendor/product-images", { signal: ctrl.signal }).catch(() => null),
         fetch("/api/subscriptions/plans", { signal: ctrl.signal }).catch(() => null),
         fetch("/api/subscriptions/me", { signal: ctrl.signal }).catch(() => null),
+        // Mesas: con una sola carga online alcanza para operar Mesas sin red
+        // (v20: antes el snapshot de mesas se guardaba solo al abrir el tab).
+        fetch("/api/vendor/tables", { signal: ctrl.signal }).catch(() => null),
       ]);
 
       const me = meRes?.ok ? await meRes.json().catch(() => ({})) : (meRes?.status === 401 ? { error: "No autenticado" } : {});
@@ -665,11 +669,12 @@ function VendorDashboardInner() {
       const imagesData = imagesRes?.ok ? await imagesRes.json().catch(() => ({})) : {};
       const plansData = plansRes?.ok ? await plansRes.json().catch(() => ({})) : {};
       const subsMeData = subsMeRes?.ok ? await subsMeRes.json().catch(() => ({})) : {};
+      const tablesData = tablesRes?.ok ? await tablesRes.json().catch(() => ({})) : {};
 
       // Bootstrap offline (F6): si TODOS los fetch fallaron por red, hidratar
       // desde el snapshot (último vendor visto en este equipo). Un 401 es
       // sesión inválida y sigue a login (no confundir: acá solo nulls = red).
-      const allFailed = [meRes, offersRes, ordersRes, catsRes, modsRes, galRes, bkRes, variantsRes, imagesRes, plansRes, subsMeRes].every((r) => r === null);
+      const allFailed = [meRes, offersRes, ordersRes, catsRes, modsRes, galRes, bkRes, variantsRes, imagesRes, plansRes, subsMeRes, tablesRes].every((r) => r === null);
       if (allFailed) {
         let ok = false;
         try {
@@ -732,6 +737,27 @@ function VendorDashboardInner() {
       }
       // Solicitudes solo para servicios y estética.
       if (me.vendor?.vertical === "servicio" || me.vendor?.vertical === "estetica" || me.vendor?.vertical === "salud" || me.vendor?.vertical === "taller") await loadServiceData();
+
+      // Snapshots offline (v20): con esta carga alcanza para vender sin red
+      // (catálogo + mesas). Antes se guardaban solo al abrir Mostrador/Mesas,
+      // así que un comercio que no los había abierto no tenía nada guardado.
+      if (me.vendor?.id) {
+        const vid = String(me.vendor.id);
+        saveCatalogFromDashboardLoad(vid, {
+          offers: off.offers,
+          modifiersByProduct: off.modifiersByProduct,
+          comboItemsByProduct: off.comboItemsByProduct,
+          variants: varData.variants,
+          cashPct: cashPctFromVendor(me.vendor),
+          vertical: (me.vendor.vertical as string | undefined) ?? null,
+          scaleLabelConfig: (me.vendor as any).scale_label_config ?? null,
+        });
+        saveTablesFromDashboardLoad(vid, {
+          tables: tablesData.tables,
+          orders: ord.orders,
+          cashPct: cashPctFromVendor(me.vendor),
+        });
+      }
     } catch (err) {
       console.error("[dashboard] loadData error:", err);
     } finally {

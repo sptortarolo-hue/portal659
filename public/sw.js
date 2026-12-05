@@ -10,6 +10,21 @@
 // - Si el HTML cacheado referencia chunks ausentes, la app muestra su
 //   ErrorBoundary (no pantalla muerta). Nunca se precachea ni se sirve
 //   teniendo red (lección v12/v13). Purga v14. Otros paths: sin cambios.
+//
+// v20 — el panel arrancaba offline SOLO con la URL pelita (dic-2026):
+// 1. El match del documento y de las APIs era EXACTO: el SW guardaba
+//    /vendor/dashboard y la PWA recargaba /vendor/dashboard?tab=pos (o
+//    abría el push /vendor/dashboard?tab=turnos) → MISS → offline.html.
+//    Ahora el fallback busca con ignoreSearch y normaliza la barra final
+//    (verificado en Chromium: pelito = HIT, ?tab=pos = MISS antes / HIT
+//    con ignoreSearch).
+// 2. Con Wi-Fi "conectado sin internet" el reintento de 1,5s no tenía
+//    timeout: el fetch colgaba hasta el abort del browser (pantalla en
+//    blanco de hasta 60s). Ahora todo fetch tiene AbortController.
+// 3. /vendor (sin subpath) no matcheaba nada: cae al documento del
+//    dashboard, que es el que de verdad se guarda.
+// CACHE_NAME NO se toca a propósito: un bump purgaría el caché de assets
+// en cada dispositivo; el hash del archivo ya alcanza para actualizar.
 const CACHE_NAME = "portal659-v19";
 const API_CACHE = "portal659-api-v18";
 // Documentos del panel: nombre fijo para no purgarlos en cada deploy.
@@ -18,6 +33,9 @@ const CURRENT_CACHES = new Set([CACHE_NAME, API_CACHE, DOC_CACHE]);
 const OFFLINE_URL = "/offline.html";
 
 // GETs vendor cacheables (prefijos de pathname, mismo origen).
+// v20: se suman las que pide el panel al arrancar (loadData del dashboard) —
+// sin ellas el panel booteaba offline pero con secciones vacías (turnos,
+// variantes, galería, planes).
 const CACHEABLE_API_PREFIXES = [
   "/api/vendor/me",
   "/api/vendor/offers",
@@ -25,7 +43,13 @@ const CACHEABLE_API_PREFIXES = [
   "/api/vendor/modifiers",
   "/api/vendor/tables",
   "/api/vendor/orders",
+  "/api/vendor/bookings",
+  "/api/vendor/variants",
+  "/api/vendor/gallery",
+  "/api/vendor/product-images",
+  "/api/vendor/quotes",
   "/api/subscriptions/me",
+  "/api/subscriptions/plans",
 ];
 
 function isCacheableApi(url) {
@@ -37,6 +61,51 @@ function isCacheableApi(url) {
   );
 }
 
+// ── Helpers offline (v20) ────────────────────────────────────────────────
+// Tope de espera de red antes de caer al caché. Sin esto, un Wi-Fi sin
+// internet deja el request colgado hasta el abort del browser y el usuario
+// ve la pantalla en blanco (hoy: decenas de segundos) antes del fallback.
+const FETCH_TIMEOUT_MS = 3500;
+
+function fetchWithTimeout(request, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms == null ? FETCH_TIMEOUT_MS : ms);
+  return fetch(request, { signal: ctrl.signal }).finally(() => clearTimeout(timer));
+}
+
+/** Path canónico: sin barra final; /vendor => /vendor/dashboard. */
+function normVendorPath(pathname) {
+  let p = pathname || "/";
+  if (p.length > 1 && p.endsWith("/")) p = p.replace(/\/+$/, "");
+  if (p === "/vendor") return "/vendor/dashboard";
+  return p;
+}
+
+/**
+ * Match tolerante a la query y a la barra final (v20).
+ *
+ * El documento del panel se guarda con la URL PELITA (/vendor/dashboard),
+ * pero la PWA siempre recarga con una pestaña abierta en la URL
+ * (?tab=pos|turnos|mesas…), y el push de "Turnos de mañana" abre
+ * directamente /vendor/dashboard?tab=turnos. Con el match exacto eso era
+ * MISS → offline.html. Ahora se ignora la query y se normaliza el path.
+ */
+async function matchCached(request) {
+  const hit = await caches.match(request, { ignoreSearch: true });
+  if (hit) return hit;
+  try {
+    const url = new URL(request.url);
+    const p = normVendorPath(url.pathname);
+    if (p === "/vendor/dashboard" && p !== url.pathname) {
+      // /vendor (sin subpath) o /vendor/dashboard/ (barra de más).
+      return (await caches.match("/vendor/dashboard", { ignoreSearch: true })) || null;
+    }
+  } catch {
+    /* path raro: se devuelve null */
+  }
+  return null;
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
@@ -46,9 +115,12 @@ self.addEventListener("install", (event) => {
       ]).catch(() => {})
     )
   );
-  // No skipWaiting: el nuevo SW espera a que el usuario confirme
-  // ("Actualizar") para tomar control. Así se puede mostrar el banner
-  // "Nueva versión disponible" sin recargar a ciegas.
+  // No skipWaiting a ciegas: el nuevo SW espera a que el usuario confirme
+  // ("Actualizar") para tomar control, así se puede avisar sin recargar
+  // de golpe. v20: ese "esperar" ya NO puede durar para siempre —
+  // update-available-banner.tsx aplica la actualización al volver la red
+  // o si lleva >6 h esperando (si no, un dispositivo sin internet quedaba
+  // colgado en un SW viejo que ni cachea el panel: círculo vicioso).
 });
 
 // Mensaje del cliente: aplicar la actualización pendiente.
@@ -158,7 +230,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       (async () => {
         try {
-          const networkResponse = await fetch(request);
+          const networkResponse = await fetchWithTimeout(request);
           const ct = networkResponse.headers.get("content-type") || "";
           if (networkResponse.status === 200 && ct.includes("application/json")) {
             const cache = await caches.open(API_CACHE);
@@ -166,7 +238,9 @@ self.addEventListener("fetch", (event) => {
           }
           return networkResponse;
         } catch {
-          const cached = await caches.match(request);
+          // ignoreSearch: el panel pide las mismas APIs con filtros distintos
+          // (?status=…, ?limit=…); offline tiene que servir la última buena.
+          const cached = await matchCached(request);
           if (cached) return cached;
           return new Response(JSON.stringify({ error: "Sin conexión" }), {
             status: 503,
@@ -181,13 +255,15 @@ self.addEventListener("fetch", (event) => {
   // Documento del panel vendor (F6): network-first. Con red, siempre fresco
   // (tras un deploy hay red por definición). Sin red, el HTML cacheado
   // permite bootear el dashboard desde el snapshot de IndexedDB.
+  // v20: también cubre /vendor (sin subpath) y acepta la query de la
+  // pestaña abierta (?tab=…), que es el caso real de uso.
   let docFallback = false;
   try {
     const url = new URL(request.url);
     if (
       request.mode === "navigate" &&
       url.origin === self.location.origin &&
-      url.pathname.startsWith("/vendor/")
+      (url.pathname === "/vendor" || url.pathname.startsWith("/vendor/"))
     ) {
       docFallback = true;
     }
@@ -198,7 +274,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       (async () => {
         try {
-          const networkResponse = await fetch(request);
+          const networkResponse = await fetchWithTimeout(request);
           const ct = networkResponse.headers.get("content-type") || "";
           if (networkResponse.status === 200 && ct.includes("text/html")) {
             const cache = await caches.open(DOC_CACHE);
@@ -211,7 +287,7 @@ self.addEventListener("fetch", (event) => {
           try {
             if (self.navigator && self.navigator.onLine) {
               await new Promise((r) => setTimeout(r, 1500));
-              const retry = await fetch(request);
+              const retry = await fetchWithTimeout(request);
               const ct = retry.headers.get("content-type") || "";
               if (retry.status === 200 && ct.includes("text/html")) {
                 const cache = await caches.open(DOC_CACHE);
@@ -220,7 +296,8 @@ self.addEventListener("fetch", (event) => {
               return retry;
             }
           } catch {}
-          const cachedResponse = await caches.match(request);
+          // Match tolerante (v20): ?tab=pos, barra final, /vendor pelito.
+          const cachedResponse = await matchCached(request);
           if (cachedResponse) return cachedResponse;
           const offlineResponse = await caches.match(OFFLINE_URL);
           if (offlineResponse) return offlineResponse;

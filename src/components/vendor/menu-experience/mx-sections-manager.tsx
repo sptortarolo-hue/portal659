@@ -60,6 +60,12 @@ export function MxSectionsManager({ products, overrides, sections, disabled = fa
   const visible = useMemo(() => products.filter((p) => isVisible(p, overrides[String(p.id)])), [products, overrides]);
   const assigned = useMemo(() => new Set(rows.flatMap((s) => s.items)), [rows]);
   const unassigned = useMemo(() => visible.filter((p) => !assigned.has(String(p.id))), [visible, assigned]);
+  // En qué sección está hoy cada producto (para el buscador: "mover de X").
+  const ownerOf = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const s of rows) for (const id of s.items) m.set(id, s.name);
+    return m;
+  }, [rows]);
 
   function update(mut: (rows: MxSectionDef[]) => MxSectionDef[]) {
     setRows((prev) => mut(prev));
@@ -245,7 +251,7 @@ export function MxSectionsManager({ products, overrides, sections, disabled = fa
               sectionId={s.id}
               products={products}
               overrides={overrides}
-              assigned={assigned}
+              ownerOf={ownerOf}
               value={picked[s.id] ?? ""}
               onChange={(v) => setPicked((p) => ({ ...p, [s.id]: v }))}
               onAdd={(pid) => addProduct(s.id, pid)}
@@ -259,11 +265,11 @@ export function MxSectionsManager({ products, overrides, sections, disabled = fa
   );
 }
 
-/** Buscador + multiselección para sumar productos a una sección. */
+/** Buscador + selección para sumar (o mover) productos a una sección. */
 function SectionPicker({
   products,
   overrides,
-  assigned,
+  ownerOf,
   value,
   onChange,
   onAdd,
@@ -273,7 +279,8 @@ function SectionPicker({
   sectionId: string;
   products: MxCatalogProduct[];
   overrides: Record<string, MxProductOverride>;
-  assigned: Set<string>;
+  /** Sección actual de cada producto: si ya está en otra, se mueve. */
+  ownerOf: Map<string, string>;
   value: string;
   onChange: (v: string) => void;
   onAdd: (id: string) => void;
@@ -282,17 +289,20 @@ function SectionPicker({
 }) {
   const [query, setQuery] = useState("");
   const q = norm(query);
+  // Ofrece TODOS los visibles (no sólo los sin asignar): elegir uno que ya está
+  // en otra sección lo MUEVE a ésta. Filtrar los asignados dejaba el buscador
+  // vacío justo después de "Partir de mis categorías".
   const options = useMemo(
     () =>
       products
         .filter((p) => {
-          if (assigned.has(String(p.id))) return false;
           if (overrides[String(p.id)]?.hiddenInMx === true) return false;
+          if (p.available === false) return false;
           if (!q) return true;
           return norm(p.name).includes(q) || norm(p.category).includes(q);
         })
-        .slice(0, 60),
-    [products, overrides, assigned, q]
+        .slice(0, 80),
+    [products, overrides, q]
   );
 
   return (
@@ -317,21 +327,30 @@ function SectionPicker({
               className="rounded-md border border-border bg-background px-2 py-2 text-sm"
             >
               <option value="">Elegir…</option>
-              {options.map((p) => (
-                <option key={p.id} value={String(p.id)}>
-                  {p.name}
-                  {p.category ? ` · ${p.category}` : ""}
-                </option>
-              ))}
+              {options.map((p) => {
+                const en = ownerOf.get(String(p.id));
+                return (
+                  <option key={p.id} value={String(p.id)}>
+                    {p.name}
+                    {p.category ? ` · ${p.category}` : ""}
+                    {en ? ` · se mueve de ${en}` : ""}
+                  </option>
+                );
+              })}
             </select>
             <Button onClick={() => { onAdd(value); }} disabled={!value}>
-              <Plus size={14} /> Sumar
+              <Plus size={14} /> {ownerOf.has(value) ? "Mover acá" : "Sumar"}
             </Button>
           </>
         )}
       </div>
       {open && q && options.length === 0 && (
         <p className="text-xs text-muted-foreground">Sin resultados para “{query}”.</p>
+      )}
+      {open && !q && (
+        <p className="text-xs text-muted-foreground">
+          Los productos que ya están en otra sección se mueven a ésta al sumarlos.
+        </p>
       )}
     </div>
   );

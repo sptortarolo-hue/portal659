@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect } from "react";
 import { Check, Ruler, X } from "lucide-react";
 import { useCart } from "@/lib/cart";
 import type { CartModifier } from "@/lib/cart";
+import { useMxList } from "@/lib/mx-list";
 import { useToast } from "@/lib/toast";
 import { CashPrice } from "@/components/store/cash-price";
 import { cashAppliesToItem, normalizeCashPct } from "@/lib/cash-discount";
@@ -49,10 +50,13 @@ type Props = {
   onColorChange?: (color: string) => void;
   /** Callback tras agregar (la ficha de grilla se cierra y vuelve al catálogo). */
   onAdded?: () => void;
+  /** Destino: carrito (default) o lista informativa de la carta sola. */
+  target?: "cart" | "mx-list";
 };
 
-export function VariantSelector({ productId, name, variants, vendor, stockControl = true, cashExcluded = false, image, sizeGuide, allowQty = false, modifiers, onColorChange, onAdded }: Props) {
+export function VariantSelector({ productId, name, variants, vendor, stockControl = true, cashExcluded = false, image, sizeGuide, allowQty = false, modifiers, onColorChange, onAdded, target = "cart" }: Props) {
   const { addItem } = useCart();
+  const mxList = useMxList();
   const { addToast } = useToast();
   const [color, setColor] = useState<string | null>(null);
   const [talle, setTalle] = useState<string | null>(null);
@@ -109,6 +113,25 @@ export function VariantSelector({ productId, name, variants, vendor, stockContro
     if (!c || outOfStock) return;
     // Promo de la línea: por variante o por opción en promo (igual que gastro).
     const promoLine = c.promo != null || selectionHasPromo(modifiers, mods);
+
+    // Lista informativa de la carta sola: almacenamiento propio, sin carrito.
+    if (target === "mx-list") {
+      mxList.addItem({
+        offerId: productId,
+        variantId: c.id,
+        name,
+        price: price!,
+        qty: n,
+        modifiers: mods.map((m) => ({ group: m.group, label: m.label, price_mod: m.price_mod, price_total: m.price_total })),
+        image: image ?? null,
+      });
+      addToast(n > 1 ? `${name}${dimSuffix(c.color, c.talle)} sumado × ${n} a tu lista` : `${name}${dimSuffix(c.color, c.talle)} sumado a tu lista`);
+      setAdded(true);
+      setTimeout(() => setAdded(false), 1500);
+      onAdded?.();
+      return;
+    }
+
     const switched = addItem(
       { id: vendor.id, slug: vendor.slug, storeName: vendor.storeName, whatsapp: vendor.whatsapp, vertical: vendor.vertical, deliveryFee: vendor.deliveryFee ?? null, freeDeliveryMin: vendor.freeDeliveryMin ?? null, cashDiscountPct: vendor.cashDiscountPct ?? null, weightStepKg: vendor.weightStepKg ?? null, weightMinKg: vendor.weightMinKg ?? null, deliveryMode: vendor.deliveryMode ?? null, deliveryAreaText: vendor.deliveryAreaText ?? null, deliveryZones: vendor.deliveryZones },
       { offerId: productId, variantId: c.id, name, price: price!, qty: n, modifiers: mods, hasPromo: promoLine, cashExcluded: promoLine && cashExcluded, image: image ?? null }

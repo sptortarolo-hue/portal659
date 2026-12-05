@@ -24,6 +24,8 @@ type Props = {
   vertical?: string | null;
   azahar?: boolean;
   ordering?: boolean;
+  /** Carta sola: se puede armar la lista informativa (no es un pedido). */
+  informative?: boolean;
   vendor?: CartVendor | null;
   onOpenProduct: (product: any) => void;
 };
@@ -42,6 +44,7 @@ export function MxExplore({
   vertical,
   azahar = false,
   ordering = false,
+  informative = false,
   vendor = null,
   onOpenProduct,
 }: Props) {
@@ -246,7 +249,9 @@ function scrollToSection(name: string | null) {
                   const desc = typeof p.description === "string" ? p.description.trim() : "";
                   const variants = (variantsByProduct[String(p.id)] || []) as any[];
                   const packSize = Number(p.pack_size) >= 2 ? Number(p.pack_size) : null;
-                  const canQuickAdd = ordering && vendor && available && variants.length === 0;
+                  // Se puede sumar a la lista aunque no haya pedido (carta sola): la lista es
+// informativa y vive en su propio almacenamiento.
+                  const canQuickAdd = (ordering || informative) && vendor && available && variants.length === 0;
                   const price = p.promo_price != null ? Number(p.promo_price) : Number(p.price ?? 0);
                   return (
                     <div
@@ -304,6 +309,7 @@ function scrollToSection(name: string | null) {
                                 packPrice={packSize ? Number(p.packPrice ?? p.price ?? 0) : undefined}
                                 image={photo ?? null}
                                 showPickerQty
+                                target={informative && !ordering ? "mx-list" : "cart"}
                               />
                             </div>
                           ) : (

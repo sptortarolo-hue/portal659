@@ -27,6 +27,8 @@ type Props = {
   onEnterMenu: () => void;
   onOpenProduct?: (p: any) => void;
   ordering?: boolean;
+  /** Carta sola: la lista es informativa (para mostrársela al mozo). */
+  informative?: boolean;
   azahar?: boolean;
 };
 
@@ -77,6 +79,7 @@ export function MxHome({
   onEnterMenu,
   onOpenProduct,
   ordering,
+  informative = false,
   azahar = false,
 }: Props) {
   const reduced = useReducedMotion();
@@ -222,6 +225,11 @@ export function MxHome({
               {heroCta}
               <ArrowRight size={18} aria-hidden="true" />
             </button>
+            {informative && (
+              <p className="mx-hero-hint" style={{ fontSize: 13, marginTop: 10, textAlign: "center", opacity: 0.85 }}>
+                Recorré el menú, armá tu lista y mostrásela al mozo.
+              </p>
+            )}
           </div>
         </div>
       </section>

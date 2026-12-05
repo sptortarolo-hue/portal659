@@ -6,6 +6,7 @@ import { Button, Card, Input } from "@/components/panel-ui";
 import type { MxCardStyle, MxDensity, MxProductOverride, MxTemplate } from "@/lib/menu-experience";
 import { mxPresetFor } from "@/lib/mx-presets";
 import { MxCatalogManager, type MxCatalogProduct } from "./mx-catalog-manager";
+import { MxSectionsManager } from "./mx-sections-manager";
 import { MxTableQrManager } from "./mx-table-qr-manager";
 import { MxReadinessChecklist, type MxPlanState } from "./mx-readiness-checklist";
 
@@ -37,6 +38,8 @@ type MxState = {
   brand?: { logo_url?: string | null; cover_url?: string | null };
   promoIds?: string[];
   categoryOrder?: string[];
+  /** Secciones propias de la carta ([{id, name, items:[productIds]}]). */
+  sections?: unknown[];
 };
 
 const DEFAULT_ORDERING: OrderingMethods = { pickup: false, delivery: false, mesa: true, mostrador: false };
@@ -56,6 +59,7 @@ const DEFAULTS: MxState = {
   brand: {},
   promoIds: [],
   categoryOrder: [],
+  sections: [],
 };
 
 const TEMPLATES: { id: MxTemplate; label: string; hint: string }[] = [
@@ -68,6 +72,7 @@ const TEMPLATES: { id: MxTemplate; label: string; hint: string }[] = [
 const STEPS = [
   { id: "tipo", label: "Tipo de carta" },
   { id: "catalogo", label: "Catálogo" },
+  { id: "secciones", label: "Secciones" },
   { id: "diseno", label: "Diseño" },
   { id: "mesas", label: "Mesas y QR" },
   { id: "publicar", label: "Publicar" },
@@ -407,10 +412,35 @@ export function MxSetup() {
             </section>
           ) : null}
 
+          {step === "secciones" ? (
+            <section className="grid gap-4">
+              <Card variant="default" padding="md">
+                <h2 className="ts-title text-xl">3. Secciones de la carta</h2>
+                <p className="ts-body mt-1 text-muted-foreground">
+                  Ordená el menú como lo leen tus clientes: agrupá productos tuyos en secciones propias
+                  (“Cafetería”, “Para compartir”). No toca el catálogo ni los precios.
+                </p>
+              </Card>
+              <MxSectionsManager
+                products={products}
+                overrides={overrides}
+                sections={mx.sections ?? []}
+                disabled={ready === false}
+                disabledMessage={
+                  ready === false ? "Aplicá la migración de MENU EXPERIENCE para guardar las secciones." : undefined
+                }
+                onSave={async (sections) => {
+                  updateMx({ sections });
+                  await save({ sections });
+                }}
+              />
+            </section>
+          ) : null}
+
           {step === "diseno" ? (
             <section className="grid gap-4">
               <Card variant="default" padding="lg">
-                <h2 className="ts-title text-xl">3. Elegí el diseño</h2>
+                <h2 className="ts-title text-xl">4. Elegí el diseño</h2>
                 <p className="ts-body mt-1 text-muted-foreground">
                   Cuatro estructuras distintas, creadas para móvil y para lectura rápida en mesa.
                 </p>
@@ -526,7 +556,7 @@ export function MxSetup() {
           {step === "mesas" ? (
             <section className="grid gap-4">
               <Card variant="default" padding="md">
-                <h2 className="ts-title text-xl">4. Creá las mesas y sus QR</h2>
+                <h2 className="ts-title text-xl">5. Creá las mesas y sus QR</h2>
                 <p className="ts-body mt-1 text-muted-foreground">
                   Cada QR lleva el número de mesa, para que el pedido llegue identificado.
                 </p>
@@ -543,7 +573,7 @@ export function MxSetup() {
           {step === "publicar" ? (
             <section className="grid gap-4">
               <Card variant="default" padding="lg">
-                <h2 className="ts-title text-xl">5. Revisá y publicá</h2>
+                <h2 className="ts-title text-xl">6. Revisá y publicá</h2>
                 <p className="ts-body mt-1 text-muted-foreground">
                   Si hay un punto rojo, la carta no funciona completa para el cliente.
                 </p>

@@ -3,6 +3,7 @@
 import { useState, useCallback } from "react";
 import { useCart } from "@/lib/cart";
 import type { CartModifier, CartVolumeGroup } from "@/lib/cart";
+import { useMxList } from "@/lib/mx-list";
 import type { ProductModifier } from "@/types/database";
 import { ModifierPicker } from "./modifier-picker";
 import { useToast } from "@/lib/toast";
@@ -46,6 +47,11 @@ type AddToCartButtonProps = {
   qty?: number;
   /** Callback tras agregar (la ficha de grilla se cierra y vuelve al catálogo). */
   onAdded?: () => void;
+  /**
+   * Destino del ítem: "cart" (default, micrositio / carta con pedido) o
+   * "mx-list" (lista informativa de la carta sola, almacenamiento propio).
+   */
+  target?: "cart" | "mx-list";
   /** Muestra stepper de cantidad dentro del picker de opciones. */
   showPickerQty?: boolean;
   /** Tope del stepper del picker (stock si hay control). */
@@ -69,8 +75,10 @@ export function AddToCartButton({
   onAdded,
   showPickerQty,
   pickerMaxQty,
+  target = "cart",
 }: AddToCartButtonProps) {
   const { addItem, items } = useCart();
+  const mxList = useMxList();
   const { addToast } = useToast();
   const [added, setAdded] = useState(false);
   const [showPicker, setShowPicker] = useState(false);
@@ -79,6 +87,26 @@ export function AddToCartButton({
     (mods?: CartModifier[], n?: number) => {
       const hasPack = packSize != null && packSize >= 2;
       const count = hasPack ? packSize : Math.max(1, Math.floor(n ?? qty ?? 1));
+
+      // Lista informativa de la carta sola: almacenamiento propio, sin carrito.
+      if (target === "mx-list") {
+        const created = mxList.addItem({
+          offerId,
+          name,
+          price,
+          qty: count,
+          modifiers: mods?.map((m) => ({ group: m.group, label: m.label, price_mod: m.price_mod, price_total: m.price_total })),
+          packSize: hasPack ? packSize : undefined,
+          packPrice: packPrice && hasPack ? packPrice : undefined,
+          image: image ?? null,
+        });
+        addToast(created ? `${name} sumado a tu lista` : `${count} × ${name} en tu lista`);
+        setAdded(true);
+        setTimeout(() => setAdded(false), 1500);
+        onAdded?.();
+        return;
+      }
+
       const switched = addItem(vendor, {
         offerId,
         name,
@@ -123,7 +151,7 @@ export function AddToCartButton({
       setTimeout(() => setAdded(false), 1500);
       onAdded?.();
     },
-    [addItem, items, vendor, offerId, name, price, cashExcluded, origPrice, hasPromo, packSize, packPrice, image, qty, isGift, onAdded, addToast, modifiers]
+    [addItem, items, vendor, offerId, name, price, cashExcluded, origPrice, hasPromo, packSize, packPrice, image, qty, isGift, onAdded, addToast, modifiers, target, mxList]
   );
 
   const handleClick = useCallback(() => {

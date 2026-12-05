@@ -51,6 +51,28 @@ export type MxTheme = {
 
 export type MxBrand = { logo_url: string | null; cover_url: string | null };
 
+/**
+ * Sección propia de la carta: agrupamiento de PRESENTACIÓN, armado por el
+ * comercio en el panel y ajeno a las categorías del catálogo (que son la verdad
+ * del POS/mostrador). Ej.: "Cafetería", "Para compartir", "Los más pedidos".
+ *
+ * No bifurca el catálogo: sólo referencia productos por id. Si no hay secciones
+ * propias, la carta usa las categorías del catálogo como hoy.
+ */
+export type MxSectionDef = {
+  id: string;
+  /** Nombre visible en la carta (≤ 40 chars). */
+  name: string;
+  /** Ids de productos en el orden elegido. */
+  items: string[];
+};
+
+/** Topes: cantidad de secciones y de productos por sección. */
+export const MX_SECTION_MAX = 20;
+export const MX_SECTION_ITEMS_MAX = 300;
+/** Bucket para productos que el comercio no asignó a ninguna sección. */
+export const MX_SECTION_OTHERS = "Otros";
+
 export type MenuExperienceConfig = {
   vendorId: string;
   enabled: boolean;
@@ -189,6 +211,46 @@ function asArray(value: unknown): unknown[] {
 
 function obj(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+/**
+ * Sanea las secciones propias de la carta. Reglas:
+ * - nombre obligatorio (≤40, sin espacios de más); sin nombre se descarta;
+ * - `items` sólo ids string; se podan a MX_SECTION_ITEMS_MAX;
+ * - un producto aparece UNA sola vez en toda la carta (gana la primera
+ *   sección que lo declara) — nada se duplica en la lista pública;
+ * - secciones vacías se caen (no tiene sentido mostrarlas);
+ * - tope MX_SECTION_MAX secciones.
+ *
+ * `validIds` (opcional) restringe a productos que existan de verdad: el panel
+ * lo usa para no guardar referencias colgadas a productos borrados.
+ */
+export function sanitizeMxSections(raw: unknown, validIds?: Set<string> | null): MxSectionDef[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: MxSectionDef[] = [];
+  for (const entry of raw.slice(0, MX_SECTION_MAX)) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const s = entry as { id?: unknown; name?: unknown; items?: unknown };
+    const name = typeof s.name === "string" ? s.name.trim().replace(/\s+/g, " ").slice(0, 40) : "";
+    if (!name) continue;
+    const items: string[] = [];
+    if (Array.isArray(s.items)) {
+      for (const it of s.items) {
+        if (typeof it !== "string" || !it.trim()) continue;
+        const id = it.trim();
+        if (validIds && !validIds.has(id)) continue;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        items.push(id);
+        if (items.length >= MX_SECTION_ITEMS_MAX) break;
+      }
+    }
+    if (!items.length) continue;
+    const id = typeof s.id === "string" && s.id.trim() ? s.id.trim().slice(0, 60) : `s${out.length + 1}-${name.toLowerCase().replace(/[^a-z0-9]+/g, "")}`;
+    out.push({ id, name, items });
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------------ */

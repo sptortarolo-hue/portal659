@@ -13,6 +13,7 @@ import type { Plan, Vendor } from "@/types/database";
 import { isStoreOpen } from "@/lib/open-hours";
 import {
   resolveMxConfig, defaultMxConfig, mxOrderedCategories, mxFeaturedIds, mxOrderingEnabled, MX_PUBLIC_PRODUCT_OMIT,
+  sanitizeMxSections, MX_SECTION_OTHERS,
   type MenuExperienceConfig, type MxProductOverride, type MxProduct, type MxContext,
 } from "@/lib/menu-experience";
 
@@ -198,31 +199,52 @@ export async function buildMxPublicModel(opts: {
   const visibleProducts = new Map(products.map((p) => [String(p.id), p]));
   const categoryOrder = new Map<string, number>();
   categories.forEach((c, i) => categoryOrder.set(String(c.name ?? "").toLowerCase().trim(), i));
-  const sections: CartaData["sections"] = (carta.sections || [])
-    .map((section) => ({
-      name: section.name,
-      items: (section.items || [])
-        .filter((item) => visibleProducts.has(String(item.id)))
-        .map((item) => visibleProducts.get(String(item.id)) as MxProduct),
-    }))
-    .filter((section) => section.items.length > 0)
-    .sort((a, b) => {
-      const ai = categoryOrder.get(String(a.name).toLowerCase().trim()) ?? Number.MAX_SAFE_INTEGER;
-      const bi = categoryOrder.get(String(b.name).toLowerCase().trim()) ?? Number.MAX_SAFE_INTEGER;
-      return ai - bi;
-    });
+
+  // Secciones propias del comercio (presentación, ajenas al catálogo). Si las
+  // hay, mandan ellas; si no, la carta usa las categorías del catálogo como hoy.
+  const customSections = sanitizeMxSections(mx.sections, new Set(visibleProducts.keys()));
+
+  let sections: CartaData["sections"];
+  if (customSections.length) {
+    sections = customSections.map((s) => ({
+      name: s.name,
+      items: s.items.map((id) => visibleProducts.get(id) as MxProduct),
+    }));
+    // Bucket "Otros": lo que el comercio no asignó NO desaparece de la carta.
+    const assigned = new Set(customSections.flatMap((s) => s.items));
+    const others = products.filter((p) => !assigned.has(String(p.id)));
+    if (others.length) sections.push({ name: MX_SECTION_OTHERS, items: others as MxProduct[] });
+  } else {
+    sections = (carta.sections || [])
+      .map((section) => ({
+        name: section.name,
+        items: (section.items || [])
+          .filter((item) => visibleProducts.has(String(item.id)))
+          .map((item) => visibleProducts.get(String(item.id)) as MxProduct),
+      }))
+      .filter((section) => section.items.length > 0)
+      .sort((a, b) => {
+        const ai = categoryOrder.get(String(a.name).toLowerCase().trim()) ?? Number.MAX_SAFE_INTEGER;
+        const bi = categoryOrder.get(String(b.name).toLowerCase().trim()) ?? Number.MAX_SAFE_INTEGER;
+        return ai - bi;
+      });
+  }
   const promos = (carta.promos || []).filter((item) => visibleProducts.has(String(item.id)));
 
-  const mesaOnly = mx.orderingMethods.mesa === true &&
+  // `menu_only` es carta de visor puro: nunca ordering (la lista para el mozo
+  // es informativa y vive del lado del cliente). Los tres caminos de abajo lo
+  // respetan, incluido `mesaOnly`, que antes lo ignoraba.
+  const orderingAllowed = mx.mode !== "menu_only";
+  const mesaOnly = orderingAllowed && mx.orderingMethods.mesa === true &&
     mx.orderingMethods.pickup === false &&
     mx.orderingMethods.delivery === false &&
     mx.orderingMethods.mostrador === false;
   // `mesa` es servicio en salón: no depende de `accepts_online_orders`. Los otros
   // canales sí dependen de venta online y de su `orderingMethods` habilitado.
   // Importante: activar `mostrador` ya no debe desactivar una mesa existente.
-  const onlineOrdering = mxOrderingEnabled({ mode: mx.mode, canCart: sells, vendorSellsOnline: sells, enabled: mx.enabled, published: mx.published, vertical });
-  const mesaOrdering = mx.orderingMethods.mesa === true &&
-    mx.enabled === true && mx.published === true && mx.mode !== "menu_only" && plan.can("mesas") === true;
+  const onlineOrdering = orderingAllowed && mxOrderingEnabled({ mode: mx.mode, canCart: sells, vendorSellsOnline: sells, enabled: mx.enabled, published: mx.published, vertical });
+  const mesaOrdering = orderingAllowed && mx.orderingMethods.mesa === true &&
+    mx.enabled === true && mx.published === true && plan.can("mesas") === true;
   const orderingHours = mx.hoursOverride ?? (vendor.hours as string | null) ?? null;
   const storeOpen = isStoreOpen({ hours: orderingHours, open_override: (vendor.open_override as boolean | null) ?? null });
   const acceptOrdersWhenClosed = (vendor as { accept_orders_when_closed?: boolean }).accept_orders_when_closed === true;
@@ -294,7 +316,12 @@ export type MxWriteInput = Partial<Pick<MenuExperienceConfig,
 export async function upsertMxConfig(vendorId: string, input: MxWriteInput, vertical?: string | null): Promise<MenuExperienceConfig> {
   if (!(await mxTablesReady())) mxRequireMigration();
   const current = await loadMxConfig(vendorId, vertical);
-  const merged: MenuExperienceConfig = { ...current, ...input, vendorId };
+  // Las secciones se sanean acá también: es el único punto por el que entran
+  // a la base (la API y cualquier otro llamador pasan por este merge).
+  const safeInput: MxWriteInput = input.sections !== undefined
+    ? { ...input, sections: sanitizeMxSections(input.sections) }
+    : input;
+  const merged: MenuExperienceConfig = { ...current, ...safeInput, vendorId };
   await queryOne(
     `INSERT INTO menu_experience
        (vendor_id, enabled, published, mode, template, card_style, density, ordering_methods, sections, featured, category_order, promo_ids, hero, theme, brand, hours_override, qr, locale, updated_at)

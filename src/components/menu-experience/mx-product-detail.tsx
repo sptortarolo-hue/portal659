@@ -38,6 +38,8 @@ type Props = {
   override?: MxProductOverride | null;
   vertical?: string | null;
   ordering?: boolean;
+  /** Carta sola: la ficha suma a la lista informativa, no al pedido. */
+  informative?: boolean;
   vendor?: CartVendor | null;
   mesaName?: string | null;
   onAdd?: () => void;
@@ -56,6 +58,7 @@ export function MxProductDetail({
   override,
   vertical,
   ordering = false,
+  informative = false,
   vendor = null,
   mesaName = null,
   onAdd,
@@ -237,10 +240,12 @@ export function MxProductDetail({
           )}
 
           {/* F5/F6 personalización + agregar; server revalida precio/stock/mods. */}
-          {ordering && vendor ? (
+          {(ordering || informative) && vendor ? (
             <>
               <p className="mx-sheet-context">
-                {isMesa
+                {informative
+                  ? "Sumar a tu lista para mostrársela al mozo. Esto no es un pedido."
+                  : isMesa
                   ? `Sumar a la ${mesaNameLabel(mesaName)}. El local revalida precio y disponibilidad.`
                   : "Sumar a tu pedido. El local revalida precio y disponibilidad."}
               </p>
@@ -258,6 +263,7 @@ export function MxProductDetail({
                     allowQty
                     modifiers={modifiers}
                     onAdded={() => { onAdd?.(); closeSheet(); }}
+                    target={informative && !ordering ? "mx-list" : "cart"}
                   />
                 </div>
               ) : (
@@ -276,6 +282,7 @@ export function MxProductDetail({
                     image={currentImg}
                     onAdded={() => { onAdd?.(); closeSheet(); }}
                     showPickerQty
+                    target={informative && !ordering ? "mx-list" : "cart"}
                   />
                 </div>
               )}

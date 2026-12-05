@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { gateRequest, gateError } from "@/lib/subscription-gate";
 import { upsertMxConfig, loadMxConfig, loadMxProductOverrides, MxMigrationError, mxTablesReady, type MxWriteInput } from "@/lib/menu-experience-server";
-import { mxVerticalEnabled } from "@/lib/menu-experience";
+import { mxVerticalEnabled, sanitizeMxSections } from "@/lib/menu-experience";
 import { queryMany } from "@/lib/db";
 import { catalogPublicFor, resolveVendorPlan, vendorSellsOnline } from "@/lib/plans";
 import { isStoreOpen } from "@/lib/open-hours";
@@ -77,7 +77,10 @@ function sanitizeInput(body: MxWriteInput): MxWriteInput {
   if (typeof body.cardStyle === "string") out.cardStyle = body.cardStyle as MxWriteInput["cardStyle"];
   if (typeof body.density === "string") out.density = body.density as MxWriteInput["density"];
   if (body.orderingMethods && typeof body.orderingMethods === "object") out.orderingMethods = body.orderingMethods;
-  if (Array.isArray(body.sections)) out.sections = body.sections;
+  // Secciones propias: se sanean acá (nombres, ids, duplicados, topes). El
+  // chequeo de "producto existe" lo hace el servidor al armar el modelo
+  // público, que es el que conoce el catálogo visible.
+  if (Array.isArray(body.sections)) out.sections = sanitizeMxSections(body.sections);
   if (Array.isArray(body.featured)) out.featured = body.featured;
   if (Array.isArray(body.categoryOrder)) out.categoryOrder = body.categoryOrder.filter((x): x is string => typeof x === "string");
   if (Array.isArray(body.promoIds)) out.promoIds = body.promoIds.filter((x): x is string => typeof x === "string");

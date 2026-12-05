@@ -10,12 +10,23 @@ import { MxOrderPanel } from "./mx-order-panel";
 import type { MxPublicModel } from "@/lib/menu-experience-server";
 import type { MxProductOverride } from "@/lib/menu-experience";
 import { mesaNameLabel } from "@/lib/menu-experience";
+import { MxListProvider, useMxList } from "@/lib/mx-list";
 import { rubroLabel, verticalDisplayName } from "@/lib/config";
 import { useCart, type CartVendor } from "@/lib/cart";
 
 type View = "home" | "menu" | "search";
 
 export function MxApp({ model, initialProductId }: { model: MxPublicModel; initialProductId?: string | null }) {
+  const vendorId = String(model.vendor.id ?? "");
+  return (
+    <MxListProvider vendorId={vendorId}>
+      <MxAppInner model={model} initialProductId={initialProductId} />
+    </MxListProvider>
+  );
+}
+
+function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initialProductId?: string | null }) {
+  const mxList = useMxList();
   const { vendor, mx, products, sections, promos, categories, featuredIds, overrides, ordering, vertical, open, table, methods, hours } = model;
   const [view, setView] = useState<View>("home");
   const [openProduct, setOpenProduct] = useState<any | null>(null);
@@ -37,7 +48,9 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
   const hasMesaTable = activeMethods.mesa && !!table;
   const canOrderWithoutMesa = activeMethods.mostrador === true;
   const effectiveOrdering = ordering && (hasMesaTable || canOrderWithoutMesa);
-  const canAddToOrder = effectiveOrdering;
+  // Carta sola: no hay pedido, pero sí lista informativa para mostrársela al mozo.
+  const informative = mx.mode === "menu_only";
+  const canAddToOrder = ordering || informative;
 
   // Azahar: paleta propia (no naranja coral); el resto conserva su tema.
   const azaharTheme = isAzahar
@@ -105,6 +118,7 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
             featuredIds={featuredSet}
             overrides={overridesTyped}
             ordering={effectiveOrdering}
+            informative={informative}
             onEnterMenu={goToMenu}
             onOpenProduct={openById}
             azahar={isAzahar}
@@ -121,6 +135,7 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
             vertical={vertical}
             azahar={isAzahar}
             ordering={effectiveOrdering}
+            informative={informative}
             vendor={canAddToOrder ? cartVendor : null}
             onOpenProduct={openById}
           />
@@ -143,13 +158,14 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
             }
           }}
           ordering={effectiveOrdering}
-          orderCount={orderCount}
+          orderCount={informative ? mxList.count : orderCount}
+          informative={informative}
           mesa={!!table}
           onOpenOrder={() => window.dispatchEvent(new Event("portal659:open-mx-order"))}
         />
       </div>
 
-      {effectiveOrdering && (
+      {(effectiveOrdering || informative) && (
         <MxOrderPanel
           vendor={{ id: cartVendor.id, slug: cartVendor.slug, storeName: cartVendor.storeName, whatsapp: cartVendor.whatsapp, vertical: cartVendor.vertical ?? null, hours: cartVendor.hours ?? null }}
           methods={activeMethods}
@@ -157,6 +173,7 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
           tableId={hasMesaTable ? table?.id ?? null : null}
           tableToken={hasMesaTable ? model.context?.tableToken ?? null : null}
           ordering={effectiveOrdering}
+          informative={informative}
         />
       )}
 
@@ -169,6 +186,7 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
           override={overridesTyped[String(openProduct.id)] || null}
           vertical={vertical}
           ordering={effectiveOrdering}
+          informative={informative}
           vendor={canAddToOrder ? cartVendor : null}
           mesaName={hasMesaTable ? table?.name ?? null : null}
           whatsapp={String(vendor.whatsapp ?? "") || cartVendor.whatsapp}

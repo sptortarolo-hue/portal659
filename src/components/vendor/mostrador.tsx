@@ -2727,7 +2727,10 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
               // POS + resultados por nombre: ↑/↓/Enter/Esc operan sobre la lista.
               // Un código "duro" (SKU / etiqueta) tiene prioridad y agrega directo.
               if (posMode && query.trim() && posSearchRows.length > 0 && !isExactCodeQuery(query)) {
-                e.preventDefault();
+                // Solo frenar las teclas que maneja esta rama; si se previene
+                // cualquier tecla, el input no recibe la 2ª letra escrita.
+                const handledKey = ["ArrowDown", "ArrowUp", "Escape", "Enter"].includes(e.key);
+                if (handledKey) e.preventDefault();
                 if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                   setPosSearchHighlight((h) => {
                     const n = posSearchRows.length;

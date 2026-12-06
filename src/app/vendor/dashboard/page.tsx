@@ -344,7 +344,10 @@ function VendorDashboardInner() {
   // reviews) se montan recién cuando el usuario las abre por primera vez.
   // Así el arranque del dashboard hace ~12 requests en vez de ~20 y el pool
   // de la DB no se satura (causa del "no se pudo cargar" en Comanda/Mesas).
-  const [mountedTabs, setMountedTabs] = useState<Set<string>>(new Set(["hoy", "orders", "menu", "config"]));
+  // "menu" NO está en el arranque a propósito: el Catálogo dibuja el listado
+  // completo y con catálogos grandes (7000+) montarlo desde el inicio hacía
+  // lenta toda la navegación. Se monta al entrar al tab.
+  const [mountedTabs, setMountedTabs] = useState<Set<string>>(new Set(["hoy", "orders", "config"]));
   useEffect(() => {
     setMountedTabs((prev) => (prev.has(tab) ? prev : new Set(prev).add(tab)));
   }, [tab]);
@@ -2321,8 +2324,12 @@ function VendorDashboardInner() {
                   </div>
                 </div>
               </div>
+              {/* El Catálogo NO se monta al abrir el panel: con catálogos grandes
+                  (7000+ productos) la tabla + las cards se dibujaban desde el
+                  arranque aunque estuvieras en "Hoy" y toda la navegación se
+                  resentía. Se monta al entrar (mountedTabs) como el resto. */}
               <div className={tab === "menu" ? "" : "hidden"}>
-                {isGastro || isComercio ? (
+                {mountedTabs.has("menu") && (isGastro || isComercio ? (
                   <TabErrorBoundary tab="menu">
                   <MemoMenuStudio
                     offers={offers}
@@ -2362,7 +2369,7 @@ function VendorDashboardInner() {
                     vendorId={vendor?.id}
                   />
                   </TabErrorBoundary>
-                )}
+                ))}
               </div>
               <div className={tab === "orders" ? "" : "hidden"}><TabErrorBoundary tab="orders">{ordersContent}</TabErrorBoundary></div>
               {mountedTabs.has("comanda") && (

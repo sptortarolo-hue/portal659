@@ -50,6 +50,7 @@ type CostInfo = { cost: number | null; pct: number | null; status: "ok" | "warn"
  */
 export function ProductsTable({
   offers,
+  allOffers,
   costByProduct,
   showBuyCost = false,
   selected,
@@ -64,6 +65,8 @@ export function ProductsTable({
   autoMode = false,
 }: {
   offers: Offer[];
+  /** Catálogo filtrado completo (para «seleccionar todos» con paginación). */
+  allOffers?: Offer[];
   costByProduct?: Record<string, CostInfo>;
   /** Muestra el costo de compra cuando no hay food-cost de preparación. */
   showBuyCost?: boolean;
@@ -108,7 +111,8 @@ export function ProductsTable({
     return sortDir === "asc" ? cmp : -cmp;
   });
 
-  const allIds = sortedOffers.filter((o) => !isGiftProductRow(o)).map((o) => o.id);
+  // El «seleccionar todos» abarca TODO lo filtrado, no solo la página visible.
+  const allIds = (allOffers ?? sortedOffers).filter((o) => !isGiftProductRow(o)).map((o) => o.id);
   const allSelected = allIds.length > 0 && allIds.every((id) => selected.has(id));
 
   const SortIcon = ({ col }: { col: "name" | "category" | "stock" }) =>

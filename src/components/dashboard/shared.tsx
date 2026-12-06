@@ -30,6 +30,14 @@ import {
 } from "@/lib/delivery-schedule";
 
 /**
+ * Productos dibujados por página en las listas del panel (OfferList). Con
+ * catálogos grandes (7000+ productos) dibujar todas las cards en cada render
+ * volvía lenta la navegación. La búsqueda opera sobre todo el catálogo; el
+ * slice es solo de dibujo (mismo patrón que el Mostrador).
+ */
+const LIST_PAGE = 30;
+
+/**
  * Borrador de formulario con vencimiento (24h). Persiste campos serializables
  * mientras se edita; los File (fotos) no se pueden persistir y se avisan.
  * - snapshot(): estado actual o null si no hay nada que guardar.
@@ -888,17 +896,35 @@ export function OfferList({ offers, onEdit, onToggleFeatured, onToggleAvailable,
   // Buscador local del catálogo (nombre, rubro/categoría o SKU). Sin backend:
   // filtra la lista que el panel ya tiene.
   const [query, setQuery] = useState("");
+  // Índice precalculado una vez por carga (no por tecla): con catálogos
+  // grandes, reconstruir el join().toLowerCase() de cada producto en cada
+  // tecla era ~7000 armados de string por pulsación.
+  const searchIndex = useMemo(
+    () => offers.map((o) => ({
+      o,
+      hay: [o.name, (o as { category?: string }).category, (o as { sku?: string | null }).sku, (o as { scale_plu?: string | null }).scale_plu]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase(),
+    })),
+    [offers]
+  );
   const filtered: Offer[] = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return offers;
-    return offers.filter((o) => {
-      const hay = [o.name, (o as { category?: string }).category, (o as { sku?: string | null }).sku]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(q);
-    });
-  }, [offers, query]);
+    return searchIndex.filter((r) => r.hay.includes(q)).map((r) => r.o);
+  }, [offers, query, searchIndex]);
+  // Paginación propia: con catálogos grandes (7000+) dibujar todas las cards
+  // volvía lenta la pestaña. La búsqueda opera sobre todo; el slice es de
+  // dibujo. El contador y «Ver más» viven acá para que los cuatro llamadores
+  // (Catálogo, ProductManager y el dashboard genérico) lo hereden.
+  const [visible, setVisible] = useState(LIST_PAGE);
+  const [lastListKey, setLastListKey] = useState(() => ({ offers, query }));
+  if (lastListKey.offers !== offers || lastListKey.query !== query) {
+    setLastListKey({ offers, query });
+    setVisible(LIST_PAGE);
+  }
+  const shownOffers = filtered.slice(0, visible);
 
   useEffect(() => {
     if (!editingId || !editForm) return;
@@ -923,7 +949,7 @@ export function OfferList({ offers, onEdit, onToggleFeatured, onToggleAvailable,
           {offers.length === 0 ? emptyText : "No hay productos que coincidan con la búsqueda."}
         </p>
       ) : (
-        filtered.map((offer) => {
+        shownOffers.map((offer) => {
           // Tarjetas de regalo: tarjeta informativa, se gestionan en la
           // pestaña Tarjetas (sin edición ni acciones de catálogo).
           const isGift = isGiftProductRow(offer);
@@ -1078,6 +1104,22 @@ export function OfferList({ offers, onEdit, onToggleFeatured, onToggleAvailable,
           </div>
           );
         })
+      )}
+      {filtered.length > 0 && (
+        <div className="flex flex-col items-center gap-1.5 pt-1">
+          <p className="text-xs text-muted-foreground tabular-nums">
+            Mostrando {Math.min(visible, filtered.length)} de {filtered.length}
+          </p>
+          {visible < filtered.length && (
+            <button
+              type="button"
+              onClick={() => setVisible((n) => n + LIST_PAGE)}
+              className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-primary hover:bg-muted/50"
+            >
+              Ver {Math.min(LIST_PAGE, filtered.length - visible)} más
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

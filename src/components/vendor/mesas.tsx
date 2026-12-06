@@ -76,8 +76,18 @@ type Product = {
   cash_discount_excluded?: boolean | null;
   /** Venta en packs (ej: 6). El precio es del paquete; la unidad se deriva. */
   pack_size?: number | null;
+  /** SKU (búsqueda por lector). */
+  sku?: string | null;
   modifiers?: ProductModifier[];
 };
+
+/**
+ * Productos dibujados por página en el catálogo de Mesas. Con catálogos
+ * grandes (7000+) dibujar todas las tarjetas —en la grilla desktop Y en el
+ * sheet del celular— volvía lenta la pantalla. La búsqueda y el filtro por
+ * categoría operan sobre el catálogo COMPLETO; el slice es solo de dibujo.
+ */
+const CATALOG_PAGE = 60;
 
 /** Items al formato del ticket de contingencia (modificadores como labels). */
 function toContingencyItems(list: any[]): { qty: number; name: string; price?: number; modifiers: string[] }[] {
@@ -965,6 +975,15 @@ export function Mesas({ vendorId, liveOrders }: { vendorId?: string | null; live
     return { cashDiscount: Math.round(cashDiscount * 100) / 100, cashPct };
   }, [mesaCartItems, mesaVol, payment, cashPct]);
 
+  // Índice de búsqueda precalculado una vez por carga (no por tecla): con
+  // catálogos grandes, `p.name.toLowerCase()` por producto por pulsación
+  // costaba ~7000 armados de string por tecla.
+  const searchIndex = useMemo(
+    () => new Map(products.map((p) => [p.id, `${p.name} ${p.sku || ""}`.toLowerCase()])),
+    [products]
+  );
+  const hayOf = (p: Product) => searchIndex.get(p.id) ?? p.name.toLowerCase();
+
   // Chips de categoría agrupados por clave normalizada (trim+lowercase):
   // "Pizzas", "pizzas" o " Pizzas" forman un solo chip (igual que el micrositio).
   const normCat = (s: string | null | undefined) => (s || "").trim().toLowerCase();
@@ -973,10 +992,24 @@ export function Mesas({ vendorId, liveOrders }: { vendorId?: string | null; live
     const q = query.toLowerCase();
     return products.filter(
       (p) =>
-        (!q || p.name.toLowerCase().includes(q)) &&
+        (!q || hayOf(p).includes(q)) &&
         (!activeCat || normCat(p.category) === activeCat)
     );
-  }, [products, query, activeCat]);
+  }, [products, query, activeCat, searchIndex]);
+
+  // Paginación del catálogo: se dibuja una página (desktop y sheet mobile),
+  // la búsqueda/filtros operan sobre el catálogo completo. El reset a la
+  // página 1 es estado derivado del render (sin effect extra).
+  const [visibleCount, setVisibleCount] = useState(CATALOG_PAGE);
+  const [lastCatFilter, setLastCatFilter] = useState({ query, activeCat });
+  if (lastCatFilter.query !== query || lastCatFilter.activeCat !== activeCat) {
+    setLastCatFilter({ query, activeCat });
+    setVisibleCount(CATALOG_PAGE);
+  }
+  const visibleProducts = useMemo(
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount]
+  );
 
   const categories = useMemo(() => {
     const map = new Map<string, string>();
@@ -1222,15 +1255,23 @@ export function Mesas({ vendorId, liveOrders }: { vendorId?: string | null; live
   // click sintético al soltar el dedo puede caer sobre un producto del modal
   // recién abierto. Se ignoran agregados en los primeros 400ms tras abrir.
   const selectedAtRef = useRef(0);
-  function addProduct(p: Product) {
+  // `addProduct` ESTABLE (useCallback + refs Frescos): ProductPickCard está
+  // memoizada y con un arrow por render la cambiaba de referencia, así que
+  // las ~7000 tarjetas se volvían a dibujar por cada tecla del buscador o
+  // cada cambio de medio de pago.
+  const addLineRef = useRef(addLine);
+  addLineRef.current = addLine;
+  const modifiersMapRef = useRef(modifiersMap);
+  modifiersMapRef.current = modifiersMap;
+  const addProduct = useCallback((p: Product) => {
     if (Date.now() - selectedAtRef.current < 400) return;
-    const mods = modifiersMap[p.id] || [];
+    const mods = modifiersMapRef.current[p.id] || [];
     if (mods.length > 0) {
       setPickerProduct(p);
       return;
     }
-    addLine(p, unitPriceOf(p), []);
-  }
+    addLineRef.current(p, unitPriceOf(p), []);
+  }, []);
 
   function addLine(p: Product, unitPrice: number, modifiers?: CartModifier[]) {
     const pk = packOf(p);
@@ -2010,7 +2051,7 @@ export function Mesas({ vendorId, liveOrders }: { vendorId?: string | null; live
         </div>
       )}
       <div className={`grid grid-cols-2 sm:grid-cols-3 gap-2 ${gridClass}`}>
-        {filtered.map((p) => (
+        {visibleProducts.map((p) => (
           <ProductPickCard
             key={p.id}
             product={p}
@@ -2023,6 +2064,22 @@ export function Mesas({ vendorId, liveOrders }: { vendorId?: string | null; live
           <p className="text-[11px] text-muted-foreground col-span-full text-center py-4">Sin productos</p>
         )}
       </div>
+      {filtered.length > 0 && (
+        <div className="flex flex-col items-center gap-1.5 pt-2">
+          <p className="text-[11px] text-muted-foreground tabular-nums">
+            Mostrando {Math.min(visibleCount, filtered.length)} de {filtered.length}
+          </p>
+          {visibleCount < filtered.length && (
+            <button
+              type="button"
+              onClick={() => setVisibleCount((n) => n + CATALOG_PAGE)}
+              className="rounded-lg border border-border bg-card px-3 py-1.5 text-[11px] font-medium text-primary hover:bg-muted/50"
+            >
+              Ver {Math.min(CATALOG_PAGE, filtered.length - visibleCount)} más
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 
@@ -2641,7 +2698,7 @@ export function Mesas({ vendorId, liveOrders }: { vendorId?: string | null; live
 
                 <div className="flex-1 overflow-y-auto px-3 pt-2pb-4">
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    {filtered.map((p) => (
+                    {visibleProducts.map((p) => (
                       <ProductPickCard
                         key={p.id}
                         product={p}
@@ -2654,6 +2711,22 @@ export function Mesas({ vendorId, liveOrders }: { vendorId?: string | null; live
                       <p className="text-[11px] text-muted-foreground col-span-full text-center py-6">Sin productos</p>
                     )}
                   </div>
+                  {filtered.length > 0 && (
+                    <div className="flex flex-col items-center gap-1.5 pt-2 pb-1">
+                      <p className="text-[11px] text-muted-foreground tabular-nums">
+                        Mostrando {Math.min(visibleCount, filtered.length)} de {filtered.length}
+                      </p>
+                      {visibleCount < filtered.length && (
+                        <button
+                          type="button"
+                          onClick={() => setVisibleCount((n) => n + CATALOG_PAGE)}
+                          className="rounded-lg border border-border bg-card px-3 py-1.5 text-[11px] font-medium text-primary hover:bg-muted/50"
+                        >
+                          Ver {Math.min(CATALOG_PAGE, filtered.length - visibleCount)} más
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Barra a la vista "cuenta": resume lo que lleva la mesa */}

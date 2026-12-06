@@ -268,6 +268,15 @@ function applyOp(price: number, op: BulkOp, value: number, cost?: number | null,
 }
 
 /**
+ * Productos dibujados por página en el Catálogo. Con catálogos grandes (7000+
+ * productos) dibujar todas las filas de la tabla + todas las cards mobile en
+ * cada render volvía lenta cualquier pestaña del panel. La búsqueda, los
+ * filtros y las operaciones masivas siguen operando sobre el catálogo COMPLETO;
+ * el slice es solo de dibujo (mismo patrón que el Mostrador).
+ */
+const CATALOG_PAGE = 50;
+
+/**
  * Panel integrado del menú (gastro): productos, categorías, biblioteca de
  * opciones/modificadores, precios por volumen e importación por Excel.
  * Desktop (≥lg): tabla densa + drawer lateral con Datos/Opciones/Preparación y
@@ -462,6 +471,8 @@ export function MenuStudio({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   /** Buscador/filtros en celular (los mismos estados que el toolbar desktop). */
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  // Paginación del listado: se dibuja una página, se busca/filtra sobre todo.
+  const [visibleCount, setVisibleCount] = useState(CATALOG_PAGE);
 
   // Precios masivos.
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -1092,6 +1103,14 @@ export function MenuStudio({
   );
 
   // --- Toolbar: filtrado ---------------------------------------------------
+  // Derivado durante el render (patrón Mostrador): al cambiar cualquier filtro
+  // volvemos a la página 1 sin un effect que provoque un render extra.
+  const [lastFilters, setLastFilters] = useState({ search, catFilter, statusFilter });
+  if (lastFilters.search !== search || lastFilters.catFilter !== catFilter || lastFilters.statusFilter !== statusFilter) {
+    setLastFilters({ search, catFilter, statusFilter });
+    setVisibleCount(CATALOG_PAGE);
+  }
+
   const filteredOffers = useMemo(() => {
     const q = search.trim().toLowerCase();
     return offers.filter((o) => {
@@ -1101,17 +1120,26 @@ export function MenuStudio({
       if (statusFilter === "paused" && o.available) return false;
       if (statusFilter === "nostock" && !(o.stock_control && o.stock !== null && o.stock === 0))
         return false;
-      if (statusFilter === "incomplete" && getPricingStatus(o).stage === "listo")
-        return false;
-      if (statusFilter === "sin_costo" && !getPricingStatus(o).missing.includes("costo"))
-        return false;
-      if (statusFilter === "falta_lista" && (getPricingStatus(o).missing.includes("lista") === false))
-        return false;
-      if (statusFilter === "falta_precio" && !getPricingStatus(o).missing.includes("precio"))
-        return false;
+      // getPricingStatus construye arrays/objetos: con 7000 productos y 4
+      // filtros de precio llamarlo por cada condición era ~28k llamadas por
+      // tecla. Se calcula UNA vez por producto y se reutiliza.
+      const st = statusFilter === "all" || statusFilter === "active" || statusFilter === "paused" || statusFilter === "nostock"
+        ? null
+        : getPricingStatus(o);
+      if (statusFilter === "incomplete" && st?.stage === "listo") return false;
+      if (statusFilter === "sin_costo" && !st?.missing.includes("costo")) return false;
+      if (statusFilter === "falta_lista" && st?.missing.includes("lista") === false) return false;
+      if (statusFilter === "falta_precio" && !st?.missing.includes("precio")) return false;
       return true;
     });
   }, [offers, search, catFilter, statusFilter]);
+
+  // Solo se dibuja una página; el resto sigue disponible para buscar/filtrar
+  // y para las operaciones masivas (que usan `filteredOffers`, no este slice).
+  const visibleOffers = useMemo(
+    () => filteredOffers.slice(0, visibleCount),
+    [filteredOffers, visibleCount]
+  );
 
   function toggleSelect(id: string) {
     setSelected((prev) => {
@@ -1794,7 +1822,8 @@ export function MenuStudio({
               </p>
             ) : (
               <ProductsTable
-                offers={filteredOffers}
+                offers={visibleOffers}
+                allOffers={filteredOffers}
                 costByProduct={showCosts ? costByProduct : undefined}
                 showBuyCost={canEditCost}
                 autoMode={autoMode}
@@ -1808,6 +1837,23 @@ export function MenuStudio({
                 onDelete={deleteOffer}
                 onTogglePromoOnly={togglePromoOnly}
               />
+            )}
+            {filteredOffers.length > 0 && (
+              <div className="flex flex-col items-center gap-1.5 pt-2">
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  Mostrando {Math.min(visibleCount, filteredOffers.length)} de{" "}
+                  {filteredOffers.length} {itemLabelPlural}
+                </p>
+                {visibleCount < filteredOffers.length && (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((n) => n + CATALOG_PAGE)}
+                    className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-primary hover:bg-muted/50"
+                  >
+                    Ver {Math.min(CATALOG_PAGE, filteredOffers.length - visibleCount)} más
+                  </button>
+                )}
+              </div>
             )}
           </div>
 

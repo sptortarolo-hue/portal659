@@ -59,11 +59,12 @@ export async function GET(request: Request) {
       `SELECT combo_product_id, member_product_id, qty, position FROM combo_items WHERE vendor_id = $1 ORDER BY position ASC`,
       [vendor.id]
     );
-    const mrows = await queryMany<{ id: string; name: string; price: number; image_url: string | null }>(
-      `SELECT id, name, price, image_url FROM products WHERE vendor_id = $1`,
-      [vendor.id]
+    // El índice de miembros sale de la MISMA query de productos (arriba): con
+    // catálogos grandes esta segunda pasada completa por el vendor duplicaba
+    // el barrido de la tabla en cada carga del panel.
+    const prodById = new Map(
+      (offers || []).map((p) => [String(p.id), { id: String(p.id), name: String(p.name), price: Number(p.price), image_url: p.image_url != null ? String(p.image_url) : null }])
     );
-    const prodById = new Map((mrows || []).map((p) => [String(p.id), p]));
     for (const c of crows || []) {
       const cp = String(c.combo_product_id);
       const m = prodById.get(String(c.member_product_id));

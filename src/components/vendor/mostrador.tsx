@@ -1667,9 +1667,11 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   }
 
   // ── Pesaje con la barra espaciadora (manos libres) ────────────────────────
-  // Con el foco en el input de kilos de una línea, la barra pesa ESA línea;
-  // sin campo enfocado abre el modal de pesaje (código + balanza en vivo).
-  // Nunca pisa campos de texto ni botones, y no estorba al escáner.
+  // Desde CUALQUIER lado (buscador, cliente,
+  // monto, kilos, grilla…) la barra abre el modal de pesaje. Vale en la vista
+  // clásica y en POS. Las únicas excepciones son los campos donde el espacio
+  // SÍ escribe (nombre del cliente, dirección, notas, referencias) y los
+  // overlays abiertos, para no perder datos al tipear.
   const scaleShortcutRef = useRef({ reading: false, read: (key: string) => {} });
   scaleShortcutRef.current.reading = scaleReading;
   scaleShortcutRef.current.read = readScaleInto;
@@ -1682,24 +1684,13 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       const st = scaleShortcutRef.current;
       if (st.reading) return; // ya hay una lectura en curso: no apilar
       const t = e.target as HTMLElement | null;
-      // Caso 1: foco en el input de kilos → pesa esa línea. La barra en un
-      // input numérico no escribe nada, así que no se pierde funcionalidad.
-      if (t instanceof HTMLInputElement && t.hasAttribute("data-kg-line")) {
-        e.preventDefault();
-        st.read(t.dataset.kgLine || "");
-        return;
-      }
-      const tag = t?.tagName;
+      // Campos de texto libre: la barra tiene que escribir el espacio.
       if (
-        tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" ||
-        tag === "BUTTON" || tag === "A" || t?.isContentEditable
+        (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) &&
+        t.getAttribute("data-space-writes") === "1"
       ) {
-        // En un campo o botón la barra ya tiene su función nativa.
         return;
       }
-      // Caso 2: sin campo enfocado y sin overlay: abre el modal de pesaje para
-      // cargar un código. Para repesar una línea ya agregada se usa el botón
-      // "Pesar" de esa fila (o el espacio con el foco en su input de kilos).
       if (document.querySelector("div.fixed.inset-0")) return;
       e.preventDefault();
       setWeighOpen(true);
@@ -2968,6 +2959,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
                   placeholder="Nombre del cliente (opcional)"
+                  data-space-writes="1"
                   className="flex-1 min-w-0 h-9 px-3 text-xs rounded-lg border border-input bg-background"
                 />
                 {(customerName.trim() || customerPhone.trim()) && (
@@ -2985,6 +2977,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
+                data-space-writes="1"
                 placeholder={isRetail ? "📝 Notas de la venta (ej: bolsa extra, envolver para regalo)" : "📝 Instrucciones especiales (ej: sin cebolla, extra picante, cortar al medio)"}
                 className="w-full h-9 px-3 text-xs rounded-lg border border-input bg-background"
               />
@@ -3042,6 +3035,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                     value={customerAddress}
                     onChange={(e) => setCustomerAddress(e.target.value)}
                     placeholder="Dirección de entrega"
+                    data-space-writes="1"
                     className="w-full h-9 px-3 text-xs rounded-lg border border-input bg-background"
                   />
                   <input
@@ -3049,6 +3043,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                     value={posReferences}
                     onChange={(e) => setPosReferences(e.target.value)}
                     placeholder="Referencias (opcional: casa verde, portón…)"
+                    data-space-writes="1"
                     className="w-full h-9 px-3 text-xs rounded-lg border border-input bg-background"
                   />
                 </>

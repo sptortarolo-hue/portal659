@@ -49,6 +49,18 @@ function boolVal(v: unknown): boolean | null {
   return null;
 }
 
+/**
+ * Booleano que PRESERVA el null cuando la celda está vacía.
+ * Así el UPDATE solo toca la columna si el usuario escribió algo explícito:
+ * si dejó la celda en blanco, el valor anterior en la DB se mantiene.
+ * Sin esto, una celda vacía pisaba `stock_control` (y las demás booleanas)
+ * con `false`, perdiendo el cambio que sí había hecho en otra columna.
+ */
+function boolOrNull(v: unknown): boolean | null {
+  if (v === "" || v == null || String(v).trim() === "") return null;
+  return boolVal(v);
+}
+
 function numVal(v: unknown): number | null {
   if (v === "" || v == null) return null;
   const n = Number(String(v).replace(/[^\d.,-]/g, "").replace(",", "."));
@@ -174,27 +186,27 @@ export async function POST(request: Request) {
         return "product";
       })(),
       promo_price: numVal(col(r, "precio_promo", "promo_price")),
-      promo_only: boolVal(col(r, "promo_solo", "promo_only")) === true,
+      promo_only: boolOrNull(col(r, "promo_solo", "promo_only")),
       currency: String(col(r, "moneda", "currency") || "").trim() || "ARS",
-      available: boolVal(col(r, "disponible", "available")) !== false,
-      featured_today: boolVal(col(r, "destacado_hoy", "featured_today")) === true,
-      online_available: boolVal(col(r, "venta_online", "online_available")) !== false,
-      requires_prep: boolVal(col(r, "requiere_preparacion", "requires_prep")) === true,
-      cash_discount_excluded: boolVal(col(r, "excluido_descuento_efectivo", "cash_discount_excluded")) === true,
-      stock_control: boolVal(col(r, "controlar_stock", "stock_control")) === true,
+      available: boolOrNull(col(r, "disponible", "available")),
+      featured_today: boolOrNull(col(r, "destacado_hoy", "featured_today")),
+      online_available: boolOrNull(col(r, "venta_online", "online_available")),
+      requires_prep: boolOrNull(col(r, "requiere_preparacion", "requires_prep")),
+      cash_discount_excluded: boolOrNull(col(r, "excluido_descuento_efectivo", "cash_discount_excluded")),
+      stock_control: boolOrNull(col(r, "controlar_stock", "stock_control")),
       stock: numVal(col(r, "stock")),
       stock_low_threshold: numVal(col(r, "umbral_bajo_stock", "stock_low_threshold")),
       cost_last: numVal(col(r, "costo_ultimo", "cost_last")),
       expires_at: String(col(r, "vencimiento", "expires_at") || "").trim() || null,
       unit: String(col(r, "unidad", "unit") || "").trim() || "unidad",
       pack_size: numVal(col(r, "pack_size")),
-      count_pack: boolVal(col(r, "count_pack")) === true,
+      count_pack: boolOrNull(col(r, "count_pack")),
       package_price: numVal(col(r, "package_price")),
       weight_step_kg: numVal(col(r, "weight_step_kg")),
       weight_min_kg: numVal(col(r, "weight_min_kg")),
-      has_variants: boolVal(col(r, "tiene_variantes", "has_variants")) === true,
+      has_variants: boolOrNull(col(r, "tiene_variantes", "has_variants")),
       size_guide: String(col(r, "guia_talles", "size_guide") || "").trim() || null,
-      is_combo: boolVal(col(r, "es_combo", "is_combo")) === true,
+      is_combo: boolOrNull(col(r, "es_combo", "is_combo")),
       combo_items_str: String(col(r, "combo_items", "combo_items_str") || "").trim(),
       scale_plu: String(col(r, "scale_plu") || "").trim() || null,
       image_url: String(col(r, "imagen_principal", "image_url") || "").trim() || null,
@@ -323,35 +335,38 @@ export async function POST(request: Request) {
       }
 
       if (p.existing) {
-        // UPDATE
+        // UPDATE — solo se tocan las columnas donde el usuario escribió algo
+        // explícito. Una celda vacía (null) NO pisa el valor anterior: así se
+        // puede bajar el Excel, cambiar una sola columna y volver a subirlo sin
+        // perder el resto de los datos (comportamiento "update parcial").
         addField("price", price, true);
         addField("category", d.category, true);
         addField("description", d.description, true);
-        addField("available", d.available, true);
-        addField("featured_today", d.featured_today, hasFeatured);
-        addField("online_available", d.online_available, hasOnlineAvail);
-        addField("requires_prep", d.requires_prep, hasRequiresPrep);
-        addField("cash_discount_excluded", d.cash_discount_excluded, hasCashExcl);
-        addField("stock_control", d.stock_control, hasStockControl);
-        addField("stock", d.stock, hasStockControl);
-        addField("stock_low_threshold", d.stock_low_threshold, hasStockLow);
+        if (d.available != null) addField("available", d.available, true);
+        if (d.featured_today != null) addField("featured_today", d.featured_today, hasFeatured);
+        if (d.online_available != null) addField("online_available", d.online_available, hasOnlineAvail);
+        if (d.requires_prep != null) addField("requires_prep", d.requires_prep, hasRequiresPrep);
+        if (d.cash_discount_excluded != null) addField("cash_discount_excluded", d.cash_discount_excluded, hasCashExcl);
+        if (d.stock_control != null) addField("stock_control", d.stock_control, hasStockControl);
+        if (d.stock != null) addField("stock", d.stock, hasStockControl);
+        if (d.stock_low_threshold != null) addField("stock_low_threshold", d.stock_low_threshold, hasStockLow);
         if (hasCostLast && d.cost_last != null) addField("cost_last", d.cost_last, true);
-        addField("expires_at", d.expires_at, hasExpires);
-        addField("unit", d.unit, hasUnit);
-        addField("pack_size", d.pack_size, hasPackSize);
-        addField("count_pack", d.count_pack, hasCountPack);
-        addField("package_price", d.package_price, hasPackagePrice);
-        addField("weight_step_kg", d.weight_step_kg, hasWeightStep);
-        addField("weight_min_kg", d.weight_min_kg, hasWeightMin);
-        addField("has_variants", d.has_variants, hasHasVariants);
-        addField("size_guide", d.size_guide, hasSizeGuide);
-        addField("scale_plu", d.scale_plu, hasScalePlu);
-        addField("supplier_id", supplierId, hasSupplier);
-        addField("margin_list_id", marginListId, hasMarginList);
-        addField("image_url", d.image_url, hasImage);
+        if (d.expires_at != null) addField("expires_at", d.expires_at, hasExpires);
+        if (d.unit != null) addField("unit", d.unit, hasUnit);
+        if (d.pack_size != null) addField("pack_size", d.pack_size, hasPackSize);
+        if (d.count_pack != null) addField("count_pack", d.count_pack, hasCountPack);
+        if (d.package_price != null) addField("package_price", d.package_price, hasPackagePrice);
+        if (d.weight_step_kg != null) addField("weight_step_kg", d.weight_step_kg, hasWeightStep);
+        if (d.weight_min_kg != null) addField("weight_min_kg", d.weight_min_kg, hasWeightMin);
+        if (d.has_variants != null) addField("has_variants", d.has_variants, hasHasVariants);
+        if (d.size_guide != null) addField("size_guide", d.size_guide, hasSizeGuide);
+        if (d.scale_plu != null) addField("scale_plu", d.scale_plu, hasScalePlu);
+        if (supplierId != null) addField("supplier_id", supplierId, hasSupplier);
+        if (marginListId != null) addField("margin_list_id", marginListId, hasMarginList);
+        if (d.image_url != null) addField("image_url", d.image_url, hasImage);
         if (hasSku && d.sku) addField("sku", d.sku, true);
-        if (hasPromoOnly) addField("promo_only", d.promo_only, true);
-        addField("promo_price", d.promo_price, true);
+        if (hasPromoOnly && d.promo_only != null) addField("promo_only", d.promo_only, true);
+        if (d.promo_price != null) addField("promo_price", d.promo_price, true);
         if (hasComboItems && d.is_combo) {
           // combo_items handled separately below
         }
@@ -362,33 +377,38 @@ export async function POST(request: Request) {
         }
         updated++;
       } else {
-        // INSERT
+        // INSERT — los null se resuelven a defaults sanos (producto nuevo).
         const cols = ["vendor_id", "name", "description", "price", "currency", "category", "neighborhood", "type", "available", "featured_today"];
-        const vals: unknown[] = [vendor.id, name, d.description, price, d.currency, d.category, fullVendor?.neighborhood || null, d.type, d.available, d.featured_today];
-        // Add optional columns
+        const vals: unknown[] = [
+          vendor.id, name, d.description, price, d.currency, d.category,
+          fullVendor?.neighborhood || null, d.type,
+          d.available ?? true,        // disponible por default
+          d.featured_today ?? false,
+        ];
+        // Add optional columns (booleanas resuelven null → false salvo available/online)
         const extraCols: [string, unknown, boolean][] = [
           ["sku", d.sku, hasSku],
           ["stock", d.stock, hasStockControl],
-          ["stock_control", d.stock_control, hasStockControl],
+          ["stock_control", d.stock_control ?? false, hasStockControl],
           ["stock_low_threshold", d.stock_low_threshold, hasStockLow],
           ["cost_last", d.cost_last, hasCostLast],
           ["expires_at", d.expires_at, hasExpires],
           ["unit", d.unit, hasUnit],
           ["pack_size", d.pack_size, hasPackSize],
-          ["count_pack", d.count_pack, hasCountPack],
+          ["count_pack", d.count_pack ?? false, hasCountPack],
           ["package_price", d.package_price, hasPackagePrice],
           ["weight_step_kg", d.weight_step_kg, hasWeightStep],
           ["weight_min_kg", d.weight_min_kg, hasWeightMin],
-          ["has_variants", d.has_variants, hasHasVariants],
+          ["has_variants", d.has_variants ?? false, hasHasVariants],
           ["size_guide", d.size_guide, hasSizeGuide],
           ["scale_plu", d.scale_plu, hasScalePlu],
           ["supplier_id", supplierId, hasSupplier],
           ["margin_list_id", marginListId, hasMarginList],
           ["image_url", d.image_url, hasImage],
-          ["online_available", d.online_available, hasOnlineAvail],
-          ["requires_prep", d.requires_prep, hasRequiresPrep],
-          ["cash_discount_excluded", d.cash_discount_excluded, hasCashExcl],
-          ["promo_only", d.promo_only, hasPromoOnly],
+          ["online_available", d.online_available ?? true, hasOnlineAvail],
+          ["requires_prep", d.requires_prep ?? false, hasRequiresPrep],
+          ["cash_discount_excluded", d.cash_discount_excluded ?? false, hasCashExcl],
+          ["promo_only", d.promo_only ?? false, hasPromoOnly],
           ["promo_price", d.promo_price, true],
         ];
         for (const [col, val, exists] of extraCols) {

@@ -3,14 +3,16 @@
 /**
  * WeighModal — pesaje manos libres del Mostrador POS.
  *
- * Disparador: barra espaciadora sin campo enfocado (o el botón ⚖️).
- * Flujo (patrón Square / Toast / Fudo): código → producto → balanza en vivo →
- * peso estable → Enter agrega la línea por kilo a la cuenta.
+ * Disparador: barra espaciadora desde cualquier lado (o el botón ⚖️).
+ * Flujo (patrón Square / Toast / Fudo): al abrir se activa la balanza
+ * (lectura continua en vivo), el cajero digita el código del producto mientras
+ * pesa, y la pantalla muestra peso, descripción e importe (kg × $/kg). Un
+ * último Enter incorpora la línea por kilo a la cuenta.
  *
- * La balanza se lee con `watchScale` (lectura continua, reutiliza el puerto
- * recordado y los parámetros por comercio). El peso estable se detecta igual
- * que en el emisor de etiquetas: 1,5 s sin variación > 6 g. Se exige vaciar la
- * balanza entre productos (kg > 0,05) para no cobrar peso sobrante.
+ * La balanza se lee con `watchScale` (reutiliza el puerto recordado y los
+ * parámetros por comercio). El peso estable se detecta igual que en el emisor
+ * de etiquetas: 1,5 s sin variación > 6 g. Se exige vaciar la balanza entre
+ * productos: lecturas ≤ 50 g se descartan (patrón Toast) y no habilitan Enter.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/ui/modal";
@@ -42,6 +44,9 @@ const fmtKg = (kg: number) =>
 const fmtMoney = (n: number) =>
   n.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+/** Lecturas por debajo de este peso se descartan (peso sobrante). */
+const MIN_KG = 0.05;
+
 export function WeighModal({
   open,
   vendorId,
@@ -65,6 +70,8 @@ export function WeighModal({
   onClose: () => void;
 }) {
   const [code, setCode] = useState("");
+  /** Código que resolvió el producto actual (para re-resolver si se cambia). */
+  const [savedCode, setSavedCode] = useState("");
   const [product, setProduct] = useState<WeighProduct | null>(null);
   const [kgLive, setKgLive] = useState<number | null>(null);
   const [stableKg, setStableKg] = useState<number | null>(null);
@@ -74,6 +81,7 @@ export function WeighModal({
   const stableRef = useRef<{ kg: number; since: number } | null>(null);
   const watchRef = useRef<WatchHandle | null>(null);
   const codeRef = useRef<HTMLInputElement>(null);
+  const manualRef = useRef<HTMLInputElement>(null);
 
   const stopWatch = useCallback(() => {
     watchRef.current?.stop();
@@ -84,6 +92,7 @@ export function WeighModal({
   const reset = useCallback(() => {
     stopWatch();
     setCode("");
+    setSavedCode("");
     setProduct(null);
     setKgLive(null);
     setStableKg(null);
@@ -97,21 +106,12 @@ export function WeighModal({
     onClose();
   }, [reset, onClose]);
 
-  useEffect(() => {
-    if (open) {
-      reset();
-      requestAnimationFrame(() => codeRef.current?.focus());
-    } else {
-      stopWatch();
-    }
-  }, [open, reset, stopWatch]);
-
-  // Peso estable: 1,5 s sin variación > 6 g. Descarta lecturas < 50 g
+  // Peso estable: 1,5 s sin variación > 6 g. Descarta lecturas ≤ 50 g
   // (peso sobrante del producto anterior) como hace Toast.
   const onKgReading = useCallback((kg: number | null) => {
     setKgLive(kg);
     const now = Date.now();
-    if (kg == null || kg <= 0.05) {
+    if (kg == null || kg <= MIN_KG) {
       stableRef.current = null;
       setStableKg(null);
       return;
@@ -126,7 +126,7 @@ export function WeighModal({
     if (now - prev.since >= 1500) setStableKg(rounded);
   }, []);
 
-  const startWatch = useCallback(async () => {
+  const startWatchOnOpen = useCallback(async () => {
     if (!isWebSerialSupported()) {
       setScaleState("error");
       setMsg("Este navegador no soporta balanza directa. Usá Chrome en PC o cargá el peso a mano.");
@@ -158,6 +158,19 @@ export function WeighModal({
     }
   }, [vendorId, onKgReading]);
 
+  // Al abrir: limpiar, enfocar el código y ACTIVAR la balanza (se pesa mientras
+  // se digita el código). Dependencias a propósito: solo reacciona a `open`.
+  useEffect(() => {
+    if (open) {
+      reset();
+      void startWatchOnOpen();
+      requestAnimationFrame(() => codeRef.current?.focus());
+    } else {
+      stopWatch();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
   const resolve = useCallback(() => {
     const q = code.trim().toLowerCase();
     if (!q) {
@@ -178,11 +191,11 @@ export function WeighModal({
       onClose();
       return;
     }
-    reset();
     setProduct(p);
+    setSavedCode(q);
     setCode("");
-    void startWatch();
-  }, [code, resolveCode, onNotice, onAddUnit, onClose, reset, startWatch]);
+    setMsg(null);
+  }, [code, resolveCode, onNotice, onAddUnit, onClose]);
 
   const parsedManual = manualKg.trim()
     ? Number(manualKg.trim().replace(",", "."))
@@ -197,7 +210,7 @@ export function WeighModal({
     stableKg != null && kgLive != null && Math.abs(stableKg - kgLive) <= 0.006;
   const canAdd =
     !!product &&
-    effectiveKg > 0.05 &&
+    effectiveKg > MIN_KG &&
     (fromScale ? scaleReady : isValidWeight(effectiveKg, rules));
 
   const submit = useCallback(() => {
@@ -211,12 +224,51 @@ export function WeighModal({
     if (e.nativeEvent.isComposing) return;
     if (e.key !== "Enter") return;
     e.preventDefault();
-    if (!product) resolve();
-    else submit();
+    const q = code.trim().toLowerCase();
+    // Con un producto ya resuelto: Enter agrega (salvo que se haya cambiado el
+    // código, en cuyo caso vuelve a resolver).
+    if (product && (!q || q === savedCode)) {
+      if (canAdd) {
+        submit();
+        return;
+      }
+      setMsg(
+        fromScale
+          ? effectiveKg > MIN_KG
+            ? "Esperá a que el peso se estabilice (1,5 s)."
+            : "Falta el peso: poné el producto en la balanza (o cargalo a mano)."
+          : manualRuleError || "Cargá un peso válido."
+      );
+      return;
+    }
+    resolve();
   };
 
   const unitPrice = product ? priceOf(product) : 0;
   const total = effectiveKg > 0 ? Math.round(effectiveKg * unitPrice * 100) / 100 : 0;
+  const leftover = fromScale && kgLive != null && kgLive > 0 && kgLive <= MIN_KG;
+
+  const statusText = !fromScale
+    ? manualInvalid
+      ? "Peso inválido"
+      : manualRuleError || "Peso cargado a mano"
+    : leftover
+      ? "Quite el producto de la balanza antes de pesar"
+      : scaleReady
+        ? "Peso estable — Enter para agregar"
+        : scaleState === "connecting"
+          ? "Conectando la balanza…"
+          : scaleState === "error"
+            ? "Balanza con error — cargá el peso a mano"
+            : "Poné el producto en la balanza (esperá 1,5 s)";
+
+  const statusTone =
+    (!fromScale && (manualInvalid || manualRuleError)) ||
+    (fromScale && (scaleState === "error" || leftover))
+      ? "danger"
+      : fromScale && scaleReady
+        ? "success"
+        : "warning";
 
   return (
     <Modal
@@ -235,94 +287,100 @@ export function WeighModal({
       }
     >
       <div className="space-y-4">
-        {!product ? (
-          <>
-            <label className="block text-xs font-medium text-muted-foreground" htmlFor="weigh-code">
-              Código del producto (PLU / SKU)
-            </label>
-            <input
-              id="weigh-code"
-              ref={codeRef}
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              onKeyDown={onInputKeyDown}
-              inputMode="numeric"
-              placeholder="Ej: 1234"
-              className="h-12 w-full rounded-xl border border-input bg-background px-4 text-lg tabular-nums"
-            />
-            <p className="text-xs text-muted-foreground">
+        {/* Código: siempre arriba, con autofoco (acepta el lector USB). */}
+        <div>
+          <label className="block text-xs font-medium text-muted-foreground" htmlFor="weigh-code">
+            Código del producto (PLU / SKU)
+          </label>
+          <input
+            id="weigh-code"
+            ref={codeRef}
+            value={code}
+            onChange={(e) => {
+              setCode(e.target.value);
+              if (msg) setMsg(null);
+            }}
+            onKeyDown={onInputKeyDown}
+            inputMode="numeric"
+            placeholder="Ej: 1234"
+            className="h-12 w-full rounded-xl border border-input bg-background px-4 text-lg tabular-nums"
+          />
+          {!product && (
+            <p className="mt-1 text-xs text-muted-foreground">
               Escribí el código y apretá Enter. También podés leerlo con la pistola.
             </p>
-          </>
-        ) : (
-          <>
-            <div className="rounded-xl border border-border bg-muted/40 px-4 py-3">
-              <p className="text-sm font-semibold">{product.name}</p>
-              <p className="text-xs text-muted-foreground">
-                ${fmtMoney(unitPrice)} el kilo
-              </p>
-            </div>
+          )}
+        </div>
 
-            <div className="rounded-xl border border-border bg-background px-4 py-4 text-center">
-              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Peso</p>
-              <p className="font-display text-4xl font-bold tabular-nums">{fmtKg(effectiveKg)} <span className="text-xl">kg</span></p>
+        {/* Descripción + precio por kilo (aparece al resolver el código). */}
+        {product && (
+          <div className="rounded-xl border border-border bg-muted/40 px-4 py-3">
+            <p className="text-sm font-semibold">{product.name}</p>
+            <p className="text-xs text-muted-foreground">${fmtMoney(unitPrice)} el kilo</p>
+          </div>
+        )}
+
+        {/* Peso en vivo + importe. */}
+        <div className="rounded-xl border border-border bg-background px-4 py-4 text-center">
+          <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Peso</p>
+          <p className="font-display text-4xl font-bold tabular-nums">
+            {fmtKg(effectiveKg)} <span className="text-xl">kg</span>
+          </p>
+          {product ? (
+            <>
               <p className="mt-1 text-xs text-muted-foreground">
                 ${fmtMoney(unitPrice)} × {fmtKg(effectiveKg)} kg
               </p>
               <p className="mt-2 font-display text-2xl font-bold tabular-nums text-primary">
                 ${fmtMoney(total)}
               </p>
-            </div>
+            </>
+          ) : (
+            <p className="mt-1 text-xs text-muted-foreground">Pesá mientras digitás el código</p>
+          )}
+        </div>
 
-            <div className="flex items-center gap-2">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  fromScale && scaleReady
-                    ? "bg-[var(--ts-success)]"
-                    : scaleState === "error" || manualRuleError || manualInvalid
-                      ? "bg-[var(--ts-danger)]"
-                      : "bg-[var(--ts-warning)]"
-                }`}
-              />
-              <span className="text-xs text-muted-foreground">
-                {fromScale
-                  ? scaleReady
-                    ? "Peso estable — listo para agregar"
-                    : scaleState === "connecting"
-                      ? "Conectando la balanza…"
-                      : scaleState === "error"
-                        ? "Balanza con error — cargá el peso a mano"
-                        : "Poné el producto en la balanza (esperá 1,5 s)"
-                  : manualInvalid
-                    ? "Peso inválido"
-                    : manualRuleError || "Peso cargado a mano"}
-              </span>
-            </div>
+        {/* Estado de la balanza. */}
+        <div className="flex items-center gap-2">
+          <span
+            className={`h-2 w-2 rounded-full ${
+              statusTone === "success"
+                ? "bg-[var(--ts-success)]"
+                : statusTone === "danger"
+                  ? "bg-[var(--ts-danger)]"
+                  : "bg-[var(--ts-warning)]"
+            }`}
+          />
+          <span className="text-xs text-muted-foreground">{statusText}</span>
+        </div>
 
-            <div className="border-t border-border pt-3">
-              <label className="block text-xs font-medium text-muted-foreground" htmlFor="weigh-manual">
-                ¿Sin balanza? Cargá el peso a mano
-              </label>
-              <div className="mt-1 flex gap-2">
-                <input
-                  id="weigh-manual"
-                  value={manualKg}
-                  onChange={(e) => setManualKg(e.target.value)}
-                  onKeyDown={onInputKeyDown}
-                  inputMode="decimal"
-                  placeholder="0,000"
-                  className="h-10 flex-1 rounded-xl border border-input bg-background px-3 tabular-nums"
-                />
-                {manualKg && (
-                  <Button variant="ghost" onClick={() => setManualKg("")}>Usar balanza</Button>
-                )}
-              </div>
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                Si usás envase, tará la balanza antes de pesar.
-              </p>
-            </div>
-          </>
-        )}
+        {/* Peso a mano cuando no hay balanza. */}
+        <div className="border-t border-border pt-3">
+          <label className="block text-xs font-medium text-muted-foreground" htmlFor="weigh-manual">
+            ¿Sin balanza? Cargá el peso a mano
+          </label>
+          <div className="mt-1 flex gap-2">
+            <input
+              id="weigh-manual"
+              ref={manualRef}
+              value={manualKg}
+              onChange={(e) => {
+                setManualKg(e.target.value);
+                if (msg) setMsg(null);
+              }}
+              onKeyDown={onInputKeyDown}
+              inputMode="decimal"
+              placeholder="0,000"
+              className="h-10 flex-1 rounded-xl border border-input bg-background px-3 tabular-nums"
+            />
+            {manualKg && (
+              <Button variant="ghost" onClick={() => setManualKg("")}>Usar balanza</Button>
+            )}
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Si usás envase, tará la balanza antes de pesar.
+          </p>
+        </div>
 
         {msg && (
           <p className="rounded-lg bg-[var(--ts-warning)]/10 px-3 py-2 text-xs text-[var(--ts-warning)]">

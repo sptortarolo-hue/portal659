@@ -25,6 +25,7 @@ import {
   Shield,
   Coins,
   MessageCircleQuestion,
+  Sparkles,
 } from "lucide-react";
 import { PanelUiSwitch } from "@/components/panel-ui/panel-ui-switch";
 
@@ -39,6 +40,7 @@ const NAV_ITEMS = [
   { href: "/admin/solicitudes", label: "Solicitudes de plan", short: "Escalamiento", icon: Tag },
   { href: "/admin/ia", label: "Costos de IA", short: "IA", icon: Coins },
   { href: "/admin/comercios", label: "Comercios", short: "Comercios", icon: Store },
+  { href: "/admin/promocion", label: "Promoción", short: "Promo", icon: Sparkles },
   { href: "/admin/suscripciones", label: "Suscripciones", short: "Suscrip.", icon: CreditCard },
   { href: "/admin/usuarios", label: "Usuarios", short: "Usuarios", icon: Users },
   { href: "/admin/resenas", label: "Reseñas", short: "Reseñas", icon: Star },

@@ -1,0 +1,304 @@
+import { ImageResponse } from "next/og";
+import type { ReactElement } from "react";
+import { queryMany } from "@/lib/db";
+import { getSiteUrl } from "@/lib/site-url";
+import { promoMoney } from "@/lib/promo";
+import { loadImageBuffer, toJpegDataUri } from "@/lib/share-image";
+import { KIND_SHORT, PROMO_KINDS, isPromoKind, type PromoKind } from "@/lib/promocion";
+import { DEFAULT_ZONE, ZONES } from "@/lib/config";
+import { catalogPublicFor } from "@/lib/plans";
+import type { Plan } from "@/types/database";
+
+export const runtime = "nodejs";
+
+const W = 1200;
+const H = 630;
+const FONT = "system-ui, sans-serif";
+/** Fotos que entran en la grilla (2x2). */
+const PHOTO_SLOTS = 4;
+
+type CardProduct = {
+  id: string;
+  name: string;
+  price: number;
+  promo_price: number | null;
+  image_url: string | null;
+  store_name: string;
+  visibility: string | null;
+  visible: boolean | null;
+  vertical: string | null;
+  plan_id: string | null;
+  plan_status: string | null;
+  plan_expires_at: string | null;
+  trial_ends_at: string | null;
+};
+
+/**
+ * Tarjeta og:image de la lista compartida (/promocion#seccion). Compone
+ * hasta 4 fotos de productos elegidos + el título de la lista. Cache 1h en
+ * el edge: la URL viene versionada (?v=) por la página pública, así que al
+ * cambiar la selección WhatsApp baja la tarjeta nueva.
+ *
+ * Tolera la migración sin aplicar (tabla ausente → tarjeta institucional).
+ */
+async function ogJpeg(element: ReactElement): Promise<Response> {
+  const res = new ImageResponse(element, { width: W, height: H });
+  const png = Buffer.from(await res.arrayBuffer());
+  const sharp = (await import("sharp")).default;
+  const jpeg = await sharp(png)
+    .flatten({ background: "#111111" })
+    .jpeg({ quality: 82, mozjpeg: true })
+    .toBuffer();
+  return new Response(new Uint8Array(jpeg), {
+    headers: {
+      "Content-Type": "image/jpeg",
+      "Cache-Control": "public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400",
+    },
+  });
+}
+
+async function resolvePhoto(url: string | null, size: number): Promise<string | null> {
+  if (!url) return null;
+  const img = await loadImageBuffer(url, 8000);
+  if (!img) return null;
+  return toJpegDataUri(img.buf, { width: size, height: size, fit: "cover", smart: true });
+}
+
+/** Tarjeta de respaldo (sin productos / error de render): nunca falla la preview. */
+function fallbackCard(kind: PromoKind, zoneName: string, domain: string): ReactElement {
+  return (
+    <div
+      style={{
+        width: W,
+        height: H,
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "center",
+        alignItems: "flex-start",
+        padding: "48px 56px",
+        background: "linear-gradient(135deg, #1a2e05 0%, #3f6212 55%, #65a30d 100%)",
+        position: "relative",
+        fontFamily: FONT,
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          background: "#ffffff",
+          color: "#3f6212",
+          fontSize: 26,
+          fontWeight: 800,
+          padding: "10px 26px",
+          borderRadius: 999,
+        }}
+      >
+        PORTAL 659
+      </div>
+      <div style={{ fontSize: 52, fontWeight: 800, color: "#ffffff", marginTop: 16 }}>
+        {KIND_SHORT[kind]}
+      </div>
+      <div style={{ fontSize: 24, color: "rgba(255,255,255,0.9)", marginTop: 10 }}>
+        {zoneName} · {domain} · 0% comisión
+      </div>
+    </div>
+  );
+}
+
+export async function GET(request: Request) {
+  const params = new URL(request.url).searchParams;
+  const zone = ZONES.some((z) => z.slug === params.get("zona")) ? String(params.get("zona")) : DEFAULT_ZONE.slug;
+  const zoneName = ZONES.find((z) => z.slug === zone)?.name || DEFAULT_ZONE.name;
+  const siteUrl = getSiteUrl();
+  const domain = siteUrl.replace(/^https?:\/\//, "").replace(/\/$/, "");
+
+  // Una sola query: filas activas de la zona con su tipo, ya ordenadas.
+  const grouped: Record<PromoKind, CardProduct[]> = { destacado: [], mas_vendido: [], recomendado: [] };
+  try {
+    let plans: Plan[] = [];
+    try {
+      plans = await queryMany<Plan>(`SELECT * FROM plans`);
+    } catch {
+      plans = [];
+    }
+    const kinded = await queryMany<CardProduct & { kind: string }>(
+      `SELECT pp.kind, p.id, p.name, (p.price)::float8 AS price, (p.promo_price)::float8 AS promo_price,
+              p.image_url, p.available,
+              v.store_name, v.visibility, v.visible, v.vertical,
+              v.plan_id, v.plan_status, v.plan_expires_at, v.trial_ends_at
+         FROM portal_promoted_products pp
+         JOIN products p ON p.id = pp.product_id
+         JOIN vendors v ON v.id = pp.vendor_id
+        WHERE pp.zone = $1 AND pp.active = true AND p.available = true
+        ORDER BY pp.kind, pp.position ASC`,
+      [zone]
+    );
+    for (const r of kinded || []) {
+      if (!isPromoKind(r.kind)) continue;
+      // Mismo gate que la página pública: comercio público con catálogo
+      // publicado (un gratuito vidriera no aparece ni en la tarjeta).
+      const isPublicListing = r.visibility === "public" || (r.visibility == null && r.visible !== false);
+      if (!isPublicListing) continue;
+      if (
+        !catalogPublicFor(
+          {
+            vertical: r.vertical as any,
+            plan_id: r.plan_id,
+            plan_status: r.plan_status as any,
+            plan_expires_at: r.plan_expires_at,
+            trial_ends_at: r.trial_ends_at,
+            visible: true,
+          },
+          plans || []
+        )
+      ) {
+        continue;
+      }
+      grouped[r.kind].push(r);
+    }
+  } catch {
+    /* sin migración: mapa vacío → tarjeta institucional */
+  }
+
+  // Lista pedida o, si no viene, la que tenga más productos.
+  const wanted = isPromoKind(params.get("tipo")) ? (params.get("tipo") as PromoKind) : null;
+  const kind: PromoKind =
+    wanted ?? ([...PROMO_KINDS].sort((a, b) => grouped[b].length - grouped[a].length)[0] as PromoKind);
+  const items = grouped[kind].slice(0, PHOTO_SLOTS);
+
+  if (items.length === 0) {
+    return await ogJpeg(fallbackCard(kind, zoneName, domain));
+  }
+
+  const priceOf = (p: CardProduct) => {
+    const promo = p.promo_price != null && Number(p.promo_price) > 0 && Number(p.promo_price) < p.price ? Number(p.promo_price) : null;
+    return promoMoney(promo ?? p.price);
+  };
+
+  const photos = await Promise.all(items.map((p) => resolvePhoto(p.image_url, 320)));
+  const lines = items.slice(0, 3).map((p) => `• ${p.name} — ${priceOf(p)} (${p.store_name})`);
+
+  try {
+    const withPhotos = items.map((p, i) => ({ p, src: photos[i] })).filter((x) => !!x.src);
+    return await ogJpeg(
+      <div
+        style={{
+          width: W,
+          height: H,
+          display: "flex",
+          flexDirection: "row",
+          position: "relative",
+          background: "linear-gradient(120deg, #1a2e05 0%, #3f6212 55%, #65a30d 100%)",
+          fontFamily: FONT,
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: 900,
+            top: -150,
+            width: 420,
+            height: 420,
+            borderRadius: 999,
+            background: "rgba(255,255,255,0.07)",
+          }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            left: -120,
+            top: 420,
+            width: 300,
+            height: 300,
+            borderRadius: 999,
+            background: "rgba(0,0,0,0.12)",
+          }}
+        />
+        <div
+          style={{
+            position: "relative",
+            width: withPhotos.length > 0 ? 640 : W,
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "center",
+            alignItems: "flex-start",
+            padding: "48px 24px 48px 56px",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              background: "#ffffff",
+              color: "#3f6212",
+              fontSize: 26,
+              fontWeight: 800,
+              padding: "10px 26px",
+              borderRadius: 999,
+            }}
+          >
+            {zoneName.toUpperCase()} · 0% COMISIÓN
+          </div>
+          <div
+            style={{
+              fontSize: withPhotos.length > 0 ? 46 : 54,
+              fontWeight: 800,
+              color: "#ffffff",
+              marginTop: 14,
+              maxWidth: 560,
+              lineHeight: 1.08,
+            }}
+          >
+            {KIND_SHORT[kind]}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 18 }}>
+            {lines.map((l, i) => (
+              <div key={i} style={{ display: "flex", fontSize: 21, color: "rgba(255,255,255,0.92)", maxWidth: 540 }}>
+                {l}
+              </div>
+            ))}
+          </div>
+          <div
+            style={{
+              marginTop: 24,
+              display: "flex",
+              fontSize: 20,
+              fontWeight: 600,
+              background: "rgba(255,255,255,0.16)",
+              color: "#ffffff",
+              padding: "9px 18px",
+              borderRadius: 999,
+            }}
+          >
+            {domain}/promocion · Pedí directo al comercio
+          </div>
+        </div>
+        {withPhotos.length > 0 && (
+          <div
+            style={{
+              position: "relative",
+              flex: 1,
+              display: "flex",
+              flexWrap: "wrap",
+              alignContent: "center",
+              justifyContent: "center",
+              gap: 16,
+              padding: 48,
+            }}
+          >
+            {withPhotos.map(({ p, src }) => (
+              <img
+                key={p.id}
+                src={src as string}
+                width={252}
+                height={252}
+                style={{ borderRadius: 28, objectFit: "cover", border: "5px solid rgba(255,255,255,0.92)" }}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  } catch (err) {
+    console.error("[share-promocion] fallo render, usando fallback:", err);
+    return await ogJpeg(fallbackCard(kind, zoneName, domain));
+  }
+}

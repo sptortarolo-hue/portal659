@@ -121,7 +121,7 @@ export async function generateMetadata({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ preview?: string; dataOnly?: string }>;
+  searchParams: Promise<{ preview?: string; dataOnly?: string; oferta?: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
   const sp = await searchParams;
@@ -163,6 +163,36 @@ export async function generateMetadata({
   if (previewToken) shareQuery.set("preview", previewToken);
   const shareImage = `${siteUrl}/og/tienda/${slug}.jpg?${shareQuery.toString()}`;
 
+  // Link con producto (?oferta=<id>, el deep-link de la home y de la
+  // Promoción del barrio): la preview de WhatsApp muestra la tarjeta del
+  // PRODUCTO (/og/producto/<id>.jpg) en vez de la del local — con su foto,
+  // precio y promo. Si el id no es de este comercio o no está disponible,
+  // se queda la tarjeta de tienda (nunca se cae a una tarjeta vacía).
+  const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+  const ofertaId = typeof sp?.oferta === "string" && UUID_RE.test(sp.oferta) ? sp.oferta : null;
+  let ogImage = shareImage;
+  let ogTitle = title;
+  let ogDescription = description;
+  if (ofertaId) {
+    const p = await queryOne<{ id: string; name: string; price: number; promo_price: number | null; image_url: string | null }>(
+      `SELECT id, name, (price)::float8 AS price, (promo_price)::float8 AS promo_price, image_url
+         FROM products
+        WHERE id = $1 AND vendor_id = $2 AND available = true
+        LIMIT 1`,
+      [ofertaId, vendor.id]
+    ).catch(() => null);
+    if (p) {
+      // Huella de precio/promo/foto: si cambia algo, la URL cambia y
+      // WhatsApp vuelve a bajar la tarjeta (cachea POR URL).
+      const pv = shareVersionFor(p.image_url, `${p.price}|${p.promo_price ?? ""}`);
+      const pq = new URLSearchParams({ v: pv });
+      if (previewToken) pq.set("preview", previewToken);
+      ogImage = `${siteUrl}/og/producto/${p.id}.jpg?${pq.toString()}`;
+      ogTitle = `${p.name} — ${vendor.store_name} | Portal 659`;
+      ogDescription = `Pedí ${p.name} en ${vendor.store_name} por Portal 659 · 0% comisión`;
+    }
+  }
+
   const vis = vendor.visibility ?? (vendor.visible ? "public" : "hidden");
   return {
     title,
@@ -172,17 +202,17 @@ export async function generateMetadata({
     // Canonical sin ?preview: consolida señales en la URL limpia.
     alternates: { canonical: `/tienda/${slug}` },
     openGraph: {
-      title,
-      description,
+      title: ogTitle,
+      description: ogDescription,
       url: `${siteUrl}/tienda/${slug}`,
-      images: [{ url: shareImage, width: 1200, height: 630 }],
+      images: [{ url: ogImage, width: 1200, height: 630 }],
       type: "website",
     },
     twitter: {
       card: "summary_large_image",
-      title,
-      description,
-      images: [shareImage],
+      title: ogTitle,
+      description: ogDescription,
+      images: [ogImage],
     },
   };
 }

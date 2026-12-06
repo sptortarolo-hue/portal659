@@ -1,0 +1,194 @@
+/**
+ * Verificación de la Promoción del barrio (panel admin + /promocion +
+ * tarjetas og de WhatsApp). Corre con: node scripts/check-admin-promocion.mjs
+ *
+ * Invariantes:
+ *   1. Los tres `kind` son los mismos en el CHECK de la migración, en la
+ *      lib y en la página pública (no se pueden desincronizar en silencio).
+ *   2. El deep-link del producto es el que ya usa la home (?menu=1&oferta=).
+ *   3. Los textos de WhatsApp llevan link, precio y comercio; la lista
+ *      linkea a /promocion con el ancla de la sección.
+ *   4. La huella cambia cuando cambia la selección (cache-bust de la card).
+ *   5. La API exige admin en los 4 verbos, valida producto disponible +
+ *      comercio público + catálogo público, y respeta el tope por lista.
+ *   6. Tolerancia a migración sin aplicar: 503 nombrando el archivo.
+ *   7. El panel muestra la MISMA tarjeta que la página (OfferCard preview).
+ *   8. Las rutas og existen, están cableadas en next.config y nunca
+ *      devuelven una tarjeta en blanco (fallback).
+ *   9. /promocion gatea publicidad/disponibilidad de cada producto y da
+ *      404 cuando no hay nada activo.
+ */
+import { readFileSync } from "node:fs";
+import {
+  KIND_ANCHORS,
+  KIND_LABELS,
+  PROMO_CAP,
+  PROMO_KINDS,
+  isPromoKind,
+  promotedProductHref,
+  promocionContentHash,
+} from "../src/lib/promocion.ts";
+import { promotedItemText, promotedRailText } from "../src/lib/promocion-share.ts";
+
+let failures = 0;
+const check = (name, cond, extra) => {
+  if (cond) console.log(`  ok   ${name}`);
+  else {
+    failures += 1;
+    console.log(`  FAIL ${name}`, extra ?? "");
+  }
+};
+
+const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+const migration = read("supabase/self-host/migrate-portal-promocion.sql");
+const api = read("src/app/api/admin/promocion/route.ts");
+const page = read("src/app/admin/promocion/page.tsx");
+const offerCard = read("src/components/offers/offer-card.tsx");
+const productoOg = read("src/app/api/share/producto/[id]/route.tsx");
+const promocionOg = read("src/app/api/share/promocion/route.tsx");
+const publicPage = read("src/app/promocion/page.tsx");
+const tienda = read("src/app/tienda/[slug]/page.tsx");
+const sidebar = read("src/components/admin/admin-sidebar.tsx");
+const bottomNav = read("src/components/admin/admin-bottom-nav.tsx");
+const nextConfig = read("next.config.ts");
+const sitemap = read("src/app/sitemap.ts");
+
+// --- 1. kinds consistentes en todos lados ---
+check("migración existe y crea la tabla", /CREATE TABLE IF NOT EXISTS portal_promoted_products/.test(migration));
+const kindCheck = migration.match(/CHECK \(kind IN \(([^)]+)\)\)/);
+const sqlKinds = kindCheck ? kindCheck[1].split(",").map((s) => s.trim().replace(/^'|'$/g, "")).sort() : [];
+check("kinds del CHECK = kinds de la lib", JSON.stringify(sqlKinds) === JSON.stringify([...PROMO_KINDS].sort()), sqlKinds);
+check("UNIQUE por (kind, zone, product_id)", /UNIQUE INDEX IF NOT EXISTS portal_promoted_unique/.test(migration) && /\(kind, zone, product_id\)/.test(migration));
+check("CASCADE del producto", /product_id uuid NOT NULL REFERENCES products\(id\) ON DELETE CASCADE/.test(migration));
+check("6 filas de metadatos", ["note", "share_text", "image_url", "position", "active", "zone"].every((c) => new RegExp(`\\b${c}\\b`).test(migration)));
+
+// --- 2. deep-link ---
+check("deep-link del producto", promotedProductHref("almacen-bo", "abc") === "/tienda/almacen-bo?menu=1&oferta=abc", promotedProductHref("almacen-bo", "abc"));
+check("escapa slugs raros", promotedProductHref("a b", "x") === "/tienda/a%20b?menu=1&oferta=x");
+
+// --- 3. textos de WhatsApp ---
+check("isPromoKind", isPromoKind("destacado") && isPromoKind("mas_vendido") && isPromoKind("recomendado") && !isPromoKind("otros"));
+const itemText = promotedItemText({
+  item: {
+    id: "r1",
+    kind: "destacado",
+    zone: "z",
+    product_id: "p1",
+    vendor_id: "v1",
+    position: 0,
+    active: true,
+    note: null,
+    share_text: null,
+    image_url: null,
+    created_at: "",
+    product: {
+      id: "p1",
+      name: "Empanadas",
+      description: null,
+      price: 900,
+      promo_price: 700,
+      promo_only: null,
+      image_url: null,
+      category: null,
+      unit: null,
+      available: true,
+      featured_today: false,
+    },
+    vendor: { id: "v1", slug: "dona-nely", store_name: "Doña Nely", vertical: "gastronomia", neighborhood: null, visibility: "public", logo_url: null },
+  },
+  siteUrl: "https://www.portal659.com.ar",
+  zoneName: "Sicardi y Garibaldi",
+});
+check("texto de ítem con precio promo", itemText.includes("$700") && itemText.includes("antes $900"), itemText);
+check("texto de ítem con link al micrositio", itemText.includes("https://www.portal659.com.ar/tienda/dona-nely?menu=1&oferta=p1"));
+const railText = promotedRailText({
+  kind: "recomendado",
+  items: Array.from({ length: 10 }).map((_, i) => ({
+    id: `r${i}`,
+    kind: "recomendado",
+    zone: "z",
+    product_id: `p${i}`,
+    vendor_id: "v1",
+    position: i,
+    active: true,
+    note: null,
+    share_text: null,
+    image_url: null,
+    created_at: "",
+    product: { id: `p${i}`, name: `Producto ${i}`, description: null, price: 100, promo_price: null, promo_only: null, image_url: null, category: null, unit: null, available: true, featured_today: false },
+    vendor: { id: "v1", slug: "s", store_name: "S", vertical: "comercio", neighborhood: null, visibility: "public", logo_url: null },
+  })),
+  siteUrl: "https://www.portal659.com.ar",
+  zoneName: "Sicardi y Garibaldi",
+});
+check("texto de lista linkea /promocion#ancla", railText.includes("/promocion#recomendados"), railText);
+check("texto de lista recorta a `limit`", !railText.includes("Producto 8") && railText.includes("y 2 más"), railText);
+
+// --- 4. huella (cache-bust) ---
+const rows = [{ id: "a", updated_at: "1" }, { id: "b", updated_at: "2" }];
+check("huella estable", promocionContentHash(rows) === promocionContentHash(rows));
+check("huella cambia con la selección", promocionContentHash(rows) !== promocionContentHash([...rows, { id: "c", updated_at: "3" }]));
+check("huella cambia al editar", promocionContentHash(rows) !== promocionContentHash([{ id: "a", updated_at: "9" }, { id: "b", updated_at: "2" }]));
+
+// --- 5. API: guard, validaciones, tope, tolerancia ---
+for (const verb of ["GET", "POST", "PATCH", "DELETE"]) {
+  check(`API declara ${verb}`, api.includes(`export async function ${verb}(`));
+}
+check("API exige admin (isAdmin + getAuthUser)", api.includes("isAdmin(request)") && api.includes("getAuthUser(request)") && api.includes("user?.is_admin"));
+check("API valida producto disponible", api.includes("no está disponible"));
+check("API valida comercio público", api.includes("El comercio no es público"));
+check("API gatea catálogo público", api.includes("catalogPublicFor"));
+check("API respeta el tope", api.includes("PROMO_CAP"));
+check("API tolera migración (503 nombrada)", api.includes("migration_pending") && api.includes("migrate-portal-promocion.sql"));
+check("API evita duplicados", api.includes("23505"));
+check("API usa updated_at en el patch", api.includes("updated_at = now()"));
+check("API busca por nombre/SKU/comercio", /p\.name ILIKE/.test(api) && /COALESCE\(p\.sku/.test(api));
+
+// --- 6. panel admin ---
+check("página del panel existe", page.includes("/api/admin/promocion"));
+check("panel usa OfferCard en preview", page.includes("preview") && page.includes("OfferCard"));
+check("panel tiene selector de zona", page.includes("portal659-promocion-zone"));
+check("panel comparte por WhatsApp", page.includes("promocionWaLink"));
+check("panel avisa migración faltante", page.includes("migrate-portal-promocion.sql"));
+check("panel muestra sugerencias de ventas", page.includes("suggestions"));
+check("sidebar tiene Promoción", sidebar.includes("/admin/promocion"));
+check("bottom-nav tiene Promoción", bottomNav.includes("/admin/promocion"));
+
+// --- 7. OfferCard preview ---
+check("OfferCard acepta preview", /preview\?: boolean/.test(offerCard));
+check("OfferCard en preview no navega", /if \(preview\) \{[\s\S]*?return <div className="block h-full">\{body\}<\/div>;/.test(offerCard));
+
+// --- 8. rutas og + rewrites ---
+check("og producto: 404 sin uuid válido", productoOg.includes("404") && /UUID_RE/.test(productoOg));
+check("og producto: foto siempre JPEG embebido", productoOg.includes("toJpegDataUri") && productoOg.includes("loadImageBuffer"));
+check("og producto: fallback de render", productoOg.includes("fallo render, usando fallback"));
+check("og producto: cache 1h", /max-age=3600/.test(productoOg));
+check("og promocion: fallback sin items", promocionOg.includes("fallbackCard"));
+check("og promocion: cache 1h", /max-age=3600/.test(promocionOg));
+check("rewrite /og/producto/:id.jpg", nextConfig.includes('"/og/producto/:id.jpg"'));
+check("rewrite /og/promocion.jpg", nextConfig.includes('"/og/promocion.jpg"'));
+
+// --- 9. página pública ---
+check("/promocion gatea catálogo público", publicPage.includes("catalogPublicFor"));
+check("/promocion gatea disponibilidad", /r\.available/.test(publicPage));
+check("/promocion filtra líneas manuales (UUID)", /UUID_RE/.test(publicPage));
+check("/promocion da 404 vacía", publicPage.includes("notFound()"));
+check("/promocion usa las anclas", publicPage.includes("KIND_ANCHORS[kind]"));
+check("/promocion arma og:image versionada", publicPage.includes("promocionContentHash") && publicPage.includes("/og/promocion.jpg"));
+check("/promocion canonical", publicPage.includes('canonical: "/promocion"'));
+check("sitemap condicional de /promocion", sitemap.includes("portal_promoted_products") && sitemap.includes("/promocion"));
+
+// --- 10. micrositio: preview por producto ---
+check("tienda lee ?oferta", tienda.includes("oferta"));
+check("tienda apunta og al producto", tienda.includes("/og/producto/"));
+check("tienda conserva canonical limpio", tienda.includes('canonical: `/tienda/${slug}`'));
+
+// --- extra: consistencia de labels ---
+check("las 3 listas tienen label", Object.keys(KIND_LABELS).length === 3 && PROMO_CAP > 0);
+
+console.log(
+  failures === 0
+    ? `\ncheck-admin-promocion: OK (todas las invariantes pasan)`
+    : `\ncheck-admin-promocion: ${failures} FALLO(S)`
+);
+process.exit(failures === 0 ? 0 : 1);

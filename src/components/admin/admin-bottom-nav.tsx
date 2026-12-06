@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Store, Users, Star, Settings, Megaphone, BarChart3, Tag, CreditCard, MessageCircle, Truck, Phone, Activity, Coins } from "lucide-react";
+import { LayoutDashboard, Store, Users, Star, Settings, Megaphone, BarChart3, Tag, CreditCard, MessageCircle, Truck, Phone, Activity, Coins, Sparkles } from "lucide-react";
 
 const ITEMS = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
@@ -13,6 +13,7 @@ const ITEMS = [
   { href: "/admin/bots", label: "Bots", icon: MessageCircle },
   { href: "/admin/ia", label: "IA $", icon: Coins },
   { href: "/admin/comercios", label: "Comercios", icon: Store },
+  { href: "/admin/promocion", label: "Promo", icon: Sparkles },
   { href: "/admin/suscripciones", label: "Suscrip.", icon: CreditCard },
   { href: "/admin/usuarios", label: "Usuarios", icon: Users },
   { href: "/admin/resenas", label: "Reseñas", icon: Star },

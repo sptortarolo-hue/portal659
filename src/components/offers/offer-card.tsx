@@ -14,6 +14,12 @@ type OfferCardProps = {
   featured?: boolean;
   imageUrl?: string | null;
   vertical?: string | null;
+  /**
+   * Modo vista previa (panel admin): dibuja la MISMA tarjeta pero sin
+   * link ni interacción, para que lo que se ve en /admin/promocion sea
+   * exactamente lo que se ve en el portal.
+   */
+  preview?: boolean;
 };
 
 /**
@@ -33,6 +39,7 @@ export function OfferCard({
   featured,
   imageUrl,
   vertical,
+  preview = false,
 }: OfferCardProps) {
   // Misma regla de promo válida que el micrositio: menor que el normal y > 0.
   const promo =
@@ -47,8 +54,7 @@ export function OfferCard({
     ? `/tienda/${storeSlug}?menu=1&oferta=${encodeURIComponent(offerId)}`
     : `/tienda/${storeSlug}?menu=1`;
 
-  return (
-    <Link href={href} className="group block h-full">
+  const body = (
       <article className="pv2-tile">
         <div className="pv2-tile-media">
           {imageUrl ? (
@@ -105,6 +111,16 @@ export function OfferCard({
           </div>
         </div>
       </article>
+  );
+
+  if (preview) {
+    // Sin navegación: la tarjeta es de solo lectura (el link vive en el
+    // portal público, no en el panel).
+    return <div className="block h-full">{body}</div>;
+  }
+  return (
+    <Link href={href} className="group block h-full">
+      {body}
     </Link>
   );
 }

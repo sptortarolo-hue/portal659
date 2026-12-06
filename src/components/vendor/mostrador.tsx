@@ -54,6 +54,8 @@ import { PosProductSearch } from "@/components/vendor/pos-product-search";
 import type { PosSearchProduct } from "@/components/vendor/pos-product-search-results";
 import { readMostradorView, persistMostradorView, type MostradorView } from "@/lib/mostrador-view";
 import { useOnlineStatus, usePendingSyncCount, usePendingPrintsCount } from "@/hooks/use-online-status";
+import { WeighModal, type WeighProduct } from "@/components/vendor/weigh-modal";
+import { readWeightRules } from "@/lib/weight-rules";
 
 const OFFLINE_PAYMENT_LABELS: Record<string, string> = {
   efectivo: "Efectivo",
@@ -359,6 +361,11 @@ export function Mostrador({
   const [query, setQuery] = useState("");
   // Fila resaltada de la búsqueda por nombre inline (POS). -1 = sin resaltar.
   const [posSearchHighlight, setPosSearchHighlight] = useState(-1);
+  // Modal de pesaje (barra espaciadora / botón ⚖️). El ref evita que los
+  // listeners globales (escáner, Enter×2, atajos) actúen con el modal abierto.
+  const [weighOpen, setWeighOpen] = useState(false);
+  const weighOpenRef = useRef(false);
+  useEffect(() => { weighOpenRef.current = weighOpen; }, [weighOpen]);
   const [activeCat, setActiveCat] = useState<string | null>(null);
   // ── Paginación del catálogo ──
   // Con catálogos grandes (2000+ productos) dibujar TODAS las tarjetas de una
@@ -487,6 +494,8 @@ export function Mostrador({
   // Etiquetas de balanza (EAN de medida variable): formato configurado por el
   // comercio en Config → Balanza. Apagado = el escaneo por SKU sigue igual.
   const [scaleCfg, setScaleCfg] = useState<ScaleLabelConfig>(() => readScaleLabelConfig(null));
+  // Reglas de peso del comercio para el pesaje a mano (la balanza manda).
+  const [weightRules, setWeightRules] = useState(() => readWeightRules(null, null));
   // Fiscal ARCA (plan Gestión + config completa): toggle por venta.
   const [fiscalReady, setFiscalReady] = useState(false);
   const [fiscalAutoEmit, setFiscalAutoEmit] = useState(false);
@@ -711,6 +720,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         setCashPct(pct);
         setVendorVertical(vertical);
         setScaleCfg(readScaleLabelConfig((me?.vendor as any)?.scale_label_config));
+        setWeightRules(readWeightRules((me?.vendor as any)?.weight_step_kg, (me?.vendor as any)?.weight_min_kg));
         setBankAccounts(Array.isArray(me?.bank_accounts) ? me.bank_accounts : []);
         const vName = (me?.vendor as any)?.store_name ?? null;
         const vLogo = (me?.vendor as any)?.logo_url ?? null;
@@ -1085,6 +1095,22 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       }
     }
     return false;
+  }
+
+  /** Resolución para el modal de pesaje: SKU exacto (producto o variante). */
+  function findWeighProduct(code: string): WeighProduct | null {
+    const q = code.trim().toLowerCase();
+    if (!q) return null;
+    const hit = scanProducts.find(
+      (p) =>
+        p.available !== false &&
+        (String((p as any).sku || "").trim().toLowerCase() === q ||
+          String((p as any).scale_plu || "").trim().toLowerCase() === q)
+    );
+    if (hit) return hit as unknown as WeighProduct;
+    const v = findVariantBySku(q);
+    if (v) return v.p as unknown as WeighProduct;
+    return null;
   }
 
   // Agregar desde la búsqueda por nombre inline (POS). Siempre por el mismo
@@ -1641,22 +1667,15 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   }
 
   // ── Pesaje con la barra espaciadora (manos libres) ────────────────────────
-  // Atajo del mostrador: pesás sin buscar el botón "Pesar". Con el foco en el
-  // input de kilos de la línea, la barra pesa ESA línea; sin ningún campo
-  // enfocado y con una sola línea por peso, la barra la pesa también. Nunca
-  // pisa los campos de texto (buscador, notas, cliente, montos) ni los
-  // botones (donde la barra ya tiene su función nativa), y no estorba al
-  // escáner (la barra no es carácter de código: sólo rompe la ráfaga).
-  const scaleShortcutRef = useRef({
-    items: [] as LineItem[],
-    reading: false,
-    read: (key: string) => {},
-  });
-  scaleShortcutRef.current.items = items;
+  // Con el foco en el input de kilos de una línea, la barra pesa ESA línea;
+  // sin campo enfocado abre el modal de pesaje (código + balanza en vivo).
+  // Nunca pisa campos de texto ni botones, y no estorba al escáner.
+  const scaleShortcutRef = useRef({ reading: false, read: (key: string) => {} });
   scaleShortcutRef.current.reading = scaleReading;
   scaleShortcutRef.current.read = readScaleInto;
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
+      if (weighOpenRef.current) return;
       if (e.key !== " " && e.key !== "Spacebar") return;
       if (e.repeat || e.isComposing) return;
       if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
@@ -1678,14 +1697,12 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         // En un campo o botón la barra ya tiene su función nativa.
         return;
       }
-      // Caso 2: sin campo enfocado, y sólo si no hay overlay abierto (modal,
-      // sheet o picker) y hay una única línea por peso: la pesa sin ambigüedad.
+      // Caso 2: sin campo enfocado y sin overlay: abre el modal de pesaje para
+      // cargar un código. Para repesar una línea ya agregada se usa el botón
+      // "Pesar" de esa fila (o el espacio con el foco en su input de kilos).
       if (document.querySelector("div.fixed.inset-0")) return;
-      const kgLines = st.items.filter((i) => i.unit === "kg");
-      if (kgLines.length !== 1) return;
-      const line = kgLines[0];
       e.preventDefault();
-      st.read(lineKey(line.product_id, line.variant_id, line.modifiers, line._sig));
+      setWeighOpen(true);
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -1787,6 +1804,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       return;
     }
     function onKeyDown(e: KeyboardEvent) {
+      if (weighOpenRef.current) return; // el modal resuelve su propio código
       if (e.repeat || e.isComposing) return;
       if (e.ctrlKey || e.metaKey || e.altKey) {
         resetScanBurst();
@@ -1879,6 +1897,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     function onKeyDown(e: KeyboardEvent) {
       // Cualquier otra tecla rompe la secuencia (también evita que un
       // escáner de código de barras —que "tipea" + Enter— dispare el cobro).
+      if (weighOpenRef.current) { lastEnterRef.current = 0; return; }
       if (e.key !== "Enter") { lastEnterRef.current = 0; return; }
       if (e.repeat || e.isComposing) return;
       if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
@@ -1920,6 +1939,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   // SIEMPRE su acción nativa (F3 = buscar, F5 = recargar). Las teclas que sí
   // escriben (Supr, +, −, flechas) se ignoran dentro de un campo.
   const posOverlayOpen = !!(
+    weighOpen ||
     sheetOpen ||
     methodModal ||
     variantPicker ||
@@ -2759,6 +2779,15 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             placeholder="Escaneá el código o buscá por nombre…"
             className="flex-1 min-w-0 h-10 px-3 text-sm rounded-xl border border-input bg-background"
           />
+          <button
+            type="button"
+            onClick={() => setWeighOpen(true)}
+            className="h-10 w-11 flex-shrink-0 rounded-xl border border-border bg-card text-lg hover:border-primary"
+            title="Pesar con balanza (barra espaciadora)"
+            aria-label="Pesar con balanza"
+          >
+            ⚖️
+          </button>
           <button
             type="button"
             onClick={startScan}
@@ -4227,6 +4256,22 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
           </div>
         </div>
       )}
+      <WeighModal
+        open={weighOpen}
+        vendorId={vendorId}
+        rules={weightRules}
+        resolveCode={findWeighProduct}
+        priceOf={(p) => unitPriceOf(p as Product)}
+        onAddKg={(p, kg) => {
+          addLine(p as Product, null, kg, unitPriceOf(p as Product), []);
+          setFocusKgKey(null);
+          setMsg(`Pesado ${kg.toLocaleString("es-AR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg · ${p.name}`);
+          searchRef.current?.focus();
+        }}
+        onAddUnit={(p) => add(p as Product)}
+        onNotice={setMsg}
+        onClose={() => setWeighOpen(false)}
+      />
       <PosSuccessModal data={successData} onClose={() => setSuccessData(null)} />
       <MpQrModal
         open={qrOpen}

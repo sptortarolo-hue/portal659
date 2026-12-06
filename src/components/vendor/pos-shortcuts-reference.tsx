@@ -25,7 +25,7 @@ const SHORTCUTS: Shortcut[] = [
   { keys: ["Enter", "⏎⏎"], label: "Cobrar directa", tone: "success" },
   { keys: ["F8"], label: "Con comprobante fiscal", tone: "success" },
   { keys: ["F9", "F9"], label: "Restablecer venta", tone: "danger" },
-  { keys: ["Espacio"], label: "Pesar (balanza)", tone: "success" },
+  { keys: ["Espacio"], label: "Modal de pesaje", tone: "success" },
   { keys: ["Enter"], label: "Código / buscar", tone: "primary" },
   { keys: ["+", "−"], label: "Cantidad", tone: "warning" },
   { keys: ["↑", "↓"], label: "Fila activa", tone: "neutral" },

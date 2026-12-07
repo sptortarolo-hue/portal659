@@ -4,12 +4,11 @@ import { isAdmin } from "@/lib/admin-utils";
 import { queryMany, queryOne, query } from "@/lib/db";
 import { ACTIVE_ZONES, DEFAULT_ZONE, ZONES } from "@/lib/config";
 import { catalogPublicFor } from "@/lib/plans";
+import { loadPromocionLists } from "@/lib/promocion-server";
 import {
   PROMO_CAP,
   PROMO_KINDS,
-  PROMO_MOST_ORDERED_DAYS,
   isPromoKind,
-  type MostOrderedSuggestion,
   type PromoKind,
   type PromotedItem,
 } from "@/lib/promocion";
@@ -38,32 +37,7 @@ async function hasTable(): Promise<boolean> {
 // Lecturas
 // ---------------------------------------------------------------------------
 
-/** Fila completa (row + producto + comercio) por zona, ya ordenada. */
-async function listByZone(zone: string): Promise<PromotedItem[]> {
-  const rows = await queryMany<PromotedItem>(
-    `SELECT pp.id, pp.kind, pp.zone, pp.product_id, pp.vendor_id, pp.position, pp.active,
-            pp.note, pp.share_text, pp.image_url, pp.created_at,
-            json_build_object(
-              'id', p.id, 'name', p.name, 'description', p.description,
-              'price', (p.price)::float8, 'promo_price', (p.promo_price)::float8,
-              'promo_only', p.promo_only, 'image_url', p.image_url, 'category', p.category,
-              'unit', p.unit, 'available', p.available, 'featured_today', p.featured_today
-            ) AS product,
-            json_build_object(
-              'id', v.id, 'slug', v.slug, 'store_name', v.store_name, 'vertical', v.vertical,
-              'neighborhood', v.neighborhood, 'visibility', v.visibility, 'logo_url', v.logo_url
-            ) AS vendor
-       FROM portal_promoted_products pp
-       JOIN products p ON p.id = pp.product_id
-       JOIN vendors v ON v.id = pp.vendor_id
-      WHERE pp.zone = $1
-      ORDER BY pp.position ASC, pp.created_at ASC`,
-    [zone]
-  ).catch(() => [] as PromotedItem[]);
-  return rows || [];
-}
-
-/** Fila completa por id (misma proyección que `listByZone`). */
+/** Fila completa por id (row + producto + comercio). */
 async function itemById(id: string): Promise<PromotedItem | null> {
   const rows = await queryMany<PromotedItem>(
     `SELECT pp.id, pp.kind, pp.zone, pp.product_id, pp.vendor_id, pp.position, pp.active,
@@ -87,148 +61,12 @@ async function itemById(id: string): Promise<PromotedItem | null> {
   return rows[0] || null;
 }
 
-/**
- * Sugerencias "lo más pedido del barrio": la RPC que ya usa la home
- * (ventana de 7 días, filtrada por los barrios de la zona), enriquecida con
- * foto/categoría/disponibilidad y con las listas en las que ya está cada
- * producto (badge "ya promovido" del panel). Líneas manuales de mostrador
- * ("manual:…") nunca entran.
- */
-async function suggestions(zone: string): Promise<MostOrderedSuggestion[]> {
-  const zoneRow = ZONES.find((z) => z.slug === zone) || DEFAULT_ZONE;
-  let rows: Record<string, unknown>[] = [];
-  try {
-    rows = await queryMany<Record<string, unknown>>(
-      `SELECT * FROM get_most_ordered_products($1, $2, $3)`,
-      [PROMO_MOST_ORDERED_DAYS, PROMO_CAP, zoneRow.neighborhoods]
-    );
-  } catch {
-    rows = [];
-  }
-  const clean = (rows || [])
-    .filter((r) => typeof r?.product_id === "string" && UUID_RE.test(String(r.product_id)))
-    .map((r) => ({
-      product_id: String(r.product_id),
-      product_name: String(r.product_name || ""),
-      total_qty: Number(r.total_qty) || 0,
-      store_name: String(r.store_name || ""),
-      store_slug: String(r.store_slug || ""),
-      store_vertical: String(r.store_vertical || ""),
-    }));
-  if (clean.length === 0) return [];
-
-  // Foto/categoría/precio/disponibilidad + gate de publicación en una query
-  // puntual (la RPC no las trae): las sugerencias sefilteran igual que el
-  // POST, así el admin no choca con un error al promover.
-  const byId: Record<
-    string,
-    {
-      image_url: string | null;
-      category: string | null;
-      available: boolean;
-      price: number;
-      promo_price: number | null;
-      visibility: string | null;
-      visible: boolean | null;
-      vertical: string | null;
-      plan_id: string | null;
-      plan_status: string | null;
-      plan_expires_at: string | null;
-      trial_ends_at: string | null;
-    }
-  > = {};
-  try {
-    const prods = await queryMany<{
-      id: string;
-      image_url: string | null;
-      category: string | null;
-      available: boolean;
-      price: number;
-      promo_price: number | null;
-      visibility: string | null;
-      visible: boolean | null;
-      vertical: string | null;
-      plan_id: string | null;
-      plan_status: string | null;
-      plan_expires_at: string | null;
-      trial_ends_at: string | null;
-    }>(
-      `SELECT p.id, p.image_url, p.category, p.available,
-              (p.price)::float8 AS price, (p.promo_price)::float8 AS promo_price,
-              v.visibility, v.visible, v.vertical,
-              v.plan_id, v.plan_status, v.plan_expires_at, v.trial_ends_at
-         FROM products p JOIN vendors v ON v.id = p.vendor_id
-        WHERE p.id = ANY($1)`,
-      [clean.map((c) => c.product_id)]
-    );
-    for (const p of prods || []) {
-      byId[p.id] = {
-        image_url: p.image_url ?? null,
-        category: p.category ?? null,
-        available: p.available,
-        price: Number(p.price) || 0,
-        promo_price: p.promo_price != null ? Number(p.promo_price) : null,
-        visibility: p.visibility,
-        visible: p.visible,
-        vertical: p.vertical,
-        plan_id: p.plan_id,
-        plan_status: p.plan_status,
-        plan_expires_at: p.plan_expires_at,
-        trial_ends_at: p.trial_ends_at,
-      };
-    }
-  } catch {
-    /* sin foto/categoría: el cliente renderiza el fallback */
-  }
-
-  // ¿Ya está promovido en alguna lista de la zona?
-  const kindsByProduct: Record<string, PromoKind[]> = {};
-  try {
-    const promoted = await queryMany<{ product_id: string; kind: string }>(
-      `SELECT product_id, kind FROM portal_promoted_products WHERE zone = $1`,
-      [zone]
-    );
-    for (const r of promoted || []) {
-      if (!isPromoKind(r.kind) || !UUID_RE.test(r.product_id)) continue;
-      (kindsByProduct[r.product_id] ||= []).push(r.kind);
-    }
-  } catch {
-    /* tabla sin migración: sin badges */
-  }
-
-  // Misma ley de publicación que el POST: disponible, comercio público y
-  // catálogo público (el gratuito vidriera no se sugiere para promover).
-  const plansForSuggestions = await queryMany<Plan>(`SELECT * FROM plans`).catch(() => [] as Plan[]);
-  return clean
-    .filter((c) => {
-      const p = byId[c.product_id];
-      if (!p?.available) return false;
-      const isPublicListing = p.visibility === "public" || (p.visibility == null && p.visible !== false);
-      if (!isPublicListing) return false;
-      return catalogPublicFor(
-        {
-          vertical: p.vertical as any,
-          plan_id: p.plan_id,
-          plan_status: p.plan_status as any,
-          plan_expires_at: p.plan_expires_at,
-          trial_ends_at: p.trial_ends_at,
-          visible: true,
-        },
-        plansForSuggestions || []
-      );
-    })
-    .map((c) => ({
-      ...c,
-      image_url: byId[c.product_id]?.image_url ?? null,
-      category: byId[c.product_id]?.category ?? null,
-      price: byId[c.product_id]?.price ?? 0,
-      promo_price: byId[c.product_id]?.promo_price ?? null,
-      kinds: kindsByProduct[c.product_id] ?? [],
-    }));
-}
+// ---------------------------------------------------------------------------
+// GET (listas + buscador de productos)
+// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// GET (listas + sugerencias, o buscador de productos)
+// GET (listas + buscador de productos)
 // ---------------------------------------------------------------------------
 
 type SearchRow = {
@@ -343,6 +181,7 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const zoneParam = params.get("zone");
   const zone = zoneParam && ZONE_SLUGS.includes(zoneParam) ? zoneParam : DEFAULT_ZONE.slug;
+  const hoods = ZONES.find((z) => z.slug === zone)?.neighborhoods || DEFAULT_ZONE.neighborhoods;
 
   const migration = await hasTable();
 
@@ -353,10 +192,9 @@ export async function GET(request: Request) {
     return NextResponse.json({ zone, migration, cap: PROMO_CAP, results });
   }
 
-  const [items, sugg] = await Promise.all([
-    migration ? listByZone(zone) : Promise.resolve([] as PromotedItem[]),
-    suggestions(zone),
-  ]);
+  // Selección final (fijados + automáticos) + las filas crudas (para saber
+  // qué hay excluido).
+  const { lists, rows } = await loadPromocionLists(zone, hoods);
 
   return NextResponse.json({
     zone,
@@ -364,8 +202,9 @@ export async function GET(request: Request) {
     cap: PROMO_CAP,
     kinds: [...PROMO_KINDS],
     zones: ACTIVE_ZONES.map((z) => ({ slug: z.slug, name: z.name, active: z.active })),
-    items: items || [],
-    suggestions: sugg || [],
+    lists,
+    rows,
+    items: rows,
   });
 }
 
@@ -380,6 +219,8 @@ type AddBody = {
   note?: unknown;
   shareText?: unknown;
   imageUrl?: unknown;
+  /** false = EXCLUIR: el producto no entra ni automático ni manual. */
+  active?: unknown;
 };
 
 export async function POST(request: Request) {
@@ -404,9 +245,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Producto inválido" }, { status: 400 });
   }
 
-  // El producto tiene que existir y ser promocionable: disponible, de un
-  // comercio público y con catálogo público (el gratuito vidriera publica
-  // solo la ficha: sus productos no pueden colarse en /promocion).
+  // El producto tiene que existir. Los gates de publicación (disponible,
+  // comercio público, catálogo público) se aplican solo al FIJAR: excluir
+  // un producto del relleno automático es una marca, no una publicación.
   const row = await queryOne<{
     id: string;
     name: string;
@@ -429,42 +270,50 @@ export async function POST(request: Request) {
     [productId]
   );
   if (!row) return NextResponse.json({ error: "El producto no existe" }, { status: 404 });
-  if (!row.available) {
-    return NextResponse.json({ error: "El producto no está disponible" }, { status: 400 });
-  }
-  const isPublicListing = row.visibility === "public" || (row.visibility == null && row.visible !== false);
-  if (!isPublicListing) {
-    return NextResponse.json({ error: "El comercio no es público" }, { status: 400 });
-  }
-  const plans = await queryMany<Plan>(`SELECT * FROM plans`).catch(() => [] as Plan[]);
-  if (!catalogPublicFor(
-    {
-      vertical: row.vertical as any,
-      plan_id: row.plan_id,
-      plan_status: row.plan_status as any,
-      plan_expires_at: row.plan_expires_at,
-      trial_ends_at: row.trial_ends_at,
-      visible: true,
-    },
-    plans || []
-  )) {
-    return NextResponse.json(
-      { error: `${row.store_name} tiene plan gratuito: publica solo la ficha, sin catálogo` },
-      { status: 400 }
-    );
-  }
 
-  // Tope por lista y zona (las pausadas también cuentan: no se llena de basura).
-  const countRow = await queryOne<{ n: string }>(
-    `SELECT COUNT(*)::text AS n FROM portal_promoted_products WHERE kind = $1 AND zone = $2`,
-    [kind, zone]
-  ).catch(() => null);
-  const used = Number(countRow?.n ?? "0");
-  if (used >= PROMO_CAP) {
-    return NextResponse.json(
-      { error: `La lista ya tiene el máximo de ${PROMO_CAP} productos` },
-      { status: 409 }
-    );
+  const wantedActive = body.active === false ? false : true;
+  if (wantedActive) {
+    // Fijar: disponible, comercio público y catálogo público (el gratuito
+    // vidriera publica solo la ficha: no puede colarse en /promocion).
+    if (!row.available) {
+      return NextResponse.json({ error: "El producto no está disponible" }, { status: 400 });
+    }
+    const isPublicListing = row.visibility === "public" || (row.visibility == null && row.visible !== false);
+    if (!isPublicListing) {
+      return NextResponse.json({ error: "El comercio no es público" }, { status: 400 });
+    }
+    const plans = await queryMany<Plan>(`SELECT * FROM plans`).catch(() => [] as Plan[]);
+    if (!catalogPublicFor(
+      {
+        vertical: row.vertical as any,
+        plan_id: row.plan_id,
+        plan_status: row.plan_status as any,
+        plan_expires_at: row.plan_expires_at,
+        trial_ends_at: row.trial_ends_at,
+        visible: true,
+      },
+      plans || []
+    )) {
+      return NextResponse.json(
+        { error: `${row.store_name} tiene plan gratuito: publica solo la ficha, sin catálogo` },
+        { status: 400 }
+      );
+    }
+
+    // Tope por lista y zona: cuentan las ACTIVAS (las exclusiones son marcas
+    // livianas y no consumen cupo).
+    const countRow = await queryOne<{ n: string }>(
+      `SELECT COUNT(*)::text AS n FROM portal_promoted_products
+        WHERE kind = $1 AND zone = $2 AND active = true`,
+      [kind, zone]
+    ).catch(() => null);
+    const used = Number(countRow?.n ?? "0");
+    if (used >= PROMO_CAP) {
+      return NextResponse.json(
+        { error: `La lista ya tiene el máximo de ${PROMO_CAP} productos` },
+        { status: 409 }
+      );
+    }
   }
 
   const note = typeof body.note === "string" ? body.note.trim() || null : null;
@@ -481,13 +330,13 @@ export async function POST(request: Request) {
 
   try {
     const created = await queryOne<{ id: string }>(
-      `INSERT INTO portal_promoted_products (kind, zone, product_id, vendor_id, position, note, share_text, image_url, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      `INSERT INTO portal_promoted_products (kind, zone, product_id, vendor_id, position, active, note, share_text, image_url, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING id`,
-      [kind, zone, productId, row.vendor_id, position, note, shareText, imageUrl, user.id]
+      [kind, zone, productId, row.vendor_id, position, wantedActive, note, shareText, imageUrl, user.id]
     );
     const item = created ? await itemById(created.id) : null;
-    return NextResponse.json({ item });
+    return NextResponse.json({ item, excluded: !wantedActive });
   } catch (e) {
     const code = (e as { code?: string }).code;
     if (code === "23505") {

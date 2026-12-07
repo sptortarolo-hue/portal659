@@ -1,0 +1,409 @@
+import { queryMany } from "@/lib/db";
+import { ZONES } from "@/lib/config";
+import { catalogPublicFor } from "@/lib/plans";
+import { fetchRankStats, pickDiverseByGroup, type VendorRankStats } from "@/lib/ranking";
+import {
+  PROMO_CAP,
+  PROMO_KINDS,
+  PROMO_MOST_ORDERED_DAYS,
+  isPromoKind,
+  type PromoKind,
+} from "./promocion.ts";
+import type { Plan } from "@/types/database";
+
+/**
+ * Motor de la Promoción del barrio (server-only).
+ *
+ * UNA fuente para las tres superficies: el panel admin (`/admin/promocion`),
+ * la página pública (`/promocion`) y la tarjeta og (`/api/share/promocion`)
+ * calculan la MISMA selección, así lo que se ve en el panel es lo que se
+ * publica y lo que se comparte.
+ *
+ * Modelo de cada lista:
+ *   - FIJADOS: filas activas de `portal_promoted_products` (las eligió el
+ *     admin: se reordenan, se pausan, se editan).
+ *   - AUTOMÁTICOS: relleno derivado, sin tocar la base:
+ *       destacado    → productos marcados "oferta del día" por los propios
+ *                      comercios (1 por comercio);
+ *       mas_vendido  → top vivo de ventas de 7 días (RPC de la home);
+ *       recomendado  → surtido 1 por comercio, ordenado por ventas de 30
+ *                      días del comercio (y su rating al empate).
+ *   - EXCLUIDOS: filas INACTIVAS de la tabla: el producto no entra ni
+ *     automático ("quitar" de un automático) ni manual.
+ *
+ * Todo tolerante a la migración sin aplicar: si la tabla no existe, no hay
+ * fijados ni excluidos y las listas salen 100% automáticas (el panel avisa
+ * que no se pueden guardar cambios).
+ */
+
+const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+type PromoProduct = {
+  id: string;
+  name: string;
+  description: string | null;
+  price: number;
+  promo_price: number | null;
+  promo_only: boolean | null;
+  image_url: string | null;
+  category: string | null;
+  unit: string | null;
+  available: boolean;
+  featured_today: boolean;
+};
+
+type PromoVendor = {
+  id: string;
+  slug: string;
+  store_name: string;
+  vertical: string | null;
+  neighborhood: string | null;
+  visibility: string | null;
+  logo_url: string | null;
+};
+
+/** Fila de la tabla + datos del producto/comercio (igual proyección que el panel). */
+export type PromotedRowFull = {
+  id: string;
+  kind: string;
+  zone: string;
+  product_id: string;
+  vendor_id: string;
+  position: number;
+  active: boolean;
+  note: string | null;
+  share_text: string | null;
+  image_url: string | null;
+  created_at: string;
+  product: PromoProduct;
+  vendor: PromoVendor & {
+    visible: boolean | null;
+    plan_id: string | null;
+    plan_status: string | null;
+    plan_expires_at: string | null;
+    trial_ends_at: string | null;
+  };
+};
+
+/** Tarjeta tal como se ve en las tres superficies. */
+export type PromoCard = {
+  /** key estable por lista (id del producto). */
+  key: string;
+  /** Lista a la que pertenece (para las acciones del panel). */
+  kind: PromoKind;
+  /** true = relleno automático; false = fijado por el admin. */
+  auto: boolean;
+  /** Id de la fila (solo fijados: para editar/pausar/borrar). */
+  promoId: string | null;
+  position: number;
+  active: boolean;
+  note: string | null;
+  shareText: string | null;
+  imageOverride: string | null;
+  product: PromoProduct;
+  vendor: PromoVendor;
+};
+
+export type PromocionData = {
+  zone: string;
+  /** Filas crudas de la tabla (para el panel: incluye excluidos). */
+  rows: PromotedRowFull[];
+  lists: Record<PromoKind, PromoCard[]>;
+};
+
+async function loadPlans(): Promise<Plan[]> {
+  return queryMany<Plan>(`SELECT * FROM plans`).catch(() => [] as Plan[]);
+}
+
+/**
+ * ¿El producto puede publicarse? Mismo gate que la home y el POST del panel:
+ * disponible, comercio público y catálogo público (el gratuito vidriera
+ * publica solo la ficha).
+ */
+function isPublishable(
+  p: { available: boolean },
+  v: {
+    visibility: string | null;
+    visible?: boolean | null;
+    vertical: string | null;
+    plan_id: string | null;
+    plan_status: string | null;
+    plan_expires_at: string | null;
+    trial_ends_at: string | null;
+  },
+  plans: Plan[]
+): boolean {
+  if (!p.available) return false;
+  const isPublicListing = v.visibility === "public" || (v.visibility == null && v.visible !== false);
+  if (!isPublicListing) return false;
+  return catalogPublicFor(
+    {
+      vertical: v.vertical as any,
+      plan_id: v.plan_id,
+      plan_status: v.plan_status as any,
+      plan_expires_at: v.plan_expires_at,
+      trial_ends_at: v.trial_ends_at,
+      visible: true,
+    },
+    plans
+  );
+}
+
+type VendorGateFields = {
+  visible: boolean | null;
+  plan_id: string | null;
+  plan_status: string | null;
+  plan_expires_at: string | null;
+  trial_ends_at: string | null;
+};
+
+/** Productos candidatos al relleno (públicos, con catálogo, disponibles). */
+async function candidateProducts(
+  hoods: string[],
+  opts: { featuredOnly?: boolean } = {}
+): Promise<Array<{ product: PromoProduct; vendor: PromoVendor & VendorGateFields }>> {
+  const rows = await queryMany<{
+    p_id: string;
+    name: string;
+    description: string | null;
+    price: number;
+    promo_price: number | null;
+    promo_only: boolean | null;
+    image_url: string | null;
+    category: string | null;
+    unit: string | null;
+    available: boolean;
+    featured_today: boolean;
+    v_id: string;
+    slug: string;
+    store_name: string;
+    vertical: string | null;
+    neighborhood: string | null;
+    visibility: string | null;
+    logo_url: string | null;
+  } & VendorGateFields>(
+    `SELECT p.id AS p_id, p.name, p.description,
+            (p.price)::float8 AS price, (p.promo_price)::float8 AS promo_price,
+            p.promo_only, p.image_url, p.category, p.unit, p.available, p.featured_today,
+            v.id AS v_id, v.slug, v.store_name, v.vertical, v.neighborhood,
+            v.visibility, v.logo_url,
+            v.visible, v.plan_id, v.plan_status, v.plan_expires_at, v.trial_ends_at
+       FROM products p JOIN vendors v ON v.id = p.vendor_id
+      WHERE p.available = true AND v.neighborhood = ANY($1)
+        ${opts.featuredOnly ? "AND p.featured_today = true" : ""}
+      ORDER BY p.created_at DESC
+      LIMIT 300`,
+    [hoods]
+  ).catch(() => []);
+  return (rows || []).map((r) => ({
+    product: {
+      id: r.p_id,
+      name: r.name,
+      description: r.description,
+      price: r.price,
+      promo_price: r.promo_price,
+      promo_only: r.promo_only,
+      image_url: r.image_url,
+      category: r.category,
+      unit: r.unit,
+      available: r.available,
+      featured_today: r.featured_today,
+    },
+    vendor: {
+      id: r.v_id,
+      slug: r.slug,
+      store_name: r.store_name,
+      vertical: r.vertical,
+      neighborhood: r.neighborhood,
+      visibility: r.visibility,
+      logo_url: r.logo_url,
+      visible: r.visible,
+      plan_id: r.plan_id,
+      plan_status: r.plan_status,
+      plan_expires_at: r.plan_expires_at,
+      trial_ends_at: r.trial_ends_at,
+    },
+  }));
+}
+
+/**
+ * Listas de una zona: fijados + automáticos, ya capeados y ordenados.
+ * `cap` limita el total por lista (default PROMO_CAP).
+ */
+export async function loadPromocionLists(zoneSlug: string, hoods: string[], cap = PROMO_CAP): Promise<PromocionData> {
+  // 1) Filas de la tabla (tolerante a migración sin aplicar).
+  let rows: PromotedRowFull[] = [];
+  try {
+    rows = await queryMany<PromotedRowFull>(
+      `SELECT pp.id, pp.kind, pp.zone, pp.product_id, pp.vendor_id, pp.position, pp.active,
+              pp.note, pp.share_text, pp.image_url, pp.created_at,
+              json_build_object(
+                'id', p.id, 'name', p.name, 'description', p.description,
+                'price', (p.price)::float8, 'promo_price', (p.promo_price)::float8,
+                'image_url', p.image_url, 'category', p.category,
+                'unit', p.unit, 'available', p.available, 'featured_today', p.featured_today
+              ) AS product,
+              json_build_object(
+                'id', v.id, 'slug', v.slug, 'store_name', v.store_name, 'vertical', v.vertical,
+                'neighborhood', v.neighborhood, 'visibility', v.visibility, 'logo_url', v.logo_url,
+                'visible', v.visible, 'plan_id', v.plan_id, 'plan_status', v.plan_status,
+                'plan_expires_at', v.plan_expires_at, 'trial_ends_at', v.trial_ends_at
+              ) AS vendor
+         FROM portal_promoted_products pp
+         JOIN products p ON p.id = pp.product_id
+         JOIN vendors v ON v.id = pp.vendor_id
+        WHERE pp.zone = $1
+        ORDER BY pp.kind, pp.position ASC, pp.created_at ASC`,
+      [zoneSlug]
+    );
+  } catch {
+    rows = [];
+  }
+  rows = rows || [];
+  const plans = await loadPlans();
+
+  const pinnedByKind: Record<PromoKind, PromotedRowFull[]> = { destacado: [], mas_vendido: [], recomendado: [] };
+  const excludedByKind: Record<PromoKind, Set<string>> = { destacado: new Set(), mas_vendido: new Set(), recomendado: new Set() };
+  for (const r of rows) {
+    if (!isPromoKind(r.kind)) continue;
+    if (r.active) {
+      if (isPublishable(r.product, r.vendor, plans)) pinnedByKind[r.kind].push(r);
+      continue;
+    }
+    // Fila inactiva = excluido: no entra ni automático.
+    excludedByKind[r.kind].add(r.product_id);
+  }
+
+  const toCard = (kind: PromoKind, r: PromotedRowFull): PromoCard => ({
+    key: r.product_id,
+    kind,
+    auto: false,
+    promoId: r.id,
+    position: r.position,
+    active: r.active,
+    note: r.note,
+    shareText: r.share_text,
+    imageOverride: r.image_url,
+    product: r.product,
+    vendor: r.vendor,
+  });
+
+  const autoCard = (
+    kind: PromoKind,
+    product: PromoProduct,
+    vendor: PromoVendor
+  ): PromoCard => ({
+    key: product.id,
+    kind,
+    auto: true,
+    promoId: null,
+    position: 0,
+    active: true,
+    note: null,
+    shareText: null,
+    imageOverride: null,
+    product,
+    vendor,
+  });
+
+  const lists: Record<PromoKind, PromoCard[]> = { destacado: [], mas_vendido: [], recomendado: [] };
+  for (const kind of PROMO_KINDS) {
+    lists[kind] = [...pinnedByKind[kind].map((r) => toCard(kind, r))];
+  }
+
+  // --- Destacados automáticos: la "oferta del día" de los comercios ---
+  {
+    const kind: PromoKind = "destacado";
+    const taken = new Set(lists[kind].map((c) => c.key));
+    const excluded = excludedByKind[kind];
+    const room = cap - lists[kind].length;
+    if (room > 0) {
+      const cands = (await candidateProducts([...hoods], { featuredOnly: true })).filter(
+        ({ product, vendor }) =>
+          !taken.has(product.id) &&
+          !excluded.has(product.id) &&
+          isPublishable(product, vendor, plans)
+      );
+      // 1 por comercio (que un solo local no llene la lista).
+      const seenVendor = new Set(lists[kind].map((c) => c.vendor.id));
+      for (const { product, vendor } of cands) {
+        if (lists[kind].length >= cap) break;
+        if (seenVendor.has(vendor.id)) continue;
+        seenVendor.add(vendor.id);
+        lists[kind].push(autoCard(kind, product, vendor));
+      }
+    }
+  }
+
+  // --- Más vendidos automáticos: top vivo de ventas de la semana ---
+  {
+    const kind: PromoKind = "mas_vendido";
+    const taken = new Set(lists[kind].map((c) => c.key));
+    const excluded = excludedByKind[kind];
+    const room = cap - lists[kind].length;
+    if (room > 0) {
+      try {
+        const auto = await queryMany<Record<string, unknown>>(
+          `SELECT * FROM get_most_ordered_products($1, $2, $3)`,
+          [PROMO_MOST_ORDERED_DAYS, room * 2, hoods]
+        );
+        const ids = [...new Set((auto || []).map((a) => String(a?.product_id || "")))]
+          .filter((id) => UUID_RE.test(id) && !taken.has(id) && !excluded.has(id))
+          .slice(0, room * 2);
+        if (ids.length > 0) {
+          const prods = await candidateProducts([...hoods]);
+          const byId = new Map(prods.map((p) => [p.product.id, p]));
+          for (const id of ids) {
+            if (lists[kind].length >= cap) break;
+            const hit = byId.get(id);
+            if (!hit || !isPublishable(hit.product, hit.vendor, plans)) continue;
+            lists[kind].push(autoCard(kind, hit.product, hit.vendor));
+          }
+        }
+      } catch {
+        /* RPC caída: quedan solo los fijados */
+      }
+    }
+  }
+
+  // --- Recomendados automáticos: surtido 1 por comercio por ventas ---
+  {
+    const kind: PromoKind = "recomendado";
+    const taken = new Set(lists[kind].map((c) => c.key));
+    const excluded = excludedByKind[kind];
+    const room = cap - lists[kind].length;
+    if (room > 0) {
+      const cands = (await candidateProducts([...hoods])).filter(
+        ({ product, vendor }) =>
+          !taken.has(product.id) && !excluded.has(product.id) && isPublishable(product, vendor, plans)
+      );
+      // score = ventas de 30 días del comercio (empate: rating, como la home).
+      const vendorIds = [...new Set(cands.map((c) => c.vendor.id))];
+      const stats: Record<string, VendorRankStats> = await fetchRankStats(vendorIds).catch(
+        () => ({}) as Record<string, VendorRankStats>
+      );
+      const scored = cands
+        .map((c) => {
+          const s = stats[c.vendor.id];
+          const score =
+            (s?.orders30d ?? 0) * 2 + (s && s.ratingCount > 0 && (s.ratingAvg || 0) > 0 ? (s.ratingAvg || 0) * Math.log10(1 + s.ratingCount) : 0);
+          return { c, score };
+        })
+        .sort((a, b) => b.score - a.score);
+      const diverse = pickDiverseByGroup(scored, {
+        limit: room,
+        maxPerGroup: 1,
+        keyFn: (x) => x.c.vendor.id,
+      });
+      for (const d of diverse) lists[kind].push(autoCard(kind, d.c.product, d.c.vendor));
+    }
+  }
+
+  return { zone: zoneSlug, rows, lists };
+}
+
+/** Zona válida (cualquiera de las definidas, activa o no). */
+export function resolvePromoZone(slug: string | null | undefined): { slug: string; neighborhoods: string[]; name: string } {
+  const zone = ZONES.find((z) => z.slug === slug) || ZONES[0];
+  return { slug: zone.slug, name: zone.name, neighborhoods: zone.neighborhoods };
+}

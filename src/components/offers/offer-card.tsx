@@ -115,8 +115,12 @@ export function OfferCard({
 
   if (preview) {
     // Sin navegación: la tarjeta es de solo lectura (el link vive en el
-    // portal público, no en el panel).
-    return <div className="block h-full">{body}</div>;
+    // portal público, no en el panel). OJO: SIN `h-full` — `.pv2-tile`
+    // tiene `height: 100%` y dentro de una grilla/flex estirada (las
+    // sugerencias y los resultados del buscador del panel) la tarjeta
+    // crecía sobre el alto de toda la celda y TAPABA la fila de acciones
+    // en mobile (bug reportado). El alto natural es el del contenido.
+    return <div className="block">{body}</div>;
   }
   return (
     <Link href={href} className="group block h-full">

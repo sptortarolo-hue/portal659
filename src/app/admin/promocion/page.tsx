@@ -27,6 +27,7 @@ import {
   ChevronUp,
   Flame,
   Pencil,
+  Pin,
   Plus,
   Search,
   Share2,
@@ -40,6 +41,41 @@ const ZONE_NAMES: Record<string, string> = Object.fromEntries(ZONES.map((z) => [
 const ZONE_KEY = "portal659-promocion-zone";
 
 type ZoneOption = { slug: string; name: string; active: boolean };
+
+/** Tarjeta de una lista: fijada por el admin o automática. */
+type PromoCard = {
+  key: string;
+  kind: PromoKind;
+  auto: boolean;
+  promoId: string | null;
+  position: number;
+  active: boolean;
+  note: string | null;
+  shareText: string | null;
+  imageOverride: string | null;
+  product: {
+    id: string;
+    name: string;
+    description: string | null;
+    price: number;
+    promo_price: number | null;
+    promo_only: boolean | null;
+    image_url: string | null;
+    category: string | null;
+    unit: string | null;
+    available: boolean;
+    featured_today: boolean;
+  };
+  vendor: {
+    id: string;
+    slug: string;
+    store_name: string;
+    vertical: string | null;
+    neighborhood: string | null;
+    visibility: string | null;
+    logo_url: string | null;
+  };
+};
 
 type SearchResult = {
   id: string;
@@ -63,7 +99,7 @@ type Data = {
   migration: boolean;
   cap: number;
   zones: ZoneOption[];
-  items: PromotedItem[];
+  lists: Record<PromoKind, PromoCard[]>;
   suggestions: MostOrderedSuggestion[];
 };
 
@@ -87,12 +123,12 @@ export default function AdminPromocionPage() {
   const [results, setResults] = useState<SearchResult[] | null>(null);
   const [searching, setSearching] = useState(false);
 
-  // Edición
-  const [editItem, setEditItem] = useState<PromotedItem | null>(null);
+  // Edición (solo fijados)
+  const [editCard, setEditCard] = useState<PromoCard | null>(null);
   const [editForm, setEditForm] = useState({ note: "", share_text: "", image_url: "" });
 
-  // Borrado
-  const [deleteItem, setDeleteItem] = useState<PromotedItem | null>(null);
+  // Borrado (solo fijados)
+  const [deleteCard, setDeleteCard] = useState<PromoCard | null>(null);
 
   useEffect(() => {
     try {
@@ -137,28 +173,23 @@ export default function AdminPromocionPage() {
   const siteUrl = typeof window !== "undefined" ? window.location.origin : "";
   const zoneName = ZONE_NAMES[zone] || "";
 
-  const items = data?.items ?? [];
-  const byKind = useMemo(() => {
-    const map: Record<PromoKind, PromotedItem[]> = { destacado: [], mas_vendido: [], recomendado: [] };
-    for (const it of [...items].sort((a, b) => a.position - b.position)) map[it.kind]?.push(it);
+  const lists = data?.lists ?? { destacado: [], mas_vendido: [], recomendado: [] };
+  const pinnedOnly = useMemo(() => {
+    const map: Record<PromoKind, PromoCard[]> = { destacado: [], mas_vendido: [], recomendado: [] };
+    for (const kind of PROMO_KINDS) map[kind] = (lists[kind] ?? []).filter((c) => !c.auto);
     return map;
-  }, [items]);
-
-  const promotedIds = useMemo(
-    () => new Set(items.map((i) => i.product_id)),
-    [items]
-  );
+  }, [lists]);
 
   // ---- acciones ----
 
-  async function add(kind: PromoKind, productId: string) {
+  async function add(kind: PromoKind, productId: string, exclude = false) {
     setBusy(true);
     setError("");
     try {
       const res = await fetch("/api/admin/promocion", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind, productId, zone }),
+        body: JSON.stringify({ kind, productId, zone, active: !exclude }),
       });
       const json = await res.json();
       if (json.error) {
@@ -176,14 +207,14 @@ export default function AdminPromocionPage() {
     }
   }
 
-  async function patch(id: string, body: Record<string, unknown>) {
+  async function patch(promoId: string, body: Record<string, unknown>) {
     setBusy(true);
     setError("");
     try {
       const res = await fetch("/api/admin/promocion", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, ...body }),
+        body: JSON.stringify({ id: promoId, ...body }),
       });
       const json = await res.json();
       if (json.error) {
@@ -198,45 +229,45 @@ export default function AdminPromocionPage() {
     }
   }
 
-  async function move(item: PromotedItem, dir: -1 | 1) {
-    const list = byKind[item.kind] ?? [];
-    const idx = list.findIndex((i) => i.id === item.id);
+  async function move(card: PromoCard, dir: -1 | 1) {
+    const list = pinnedOnly[card.kind] ?? [];
+    const idx = list.findIndex((c) => c.key === card.key);
     const other = list[idx + dir];
-    if (!other) return;
-    await patch(item.id, { position: other.position });
-    await patch(other.id, { position: item.position });
+    if (!other || !card.promoId || !other.promoId) return;
+    await patch(card.promoId, { position: other.position });
+    await patch(other.promoId, { position: card.position });
   }
 
   async function remove() {
-    if (!deleteItem) return;
+    if (!deleteCard?.promoId) return;
     setBusy(true);
     try {
       await fetch("/api/admin/promocion", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: deleteItem.id }),
+        body: JSON.stringify({ id: deleteCard.promoId }),
       });
-      setDeleteItem(null);
+      setDeleteCard(null);
       await load();
     } finally {
       setBusy(false);
     }
   }
 
-  function shareItem(item: PromotedItem) {
+  function shareCard(card: PromoCard) {
     // Texto propio (si lo cargó el admin) + el link al producto al final:
     // el link NUNCA se pierde, es lo que abre la ficha con la foto.
-    const custom = item.share_text?.trim();
-    const link = `${siteUrl}${promotedProductHref(item.vendor.slug, item.product.id)}`;
+    const custom = card.shareText?.trim();
+    const link = `${siteUrl}${promotedProductHref(card.vendor.slug, card.product.id)}`;
     const text = custom
       ? `${custom}\n\n${link}\n\nPortal 659 — pedí directo al comercio, 0% comisión.`
-      : promotedItemText({ item, siteUrl, zoneName });
+      : promotedItemText({ item: asItem(card), siteUrl, zoneName });
     window.open(promocionWaLink("", text), "_blank", "noopener");
   }
 
   function shareRail(kind: PromoKind) {
-    const list = (byKind[kind] ?? []).filter((i) => i.active);
-    const text = promotedRailText({ kind, items: list, siteUrl, zoneName });
+    const list = (lists[kind] ?? []).filter((c) => c.active);
+    const text = promotedRailText({ kind, items: list.map(asItem), siteUrl, zoneName });
     window.open(promocionWaLink("", text), "_blank", "noopener");
   }
 
@@ -260,22 +291,46 @@ export default function AdminPromocionPage() {
     }
   }
 
-  function openEdit(item: PromotedItem) {
-    setEditItem(item);
+  function openEdit(card: PromoCard) {
+    setEditCard(card);
     setEditForm({
-      note: item.note ?? "",
-      share_text: item.share_text ?? "",
-      image_url: item.image_url ?? "",
+      note: card.note ?? "",
+      share_text: card.shareText ?? "",
+      image_url: card.imageOverride ?? "",
     });
   }
 
   async function saveEdit() {
-    if (!editItem) return;
-    await patch(editItem.id, editForm);
-    setEditItem(null);
+    if (!editCard?.promoId) return;
+    // La API PATCH habla camelCase (shareText/imageUrl), no snake.
+    await patch(editCard.promoId, {
+      note: editForm.note,
+      shareText: editForm.share_text,
+      imageUrl: editForm.image_url,
+    });
+    setEditCard(null);
   }
 
-  const total = items.length;
+  // El texto de WhatsApp lo arma SIEMPRE el helper compartido (promocion-share.ts):
+  // una sola implementación, probada por el check script. El panel solo adapta
+  // la forma de la tarjeta a la que espera el helper.
+  const asItem = (card: PromoCard): PromotedItem => ({
+    id: card.promoId ?? card.key,
+    kind: card.kind,
+    zone,
+    product_id: card.product.id,
+    vendor_id: card.product.id,
+    position: card.position,
+    active: card.active,
+    note: card.note,
+    share_text: card.shareText,
+    image_url: card.imageOverride,
+    created_at: "",
+    product: card.product,
+    vendor: card.vendor,
+  });
+
+  const totalPublicados = PROMO_KINDS.reduce((n, k) => n + (lists[k] ?? []).length, 0);
 
   return (
     <div className="space-y-6">
@@ -283,11 +338,8 @@ export default function AdminPromocionPage() {
         <div>
           <h1 className="font-display text-2xl font-semibold">Promoción del barrio</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Elegí productos de los comercios para compartir en WhatsApp y mostrar en{" "}
-            <a href="/promocion" target="_blank" rel="noopener" className="text-primary hover:underline">
-              /promocion
-            </a>
-            . Se ven igual que en la página.
+            Las listas se arman solas con lo que más se vende y lo que los comercios destacan. Podés fijar,
+            quitar o reordenar encima, y compartir por WhatsApp.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -304,7 +356,14 @@ export default function AdminPromocionPage() {
               </option>
             ))}
           </select>
-          <span className="text-sm text-muted-foreground whitespace-nowrap">{total} productos</span>
+          <a
+            href="/promocion"
+            target="_blank"
+            rel="noopener"
+            className="text-sm text-primary hover:underline whitespace-nowrap"
+          >
+            Ver pública ({totalPublicados})
+          </a>
         </div>
       </div>
 
@@ -319,98 +378,23 @@ export default function AdminPromocionPage() {
                 docker exec -i portal659-db psql -U portal659 -d portal659 {"<"} supabase/self-host/migrate-portal-promocion.sql
               </code>
             </p>
-            <p className="mt-1">Las sugerencias de abajo funcionan igual; recién al aplicar se pueden guardar las listas.</p>
+            <p className="mt-1">
+              Las listas de abajo se arran arregladas igual (automáticas); recién al aplicar se pueden fijar, quitar o compartir cambios.
+            </p>
           </div>
         </div>
       )}
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
-      {/* Sugerencias: lo más pedido del barrio */}
-      <section className="rounded-xl border border-border bg-card p-5">
-        <div className="flex items-center justify-between gap-3 mb-4">
-          <div>
-            <h2 className="font-medium text-lg flex items-center gap-2">
-              <Flame className="h-5 w-5 text-primary" />
-              Lo más pedido del barrio
-            </h2>
-            <p className="text-xs text-muted-foreground mt-1">
-              Top de ventas de los últimos 7 días en {zoneName}. Un toque y queda promovido.
-            </p>
-          </div>
-        </div>
-        {loading ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {[...Array(4)].map((_, i) => (
-              <div key={i} className="h-52 rounded-xl bg-muted animate-pulse" />
-            ))}
-          </div>
-        ) : (data?.suggestions ?? []).length === 0 ? (
-          <p className="text-sm text-muted-foreground">Todavía no hay ventas suficientes en la zona.</p>
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {(data?.suggestions ?? []).map((s) => (
-              <div key={s.product_id} className="space-y-2">
-                <OfferCard
-                  preview
-                  name={s.product_name}
-                  description={null}
-                  price={Number(s.price) || 0}
-                  promoPrice={s.promo_price ?? null}
-                  category={s.category ?? null}
-                  storeName={s.store_name}
-                  storeSlug={s.store_slug}
-                  imageUrl={s.image_url ?? null}
-                  vertical={s.store_vertical}
-                />
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-muted-foreground">{s.total_qty} vendidos</span>
-                  {s.kinds && s.kinds.length > 0 ? (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-primary/10 text-primary">
-                      Ya en {s.kinds.map((k) => KIND_LABELS[k]).join(" · ")}
-                    </span>
-                  ) : (
-                    <div className="flex gap-1">
-                      <button
-                        disabled={busy}
-                        onClick={() => add("destacado", s.product_id)}
-                        className="p-1.5 rounded hover:bg-muted transition-colors disabled:opacity-40"
-                        title="Destacar"
-                      >
-                        <Sparkles className="h-4 w-4" />
-                      </button>
-                      <button
-                        disabled={busy}
-                        onClick={() => add("recomendado", s.product_id)}
-                        className="p-1.5 rounded hover:bg-muted transition-colors disabled:opacity-40"
-                        title="Recomendar del barrio"
-                      >
-                        <ThumbsUp className="h-4 w-4" />
-                      </button>
-                      <button
-                        disabled={busy}
-                        onClick={() => add("mas_vendido", s.product_id)}
-                        className="p-1.5 rounded hover:bg-muted transition-colors disabled:opacity-40"
-                        title="Fijar en Más vendidos"
-                      >
-                        <Flame className="h-4 w-4" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
       {/* Las tres listas */}
       <div className="grid gap-5 lg:grid-cols-3">
         {PROMO_KINDS.map((kind) => {
-          const list = byKind[kind] ?? [];
+          const list = lists[kind] ?? [];
+          const pinned = pinnedOnly[kind] ?? [];
           const Icon = KIND_ICONS[kind];
           return (
-            <section key={kind} className="rounded-xl border border-border bg-card p-5 flex flex-col">
+            <section key={kind} className="rounded-xl border border-border bg-card p-4 sm:p-5 flex flex-col">
               <div className="flex items-start justify-between gap-2 mb-4">
                 <div>
                   <h2 className="font-medium text-lg flex items-center gap-2">
@@ -418,14 +402,14 @@ export default function AdminPromocionPage() {
                     {KIND_LABELS[kind]}
                   </h2>
                   <p className="text-xs text-muted-foreground mt-1">
-                    {list.length} de {PROMO_CAP} · {KIND_SHORT[kind]}
+                    {list.length} publicados ({pinned.length} fijados) · máx {PROMO_CAP} · {KIND_SHORT[kind]}
                   </p>
                 </div>
                 <div className="flex gap-1">
                   <button
                     onClick={() => shareRail(kind)}
-                    disabled={list.filter((i) => i.active).length === 0}
-                    className="p-1.5 rounded hover:bg-muted transition-colors disabled:opacity-30"
+                    disabled={list.filter((c) => c.active).length === 0}
+                    className="p-2 rounded hover:bg-muted transition-colors disabled:opacity-30"
                     title="Compartir la lista por WhatsApp"
                   >
                     <Share2 className="h-4 w-4" />
@@ -437,7 +421,7 @@ export default function AdminPromocionPage() {
                       setQuery("");
                       setResults(null);
                     }}
-                    className="p-1.5 rounded hover:bg-muted transition-colors"
+                    className="p-2 rounded hover:bg-muted transition-colors"
                     title="Agregar producto"
                   >
                     <Plus className="h-4 w-4" />
@@ -452,72 +436,126 @@ export default function AdminPromocionPage() {
                   ))}
                 </div>
               ) : list.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Sin productos todavía.</p>
+                <div className="text-sm text-muted-foreground">
+                  <p>Sin productos todavía.</p>
+                  <button
+                    onClick={() => {
+                      setAddKind(kind);
+                      setAddOpen(true);
+                    }}
+                    className="mt-2 text-primary hover:underline"
+                  >
+                    Elegir uno a mano
+                  </button>
+                </div>
               ) : (
                 <div className="space-y-3">
-                  {list.map((item, idx) => (
-                    <div
-                      key={item.id}
-                      className={`rounded-lg border border-border p-3 ${item.active ? "" : "opacity-60"}`}
-                    >
-                      <OfferCard
-                        preview
-                        name={item.product.name}
-                        description={item.product.description}
-                        price={item.product.price}
-                        promoPrice={item.product.promo_price}
-                        category={item.product.category}
-                        storeName={item.vendor.store_name}
-                        storeSlug={item.vendor.slug}
-                        offerId={item.product.id}
-                        featured={item.product.featured_today}
-                        imageUrl={item.image_url || item.product.image_url}
-                        vertical={item.vendor.vertical}
-                      />
-                      {item.note && (
-                        <p className="text-[11px] text-muted-foreground mt-2 line-clamp-2">📝 {item.note}</p>
-                      )}
-                      <div className="flex items-center gap-1 mt-2">
-                        <button
-                          disabled={idx === 0 || busy}
-                          onClick={() => move(item, -1)}
-                          className="p-1.5 rounded hover:bg-muted transition-colors disabled:opacity-30"
-                          title="Subir"
-                        >
-                          <ChevronUp className="h-4 w-4" />
-                        </button>
-                        <button
-                          disabled={idx === list.length - 1 || busy}
-                          onClick={() => move(item, 1)}
-                          className="p-1.5 rounded hover:bg-muted transition-colors disabled:opacity-30"
-                          title="Bajar"
-                        >
-                          <ChevronDown className="h-4 w-4" />
-                        </button>
-                        <button
-                          disabled={busy}
-                          onClick={() => patch(item.id, { active: !item.active })}
-                          className="p-1.5 rounded hover:bg-muted transition-colors disabled:opacity-30"
-                          title={item.active ? "Pausar" : "Activar"}
-                        >
-                          {item.active ? <Check className="h-4 w-4 text-emerald-600" /> : <X className="h-4 w-4 text-gray-400" />}
-                        </button>
-                        <button onClick={() => shareItem(item)} className="p-1.5 rounded hover:bg-muted transition-colors" title="Compartir por WhatsApp">
-                          <Share2 className="h-4 w-4" />
-                        </button>
-                        <button onClick={() => openEdit(item)} className="p-1.5 rounded hover:bg-muted transition-colors" title="Editar">
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                        <button
-                          onClick={() => setDeleteItem(item)}
-                          className="p-1.5 rounded hover:bg-red-50 transition-colors ml-auto"
-                          title="Quitar de la lista"
-                        >
-                          <Trash2 className="h-4 w-4 text-red-500" />
-                        </button>
+                  {list.map((card) => {
+                    const pinnedIdx = pinned.findIndex((c) => c.key === card.key);
+                    return (
+                      <div
+                        key={card.key}
+                        className={`rounded-lg border border-border p-3 ${card.auto ? "border-dashed" : ""} ${
+                          card.active ? "" : "opacity-60"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 mb-2 flex-wrap">
+                          {card.auto ? (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-muted text-muted-foreground">
+                              automático
+                            </span>
+                          ) : (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-primary/10 text-primary">
+                              {card.active ? "fijado" : "pausado"}
+                            </span>
+                          )}
+                          {card.note && (
+                            <span className="text-[10px] text-muted-foreground truncate max-w-[180px]">📝 {card.note}</span>
+                          )}
+                        </div>
+                        <OfferCard
+                          preview
+                          name={card.product.name}
+                          description={card.product.description}
+                          price={card.product.price}
+                          promoPrice={card.product.promo_price}
+                          category={card.product.category}
+                          storeName={card.vendor.store_name}
+                          storeSlug={card.vendor.slug}
+                          offerId={card.product.id}
+                          featured={card.product.featured_today}
+                          imageUrl={card.imageOverride || card.product.image_url}
+                          vertical={card.vendor.vertical}
+                        />
+                        <div className="flex flex-wrap items-center gap-1 mt-2">
+                          {card.auto ? (
+                            <>
+                              <button
+                                disabled={busy}
+                                onClick={() => add(card.kind, card.product.id)}
+                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded text-xs hover:bg-muted transition-colors disabled:opacity-30"
+                                title="Fijar: siempre en la lista, aunque deje de venderse"
+                              >
+                                <Pin className="h-3.5 w-3.5" /> Fijar
+                              </button>
+                              <button
+                                disabled={busy}
+                                onClick={() => add(card.kind, card.product.id, true)}
+                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded text-xs hover:bg-muted transition-colors disabled:opacity-30"
+                                title="Quitar: que no vuelva a entrar automáticamente"
+                              >
+                                <X className="h-3.5 w-3.5" /> Quitar
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                disabled={pinnedIdx <= 0 || busy}
+                                onClick={() => move(card, -1)}
+                                className="p-2 rounded hover:bg-muted transition-colors disabled:opacity-30"
+                                title="Subir"
+                              >
+                                <ChevronUp className="h-4 w-4" />
+                              </button>
+                              <button
+                                disabled={pinnedIdx < 0 || pinnedIdx >= pinned.length - 1 || busy}
+                                onClick={() => move(card, 1)}
+                                className="p-2 rounded hover:bg-muted transition-colors disabled:opacity-30"
+                                title="Bajar"
+                              >
+                                <ChevronDown className="h-4 w-4" />
+                              </button>
+                              <button
+                                disabled={busy}
+                                onClick={() => card.promoId && patch(card.promoId, { active: !card.active })}
+                                className="p-2 rounded hover:bg-muted transition-colors disabled:opacity-30"
+                                title={card.active ? "Pausar" : "Activar"}
+                              >
+                                {card.active ? <Check className="h-4 w-4 text-emerald-600" /> : <X className="h-4 w-4 text-gray-400" />}
+                              </button>
+                              <button onClick={() => openEdit(card)} className="p-2 rounded hover:bg-muted transition-colors" title="Editar">
+                                <Pencil className="h-4 w-4" />
+                              </button>
+                              <button
+                                onClick={() => setDeleteCard(card)}
+                                className="p-2 rounded hover:bg-red-50 transition-colors ml-auto"
+                                title="Soltar (vuelve a entrar automático)"
+                              >
+                                <Trash2 className="h-4 w-4 text-red-500" />
+                              </button>
+                            </>
+                          )}
+                          <button
+                            onClick={() => shareCard(card)}
+                            className={`p-2 rounded hover:bg-muted transition-colors ${card.auto ? "ml-auto" : ""}`}
+                            title="Compartir por WhatsApp"
+                          >
+                            <Share2 className="h-4 w-4" />
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -572,41 +610,39 @@ export default function AdminPromocionPage() {
             <p className="text-sm text-muted-foreground">Sin resultados.</p>
           )}
           <div className="grid gap-3 sm:grid-cols-2">
-            {(results ?? [])
-              .filter((r) => !promotedIds.has(r.id))
-              .map((r) => (
-                <div key={r.id} className="space-y-2">
-                  <OfferCard
-                    preview
-                    name={r.name}
-                    description={r.description}
-                    price={r.price}
-                    promoPrice={r.promo_price}
-                    category={r.category}
-                    storeName={r.store_name}
-                    storeSlug={r.store_slug}
-                    offerId={r.id}
-                    featured={r.featured_today}
-                    imageUrl={r.image_url}
-                    vertical={r.vertical}
-                  />
-                  <Button size="sm" className="w-full" disabled={busy} onClick={() => add(addKind, r.id)}>
-                    <Plus className="h-4 w-4 mr-1" /> Agregar
-                  </Button>
-                </div>
-              ))}
+            {(results ?? []).map((r) => (
+              <div key={r.id} className="space-y-2">
+                <OfferCard
+                  preview
+                  name={r.name}
+                  description={r.description}
+                  price={r.price}
+                  promoPrice={r.promo_price}
+                  category={r.category}
+                  storeName={r.store_name}
+                  storeSlug={r.store_slug}
+                  offerId={r.id}
+                  featured={r.featured_today}
+                  imageUrl={r.image_url}
+                  vertical={r.vertical}
+                />
+                <Button size="sm" className="w-full" disabled={busy} onClick={() => add(addKind, r.id)}>
+                  <Plus className="h-4 w-4 mr-1" /> Agregar
+                </Button>
+              </div>
+            ))}
           </div>
         </div>
       </Modal>
 
-      {/* Modal: editar */}
+      {/* Modal: editar (solo fijados) */}
       <Modal
-        open={!!editItem}
-        onClose={() => setEditItem(null)}
-        title={editItem ? `Editar — ${editItem.product.name}` : ""}
+        open={!!editCard}
+        onClose={() => setEditCard(null)}
+        title={editCard ? `Editar — ${editCard.product.name}` : ""}
         footer={
           <>
-            <Button variant="outline" onClick={() => setEditItem(null)}>
+            <Button variant="outline" onClick={() => setEditCard(null)}>
               Cancelar
             </Button>
             <Button disabled={busy} onClick={saveEdit}>
@@ -650,14 +686,14 @@ export default function AdminPromocionPage() {
       </Modal>
 
       <DeleteConfirmModal
-        open={!!deleteItem}
-        onClose={() => setDeleteItem(null)}
+        open={!!deleteCard}
+        onClose={() => setDeleteCard(null)}
         onConfirm={remove}
         loading={busy}
-        title="Quitar de la promoción"
+        title="Soltar el fijado"
         message={
-          deleteItem
-            ? `¿Sacar "${deleteItem.product.name}" de ${KIND_LABELS[deleteItem.kind]}? El producto no se borra.`
+          deleteCard
+            ? `¿Soltar "${deleteCard.product.name}"? Deja de estar fijado y vuelve a entrar solo por la selección automática.`
             : ""
         }
       />

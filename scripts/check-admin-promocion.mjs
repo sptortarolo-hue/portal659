@@ -47,6 +47,7 @@ const offerCard = read("src/components/offers/offer-card.tsx");
 const productoOg = read("src/app/api/share/producto/[id]/route.tsx");
 const promocionOg = read("src/app/api/share/promocion/route.tsx");
 const publicPage = read("src/app/promocion/page.tsx");
+const motor = read("src/lib/promocion-server.ts");
 const tienda = read("src/app/tienda/[slug]/page.tsx");
 const sidebar = read("src/components/admin/admin-sidebar.tsx");
 const bottomNav = read("src/components/admin/admin-bottom-nav.tsx");
@@ -150,13 +151,15 @@ check("panel usa OfferCard en preview", page.includes("preview") && page.include
 check("panel tiene selector de zona", page.includes("portal659-promocion-zone"));
 check("panel comparte por WhatsApp", page.includes("promocionWaLink"));
 check("panel avisa migración faltante", page.includes("migrate-portal-promocion.sql"));
-check("panel muestra sugerencias de ventas", page.includes("suggestions"));
 check("sidebar tiene Promoción", sidebar.includes("/admin/promocion"));
 check("bottom-nav tiene Promoción", bottomNav.includes("/admin/promocion"));
 
-// --- 7. OfferCard preview ---
+// --- 7. OfferCard preview (sin estirar: tapaba las acciones en mobile) ---
 check("OfferCard acepta preview", /preview\?: boolean/.test(offerCard));
-check("OfferCard en preview no navega", /if \(preview\) \{[\s\S]*?return <div className="block h-full">\{body\}<\/div>;/.test(offerCard));
+check("OfferCard en preview no navega", /if \(preview\) \{[\s\S]*?return <div className="block">\{body\}<\/div>;/.test(offerCard));
+// La rama preview NO debe tener h-full (la del Link, de la página, sí).
+const previewBranch = offerCard.slice(offerCard.indexOf("if (preview) {"), offerCard.indexOf("return (", offerCard.indexOf("if (preview) {")));
+check("OfferCard preview SIN h-full (no tapa acciones)", /return <div className="block">\{body\}<\/div>;/.test(previewBranch));
 
 // --- 8. rutas og + rewrites ---
 check("og producto: 404 sin uuid válido", productoOg.includes("404") && /UUID_RE/.test(productoOg));
@@ -168,15 +171,37 @@ check("og promocion: cache 1h", /max-age=3600/.test(promocionOg));
 check("rewrite /og/producto/:id.jpg", nextConfig.includes('"/og/producto/:id.jpg"'));
 check("rewrite /og/promocion.jpg", nextConfig.includes('"/og/promocion.jpg"'));
 
-// --- 9. página pública ---
-check("/promocion gatea catálogo público", publicPage.includes("catalogPublicFor"));
-check("/promocion gatea disponibilidad", /r\.available/.test(publicPage));
-check("/promocion filtra líneas manuales (UUID)", /UUID_RE/.test(publicPage));
+// --- 9. página pública + motor compartido ---
+check("motor compartido existe y exporta las listas", /export async function loadPromocionLists/.test(motor) && /export function resolvePromoZone/.test(motor));
+check("motor: gate de publicación", motor.includes("catalogPublicFor") && motor.includes("isPublishable"));
+check("motor: destacados automáticos (oferta del día)", /featuredOnly: true/.test(motor));
+check("motor: más vendidos automáticos (RPC)", motor.includes("get_most_ordered_products"));
+check("motor: recomendados automáticos (surtido 1 por comercio)", motor.includes("pickDiverseByGroup") && motor.includes("fetchRankStats"));
+check("motor: fila inactiva = excluido", /excludedByKind/.test(motor));
+check("motor: tope por lista", motor.includes("PROMO_CAP"));
+check("motor tolera migración sin aplicar", /catch \{[\s\S]*?rows = \[\]/.test(motor));
+check("/promocion usa el motor compartido", publicPage.includes("loadPromocionLists"));
 check("/promocion da 404 vacía", publicPage.includes("notFound()"));
 check("/promocion usa las anclas", publicPage.includes("KIND_ANCHORS[kind]"));
 check("/promocion arma og:image versionada", publicPage.includes("promocionContentHash") && publicPage.includes("/og/promocion.jpg"));
 check("/promocion canonical", publicPage.includes('canonical: "/promocion"'));
+check("og promocion usa el motor compartido", promocionOg.includes("loadPromocionLists"));
 check("sitemap condicional de /promocion", sitemap.includes("portal_promoted_products") && sitemap.includes("/promocion"));
+
+// --- 10. panel: automáticas + fijar/quitar + mobile ---
+check("panel muestra fijados y automáticos", page.includes("card.auto") && page.includes("lists"));
+check("panel permite fijar un automático", page.includes("Fijar"));
+check("panel permite quitar un automático (exclusión)", page.includes("Quitar"));
+check("API acepta exclusión (active:false)", /wantedActive = body\.active === false \? false : true/.test(api));
+check("API devuelve lists y rows", api.includes("lists,") && api.includes("rows,") || (api.includes("loadPromocionLists") && api.includes("lists")));
+check("API topea solo las activas", /AND active = true/.test(api));
+check("acciones del panel envuelven en mobile", /flex flex-wrap items-center gap-1/.test(page));
+// El PATCH habla camelCase: si el panel manda snake, editar texto/foto
+// se guarda en silencio en la nada (bug real de esta iteración).
+check("PATCH habla camelCase", /body\.shareText !== undefined/.test(api) && /body\.imageUrl !== undefined/.test(api));
+check("panel guarda edición en camelCase", page.includes("shareText: editForm.share_text") && page.includes("imageUrl: editForm.image_url"));
+// Un solo lugar arma los textos de WhatsApp (anti-deriva).
+check("panel reusa los textos compartidos", page.includes("promotedItemText") && page.includes("promotedRailText"));
 
 // --- 10. micrositio: preview por producto ---
 check("tienda lee ?oferta", tienda.includes("oferta"));

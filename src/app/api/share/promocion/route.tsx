@@ -1,13 +1,10 @@
 import { ImageResponse } from "next/og";
 import type { ReactElement } from "react";
-import { queryMany } from "@/lib/db";
 import { getSiteUrl } from "@/lib/site-url";
 import { promoMoney } from "@/lib/promo";
 import { loadImageBuffer, toJpegDataUri } from "@/lib/share-image";
 import { KIND_SHORT, PROMO_KINDS, isPromoKind, type PromoKind } from "@/lib/promocion";
-import { DEFAULT_ZONE, ZONES } from "@/lib/config";
-import { catalogPublicFor } from "@/lib/plans";
-import type { Plan } from "@/types/database";
+import { loadPromocionLists, resolvePromoZone } from "@/lib/promocion-server";
 
 export const runtime = "nodejs";
 
@@ -17,29 +14,14 @@ const FONT = "system-ui, sans-serif";
 /** Fotos que entran en la grilla (2x2). */
 const PHOTO_SLOTS = 4;
 
-type CardProduct = {
-  id: string;
-  name: string;
-  price: number;
-  promo_price: number | null;
-  image_url: string | null;
-  store_name: string;
-  visibility: string | null;
-  visible: boolean | null;
-  vertical: string | null;
-  plan_id: string | null;
-  plan_status: string | null;
-  plan_expires_at: string | null;
-  trial_ends_at: string | null;
-};
-
 /**
  * Tarjeta og:image de la lista compartida (/promocion#seccion). Compone
- * hasta 4 fotos de productos elegidos + el título de la lista. Cache 1h en
- * el edge: la URL viene versionada (?v=) por la página pública, así que al
- * cambiar la selección WhatsApp baja la tarjeta nueva.
+ * hasta 4 fotos de productos + el título de la lista. Cache 1h en el edge:
+ * la URL viene versionada (?v=) por la página pública, así que al cambiar la
+ * selección WhatsApp baja la tarjeta nueva.
  *
- * Tolera la migración sin aplicar (tabla ausente → tarjeta institucional).
+ * Misma selección que publica /promocion (motor compartido): fijados +
+ * automáticos. Si no hay nada, tarjeta institucional (nunca falla).
  */
 async function ogJpeg(element: ReactElement): Promise<Response> {
   const res = new ImageResponse(element, { width: W, height: H });
@@ -106,79 +88,40 @@ function fallbackCard(kind: PromoKind, zoneName: string, domain: string): ReactE
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
-  const zone = ZONES.some((z) => z.slug === params.get("zona")) ? String(params.get("zona")) : DEFAULT_ZONE.slug;
-  const zoneName = ZONES.find((z) => z.slug === zone)?.name || DEFAULT_ZONE.name;
+  const zone = resolvePromoZone(params.get("zona"));
+  const zoneName = zone.name;
   const siteUrl = getSiteUrl();
   const domain = siteUrl.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
-  // Una sola query: filas activas de la zona con su tipo, ya ordenadas.
-  const grouped: Record<PromoKind, CardProduct[]> = { destacado: [], mas_vendido: [], recomendado: [] };
-  try {
-    let plans: Plan[] = [];
-    try {
-      plans = await queryMany<Plan>(`SELECT * FROM plans`);
-    } catch {
-      plans = [];
-    }
-    const kinded = await queryMany<CardProduct & { kind: string }>(
-      `SELECT pp.kind, p.id, p.name, (p.price)::float8 AS price, (p.promo_price)::float8 AS promo_price,
-              p.image_url, p.available,
-              v.store_name, v.visibility, v.visible, v.vertical,
-              v.plan_id, v.plan_status, v.plan_expires_at, v.trial_ends_at
-         FROM portal_promoted_products pp
-         JOIN products p ON p.id = pp.product_id
-         JOIN vendors v ON v.id = pp.vendor_id
-        WHERE pp.zone = $1 AND pp.active = true AND p.available = true
-        ORDER BY pp.kind, pp.position ASC`,
-      [zone]
-    );
-    for (const r of kinded || []) {
-      if (!isPromoKind(r.kind)) continue;
-      // Mismo gate que la página pública: comercio público con catálogo
-      // publicado (un gratuito vidriera no aparece ni en la tarjeta).
-      const isPublicListing = r.visibility === "public" || (r.visibility == null && r.visible !== false);
-      if (!isPublicListing) continue;
-      if (
-        !catalogPublicFor(
-          {
-            vertical: r.vertical as any,
-            plan_id: r.plan_id,
-            plan_status: r.plan_status as any,
-            plan_expires_at: r.plan_expires_at,
-            trial_ends_at: r.trial_ends_at,
-            visible: true,
-          },
-          plans || []
-        )
-      ) {
-        continue;
-      }
-      grouped[r.kind].push(r);
-    }
-  } catch {
-    /* sin migración: mapa vacío → tarjeta institucional */
-  }
+  const { lists } = await loadPromocionLists(zone.slug, zone.neighborhoods).catch(() => ({
+    zone: zone.slug,
+    rows: [],
+    lists: { destacado: [], mas_vendido: [], recomendado: [] } as Record<PromoKind, never[]>,
+  }));
 
   // Lista pedida o, si no viene, la que tenga más productos.
   const wanted = isPromoKind(params.get("tipo")) ? (params.get("tipo") as PromoKind) : null;
   const kind: PromoKind =
-    wanted ?? ([...PROMO_KINDS].sort((a, b) => grouped[b].length - grouped[a].length)[0] as PromoKind);
-  const items = grouped[kind].slice(0, PHOTO_SLOTS);
+    wanted ?? ([...PROMO_KINDS].sort((a, b) => lists[b].length - lists[a].length)[0] as PromoKind);
+  const items = (lists[kind] || []).slice(0, PHOTO_SLOTS);
 
   if (items.length === 0) {
     return await ogJpeg(fallbackCard(kind, zoneName, domain));
   }
 
-  const priceOf = (p: CardProduct) => {
-    const promo = p.promo_price != null && Number(p.promo_price) > 0 && Number(p.promo_price) < p.price ? Number(p.promo_price) : null;
-    return promoMoney(promo ?? p.price);
+  const priceOf = (c: { product: { price: number; promo_price: number | null } }) => {
+    const price = Number(c.product.price) || 0;
+    const promo = c.product.promo_price != null && Number(c.product.promo_price) > 0 && Number(c.product.promo_price) < price ? Number(c.product.promo_price) : null;
+    return promoMoney(promo ?? price);
   };
+  const photoOf = (c: { imageOverride?: string | null; product: { image_url: string | null } }) =>
+    c.imageOverride || c.product.image_url;
 
-  const photos = await Promise.all(items.map((p) => resolvePhoto(p.image_url, 320)));
-  const lines = items.slice(0, 3).map((p) => `• ${p.name} — ${priceOf(p)} (${p.store_name})`);
+  const photos = await Promise.all(items.map((c) => resolvePhoto(photoOf(c), 320)));
+  const lines = items.slice(0, 3).map((c) => `• ${c.product.name} — ${priceOf(c)} (${c.vendor.store_name})`);
 
   try {
-    const withPhotos = items.map((p, i) => ({ p, src: photos[i] })).filter((x) => !!x.src);
+    const withPhotos = items.map((c, i) => ({ c, src: photos[i] })).filter((x) => !!x.src);
     return await ogJpeg(
       <div
         style={{
@@ -284,9 +227,9 @@ export async function GET(request: Request) {
               padding: 48,
             }}
           >
-            {withPhotos.map(({ p, src }) => (
+            {withPhotos.map(({ c, src }) => (
               <img
-                key={p.id}
+                key={c.key}
                 src={src as string}
                 width={252}
                 height={252}

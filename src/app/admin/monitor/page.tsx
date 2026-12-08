@@ -22,6 +22,7 @@ type MonitorStatus = {
   up: boolean;
   fails: number;
   disk_pct: number;
+  disk_hot_pct?: number;
   mem_used_mb: number;
   mem_total_mb: number;
   swap_used_mb: number;
@@ -100,8 +101,12 @@ function fmtMb(mb?: number): string {
 }
 
 const DIR_LABEL: Record<string, string> = {
-  "/": "Raíz (total del disco)",
-  "/var/lib/docker": "Docker (todas sus capas)",
+  "/": "Raíz (filesystem root)",
+  // OJO: `/var/lib/docker` NO es todo Docker. Con el image store de containerd,
+  // las capas de imágenes y el build cache viven en `/var/lib/containerd`.
+  // Etiquetar este path como "todas sus capas" era falso (699 MB vs 9,5 GB).
+  "/var/lib/docker": "/var/lib/docker (legacy)",
+  "/var/lib/containerd": "Containerd (capas + cache de Docker)",
   "/var/lib": "/var/lib",
   "/var/log": "Logs del sistema",
 };
@@ -233,6 +238,9 @@ export default function AdminMonitor() {
   const diskTone: PanelTone = s.disk_pct >= (s.disk_heal_max_pct || 90) ? "danger" : s.disk_pct >= 75 ? "warning" : "success";
   const up = s.up !== false && s.http === 200;
   const disk = data.disk_detail ?? null;
+  const diskAge = data.disk_detail_mtime_unix
+    ? Math.floor(Date.now() / 1000 - data.disk_detail_mtime_unix)
+    : null;
   const diskArr = disk ? [...disk.dirs, ...disk.volumes].map((x) => x.mb) : [];
   const diskMax = Math.max(1, ...diskArr);
 
@@ -367,6 +375,7 @@ export default function AdminMonitor() {
           <h2 className="font-medium text-sm">Análisis de disco</h2>
           <span className="text-xs text-muted-foreground">
             {disk ? `Escaneado ${ago(data.disk_detail_mtime_unix ?? undefined)}` : "—"}
+            {diskAge !== null && diskAge > 1800 && <span className="ml-2 text-destructive">⚠️ desactualizado</span>}
           </span>
         </div>
         {!disk ? (
@@ -385,8 +394,11 @@ export default function AdminMonitor() {
               <span className="text-xs px-2 py-1 rounded-full bg-violet-50 text-violet-700">Storage (volúmenes): {fmtMb(disk.docker?.volumes_mb)}</span>
               <span className="text-xs px-2 py-1 rounded-full bg-amber-50 text-amber-700">Build cache: {fmtMb(disk.docker?.cache_mb)}</span>
               {(disk.docker?.cache_reclaimable_mb ?? 0) > 0 && (
-                <span className="text-xs px-2 py-1 rounded-full bg-emerald-50 text-emerald-700">
-                  ♻️ Recuperable con prune: {fmtMb(disk.docker.cache_reclaimable_mb)}
+                // No es "todo lo recuperable": es sólo lo que `docker builder
+                // prune` soltaría HOY con su corte default de 24 h. Con
+                // `--all` el build cache completo es podable (ver chip arriba).
+                <span className="text-xs px-2 py-1 rounded-full bg-amber-50 text-amber-700">
+                  ♻️ Cache con &gt;24h sin uso: {fmtMb(disk.docker.cache_reclaimable_mb)}
                 </span>
               )}
               {(disk.journal_mb ?? 0) > 0 && (
@@ -422,8 +434,12 @@ export default function AdminMonitor() {
             </div>
 
             <p className="text-xs text-muted-foreground mt-3">
-              Ojo: <span className="font-mono">/var/lib</span>, <span className="font-mono">/var/log</span> y <span className="font-mono">/opt</span>{" "}
-              también están incluidos en la raíz — no los sumes. El colector corre cada 15 min (o cada 5 min con el disco ≥70%).
+              Ojo: <span className="font-mono">/var/lib</span>, <span className="font-mono">/var/log</span>, <span className="font-mono">/opt</span> y
+              todo lo anidado (<span className="font-mono">/var/lib/containerd</span>, <span className="font-mono">/var/log/journal</span>, los
+              volúmenes…) ya están dentro de la raíz — <strong>no se suman</strong>. Los chips de Docker son estimaciones lógicas de{" "}
+              <span className="font-mono">docker system df</span> (capas compartidas contadas por imagen), no espacio asignado comparable con las
+              barras. Los valores del colector son MiB (1024). El escaneo completo corre cada ~16 min (o ~6 min con el disco ≥{" "}
+              {s.disk_hot_pct ?? 70}%, porque el cron es cada 2 min).
             </p>
           </>
         )}

@@ -156,11 +156,32 @@ jobs:
             # (un restart no alcanza). Necesario para que cambios de nginx.conf
             # (ej. client_max_body_size) apliquen de verdad.
             docker compose up -d --force-recreate nginx
-            docker image prune -f
-            # Higiene de disco (incidente sep-2026: build cache + backups
-            # llenaron el disco de 20G y voltearon Postgres): no falla el
-            # deploy si no hay nada que podar.
-            docker builder prune -f || true
+            # Higiene de disco (incidentes sep/dic-2026: build cache y journal
+            # llenaron el disco y voltearon Postgres). `prune -f` solo NO toca
+            # la cadena recién generada por el build de arriba: con ~100
+            # deploys/semana el cache crecía a 5,9GB. -a + until=168h conserva
+            # 7 días de caché incremental y poda lo viejo. NUNCA --volumes.
+            docker image prune -a -f 2>/dev/null || true
+            docker builder prune -a -f --filter until=168h 2>/dev/null || true
+            # Si Compose usa un builder buildx (docker-container), el prune
+            # anterior apunta al builder equivocado: podar también ese.
+            docker buildx prune --all -f --filter until=168h 2>/dev/null || true
+
+            # Journal de systemd: no tenía tope y llegó a 2,2GB. El config solo
+            # no libera lo ya acumulado, así que además se poda ahora.
+            mkdir -p /etc/systemd/journald.conf.d
+            printf '[Journal]\nSystemMaxUse=300M\n' > /etc/systemd/journald.conf.d/portal659.conf
+            systemctl restart systemd-journald >/dev/null 2>&1 || true
+            journalctl --vacuum-size=300M --vacuum-time=7d >/dev/null 2>&1 || true
+
+            # Caché de apt (se regenera con apt update) y logs sueltos del host.
+            apt-get clean >/dev/null 2>&1 || true
+            rm -rf /var/lib/apt/lists/* 2>/dev/null || true
+            if command -v logrotate >/dev/null 2>&1; then
+              cp -f /opt/portal659/scripts/portal659-logrotate.conf /etc/logrotate.d/portal659
+              chmod 644 /etc/logrotate.d/portal659
+              logrotate /etc/logrotate.d/portal659 >/dev/null 2>&1 || true
+            fi
 
             # Verificación REAL del borde. El healthcheck de compose es del
             # container 'app', así que un nginx roto (cert que no carga,

@@ -92,30 +92,40 @@ readf() { cat "$1" 2>/dev/null || echo ""; }
 writef() { printf '%s' "$2" > "$1"; }
 
 # --- análisis de disco ---------------------------------------------------------
-# Tamaños "humanos" de docker df / journalctl → MB entero (filtro POSIX, sin jq,
-# SIN match()/RSTART: el awk de busybox se porta raro con ellos según el input).
-# "2.6GB"→2662 · "345MB"→345 · "1.2kB"→0 · "97.3M in the file system."→97
-# Imprime el PRIMER número con unidad pegada que encuentre; vacío si no hay.
-to_mb() {
-  awk '
+# Tamaños "humanos" → MB (MiB) enteros, POSIX awk puro (SIN match()/RSTART: el
+# awk de busybox se porta raro con ellos). Dos bases, porque las fuentes no
+# usan la misma: `binary` = 1024 (journalctl/systemd), `decimal` = 1000
+# (docker system df imprime "2.856GB", NO "2.8GiB" — tratarlo como 1024
+# sobreestimaba el espacio real ~7%).
+#   "2.856GB" decimal → 2723 · "2.8GB" binary → 2867 · "345MB" → 345
+#   "97.3M in the file system." → 97 · "900B" → 0 · "4.0K" → 0
+# Imprime el PRIMER número con unidad reconocida; vacío si no hay ninguno.
+to_mb_mode() {
+  awk -v mode="$1" '
+function conv(num, u,   f) {
+  if (u == "T") { f = (mode == "decimal") ? 1000000000000 / 1048576 : 1024 * 1024; return int(num * f) }
+  if (u == "G") { f = (mode == "decimal") ? 1000000000 / 1048576 : 1024; return int(num * f) }
+  if (u == "M") { f = (mode == "decimal") ? 1000000 / 1048576 : 1; return int(num * f) }
+  if (u == "K" || u == "k") { f = (mode == "decimal") ? 1000 / 1048576 : 1 / 1024; return int(num * f) }
+  if (u == "B") return int(num / 1048576)
+  return -1
+}
 {
-  # a los separadores se vuelven espacios: los tokens sobreviven pegados
-  gsub(/[^0-9.BkMG]/, " ", $0)
+  gsub(/[^0-9.TGMKBk]/, " ", $0)
   for (i = 1; i <= NF; i++) {
-    tok = $i
-    lead = ""; j = 1
+    tok = $i; lead = ""; j = 1
     while (j <= length(tok)) {
       ch = substr(tok, j, 1)
       if (ch ~ /[0-9.]/) { lead = lead ch; j++ } else break
     }
     if (lead == "") continue
-    c = substr(tok, j, 1)
-    if (c == "G") { printf "%d", int(lead * 1024); next }
-    if (c == "M") { printf "%d", int(lead); next }
-    if (c == "k") { printf "%d", int(lead / 1024); next }
+    v = conv(lead + 0, substr(tok, j, 1))
+    if (v >= 0) { printf "%d", v; exit }
   }
 }'
 }
+to_mb() { to_mb_mode binary; }     # journalctl: M/G en base 1024
+to_mb_dec() { to_mb_mode decimal; } # docker system df: GB/MB en base 1000
 
 # "1\t/var\n2\t/abc" → [{"path":"/var","mb":1},...] (values MB tab-separated)
 du_to_json() {
@@ -144,44 +154,34 @@ collect_disk_detail() {
   fi
   [ "${_age_f:-999999}" -lt "$_ttl" ] && return 0
 
-  # docker system df: 4 líneas "Type|Size|Reclaimable" → un solo awk saca los MB
-  _vals=$(docker system df --format '{{.Type}}|{{.Size}}|{{.Reclaimable}}' 2>/dev/null | awk -F'|' '
-function m(v,   lead, j, ch, c) {
-  lead = ""; j = 1
-  while (j <= length(v)) {
-    ch = substr(v, j, 1)
-    if (ch ~ /[0-9.]/) { lead = lead ch; j++ } else break
+  # docker system df: líneas "Type|Size|Reclaimable". Cada campo se convierte
+  # con to_mb_dec: docker imprime GB decimales, no GiB. Fail-open: vacío = 0.
+  _df=$(docker system df --format '{{.Type}}|{{.Size}}|{{.Reclaimable}}' 2>/dev/null)
+  _df_val() { # $1 = patrón de Type, $2 = campo (2=Size | 3=Reclaimable)
+    printf '%s\n' "$_df" | grep -i "$1" | head -n 1 | cut -d'|' -f"$2" | to_mb_dec
   }
-  c = substr(v, j, 1)
-  if (c == "G") return int(lead * 1024)
-  if (c == "M") return int(lead)
-  if (c == "k") return int(lead / 1024)
-  return 0
-}
-/Images/      { img=m($2) }
-/Containers/  { cnt=m($2) }
-/Volumes/     { vol=m($2) }
-/Cache/       { bc=m($2); bcf=m($3) }
-END { printf "%d %d %d %d %d", img, cnt, vol, bc, bcf }')
-  _img_mb=$(echo "$_vals" | awk '{print $1}'); _img_mb=${_img_mb:-0}
-  _cnt_mb=$(echo "$_vals" | awk '{print $2}'); _cnt_mb=${_cnt_mb:-0}
-  _vol_mb=$(echo "$_vals" | awk '{print $3}'); _vol_mb=${_vol_mb:-0}
-  _bc_mb=$(echo "$_vals"  | awk '{print $4}'); _bc_mb=${_bc_mb:-0}
-  _bcf_mb=$(echo "$_vals" | awk '{print $5}'); _bcf_mb=${_bcf_mb:-0}
+  _img_mb=$(_df_val Images 2);     _img_mb=${_img_mb:-0}
+  _cnt_mb=$(_df_val Containers 2); _cnt_mb=${_cnt_mb:-0}
+  _vol_mb=$(_df_val Volumes 2);    _vol_mb=${_vol_mb:-0}
+  _bc_mb=$(_df_val Cache 2);       _bc_mb=${_bc_mb:-0}
+  _bcf_mb=$(_df_val Cache 3);      _bcf_mb=${_bcf_mb:-0}
 
-  # top-10 de toda la raíz (sólo una partición, así no cuenta /proc) + desglose
-  # de lo que suele ser grande: /var/lib (docker), /var/log y /opt/portal659*
+  # top-12 de toda la raíz (sólo una partición, así no cuenta /proc) + desglose
+  # de lo que suele ser grande: /var/lib (docker), /var/log y /opt/portal659*.
+  # DEDUP ANTES del head: /var/lib y /var/log salen dos veces (una del du de /,
+  # otra del du propio) y antes ocupaban 2 de las 12 filas sin avisar.
   _dirs=$( { du -m -d1 -x / 2>/dev/null
              du -m -d1 -x /var/lib 2>/dev/null
              du -m -d1 -x /var/log 2>/dev/null
              du -m -s /opt/portal659 2>/dev/null
              du -m -s /opt/portal659-monitor 2>/dev/null
              du -m -s /opt/portal659-backups 2>/dev/null
-           } | sort -rn | head -12 )
+           } | awk -F'\t' '!seen[$2]++' | sort -rn | head -12 )
   _dirsjson=$(echo "$_dirs" | du_to_json)
 
-  # volúmenes docker (uploads, backups…) — cada uno por nombre
-  _vols=$(du -m -d1 /var/lib/docker/volumes 2>/dev/null | grep -v '/var/lib/docker/volumes$' | head -8)
+  # volúmenes docker (uploads, backups…) — cada uno por nombre. Sort -rn:
+  # antes era head -8 del orden de directorio, no los 8 más grandes.
+  _vols=$(du -m -d1 /var/lib/docker/volumes 2>/dev/null | grep -v '/var/lib/docker/volumes$' | sort -rn | head -8)
   _volsjson=$(echo "$_vols" | awk -F'\t' '
 {
   mb=$1; p=$2
@@ -516,6 +516,10 @@ write_status() {
   [ -n "$_fails_n" ] || _fails_n=0
   _http_n=$(echo "$_http" | tr -dc '0-9' | sed 's/^0*//')
   [ -n "$_http_n" ] || _http_n=0
+  # disk_pct también numérico: si `df` falla, un vacío rompía todo el JSON
+  # (el panel mostraba "status.json ilegible" en vez de un 0).
+  _disk_n=$(disk_pct | tr -dc '0-9' | sed 's/^0*//')
+  [ -n "$_disk_n" ] || _disk_n=0
   cat > "$_st" <<EOF
 {
   "ts": "$(ts)",
@@ -523,7 +527,8 @@ write_status() {
   "http": $_http_n,
   "up": $([ "$_up" = "1" ] && echo true || echo false),
   "fails": $_fails_n,
-  "disk_pct": $(disk_pct),
+  "disk_pct": $_disk_n,
+  "disk_hot_pct": $DISK_HOT_PCT,
   "mem_used_mb": $_mem_used,
   "mem_total_mb": $_mem_tot,
   "swap_used_mb": $_swp_used,

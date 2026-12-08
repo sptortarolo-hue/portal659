@@ -127,11 +127,29 @@ Postgres entró en PANIC). Lo recolecta la misma corrida del cron en el HOST
 - tamaño del **journal** de systemd (`journalctl --disk-usage`).
 
 Cadencia con TTL (para no pagar un `du -x /` completo cada 2 min): escaneo
-completo cada **15 min**, o cada **5 min** con el disco ≥ **70%**
+completo cada **~16 min**, o cada **~6 min** con el disco ≥ **70%**
 (`DISK_TTL_S` / `DISK_TTL_HOT_S` / `DISK_HOT_PCT` sobreescribibles por env).
-El panel lo lee del mismo montaje `:ro` y muestra "Escaneado hace X" según el
-mtime del archivo. Ojo al interpretarlo: `/var/lib`, `/var/log` y `/opt` también
-están incluidos dentro de la raíz — no se suman.
+Son ~16/~6 y no 15/5 porque el cron corre cada 2 min y la comparación de edad
+está cuantizada por esa granularidad. El panel lo lee del mismo montaje `:ro` y
+muestra "Escaneado hace X" según el mtime del archivo (con aviso si pasa de
+30 min: el cron puede estar caído y los datos ser viejos).
+
+Ojo al interpretarlo: `/var/lib`, `/var/log`, `/opt` y todo lo anidado
+(`/var/lib/containerd`, `/var/log/journal`, los volúmenes) ya están dentro de la
+raíz — no se suman. Los chips de Docker son estimaciones *lógicas* de
+`docker system df` (cada imagen cuenta capas compartidas), no espacio asignado
+comparable con las barras `du`. En particular, con el image store de containerd
+las capas reales viven en `/var/lib/containerd`; `/var/lib/docker` es el
+directorio legacy. Los valores del colector están en MiB (base 1024): Docker
+imprime GB decimales y el parser lo convierte, así que un mismo número puede
+mostrarse distinto que en `docker system df`.
+
+Higiene automática (en el deploy, `deploy.yml`): `docker image prune -a`,
+`docker builder prune -a --filter until=168h` (más `buildx prune` por si hay
+otro builder), tope del journal en 300 MB (`/etc/systemd/journald.conf.d/
+portal659.conf` + `journalctl --vacuum-*`), `apt-get clean` y logrotate de
+`/var/log/portal659-cron.log`, `backups/errors.log` y los forenses (30 días).
+**Nunca** `docker system prune --volumes`: borraría `db_data` y `uploads_data`.
 
 Si el archivo todavía no existe (deploy anterior a esta versión), la sección
 avisa y aparece cuando corra la primera corrida.

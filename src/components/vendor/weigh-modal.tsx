@@ -24,7 +24,7 @@ import {
   watchScale,
   type WatchHandle,
 } from "@/lib/scale-reader";
-import { isValidWeight, weightError, type WeightRules } from "@/lib/weight-rules";
+import { type WeightRules } from "@/lib/weight-rules";
 
 /** Proyección mínima del producto que necesita el modal. */
 export type WeighProduct = {
@@ -186,9 +186,10 @@ export function WeighModal({
       return;
     }
     if ((p.unit || "").toLowerCase() !== "kg") {
-      onNotice(`«${p.name}» no es por peso: se agregó como unidad.`);
-      onAddUnit(p);
-      onClose();
+      setProduct(null);
+      setSavedCode("");
+      setMsg(`«${p.name}» no se vende por peso.`);
+      codeRef.current?.focus();
       return;
     }
     setProduct(p);
@@ -204,14 +205,15 @@ export function WeighModal({
   const manualNum = manualInvalid ? null : parsedManual;
   const fromScale = manualNum == null;
   const effectiveKg = fromScale ? (kgLive ?? 0) : manualNum;
-  const manualRuleError =
-    manualNum != null ? weightError(manualNum, rules, product?.name) : null;
+  // Mostrador: peso libre, sin regla de paso ni mínimo de kilo (esa regla solo
+  // rige en la venta online del micrositio). Aquí aceptamos cualquier peso > 0.
+  const manualRuleError = null;
   const scaleReady =
     stableKg != null && kgLive != null && Math.abs(stableKg - kgLive) <= 0.006;
   const canAdd =
     !!product &&
     effectiveKg > MIN_KG &&
-    (fromScale ? scaleReady : isValidWeight(effectiveKg, rules));
+    (fromScale ? scaleReady : true);
 
   const submit = useCallback(() => {
     if (!product || !canAdd) return;
@@ -251,7 +253,7 @@ export function WeighModal({
   const statusText = !fromScale
     ? manualInvalid
       ? "Peso inválido"
-      : manualRuleError || "Peso cargado a mano"
+      : "Peso cargado a mano"
     : leftover
       ? "Quite el producto de la balanza antes de pesar"
       : scaleReady
@@ -263,7 +265,7 @@ export function WeighModal({
             : "Poné el producto en la balanza (esperá 1,5 s)";
 
   const statusTone =
-    (!fromScale && (manualInvalid || manualRuleError)) ||
+    (!fromScale && manualInvalid) ||
     (fromScale && (scaleState === "error" || leftover))
       ? "danger"
       : fromScale && scaleReady

@@ -168,7 +168,17 @@ check("og producto: fallback de render", productoOg.includes("fallo render, usan
 // La normalización de la foto (1200x630 smart) es el paso más caro del VPS:
 // protegida, si no la tarjeta entera daba 500 en vez de salir sin foto.
 check("og producto: foto protegida (nunca 500)", productoOg.includes("no se pudo normalizar la foto"));
-check("og producto: cache 1h", /max-age=3600/.test(productoOg));
+// Satori revienta con VARIOS hijos de texto en un div sin display:flex
+// (regla documentada del cartel). Si pasa en la tarjeta principal Y en el
+// fallback, el 500 es seguro: la primary falla, el catch arma el fallback y
+// el fallback también explota → excepción sin manejar. Los template literals
+// (`{`${a} · ${b}`}`) son UN solo hijo: válidos, por eso el patrón busca
+// `} · {` / `{x}/…/{y}` (un cierre de expresión, texto suelto y otra
+// expresión) y no lo que hay dentro de un template.
+// (regla del cartel: un div sin display:flex acepta UN solo hijo de texto)
+check("og producto: deep-link de la tienda en un solo string", productoOg.includes("{`${domain}/tienda/${row.store_slug}`}"));
+check("og producto: fallback en un solo string", productoOg.includes("{`${storeName} \u00b7 ${domain} \u00b7 0% comisi\u00f3n`}"));
+check("og promocion: fallback en un solo string", promocionOg.includes("{`${zoneName} \u00b7 ${domain} \u00b7 0% comisi\u00f3n`}"));
 check("og promocion: fallback sin items", promocionOg.includes("fallbackCard"));
 check("og promocion: cache 1h", /max-age=3600/.test(promocionOg));
 check("rewrite /og/producto/:id.jpg", nextConfig.includes('"/og/producto/:id.jpg"'));

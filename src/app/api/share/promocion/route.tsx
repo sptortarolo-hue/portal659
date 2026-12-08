@@ -81,8 +81,11 @@ function fallbackCard(kind: PromoKind, zoneName: string, domain: string): ReactE
       <div style={{ fontSize: 52, fontWeight: 800, color: "#ffffff", marginTop: 16 }}>
         {KIND_SHORT[kind]}
       </div>
+      {/* UN solo string: satori revienta con varios hijos de texto en un div
+          sin display:flex. Con la lista vacía se rendéaba justo este
+          fallback y la tarjeta daba 500. */}
       <div style={{ fontSize: 24, color: "rgba(255,255,255,0.9)", marginTop: 10 }}>
-        {zoneName} · {domain} · 0% comisión
+        {`${zoneName} · ${domain} · 0% comisión`}
       </div>
     </div>
   );

@@ -291,8 +291,11 @@ export async function GET(
           <div style={{ display: "flex", flexDirection: "column" }}>
             <div style={{ fontSize: 30, fontWeight: 700, color: "#ffffff" }}>{storeName}</div>
             {row.store_slug ? (
+              // OJO: UN solo string. Satori revienta con varios hijos de
+              // texto en un div sin display:flex — y si eso pasa en la
+              // tarjeta principal Y en el fallback, el 500 es seguro.
               <div style={{ fontSize: 20, color: "rgba(255,255,255,0.8)", marginTop: 4 }}>
-                {domain}/tienda/{row.store_slug}
+                {`${domain}/tienda/${row.store_slug}`}
               </div>
             ) : null}
           </div>
@@ -323,8 +326,9 @@ export async function GET(
         {ribbon()}
         <div style={{ display: "flex", flexDirection: "column", color: "#fff" }}>
           <div style={{ fontSize: 52, fontWeight: 800 }}>{row.name}</div>
+          {/* UN solo string: satori no acepta varios hijos de texto sueltos. */}
           <div style={{ fontSize: 26, marginTop: 10, opacity: 0.92 }}>
-            {storeName} · {domain} · 0% comisión
+            {`${storeName} · ${domain} · 0% comisión`}
           </div>
         </div>
       </div>

@@ -1756,15 +1756,18 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   }
 
   // ── Pesaje con la barra espaciadora (manos libres) ────────────────────────
-  // Desde CUALQUIER lado (buscador, cliente,
+  // Desde CUALQUIER lado DEL MOSTRADOR (buscador, cliente,
   // monto, kilos, grilla…) la barra abre el modal de pesaje. Vale en la vista
   // clásica y en POS. Las únicas excepciones son los campos donde el espacio
   // SÍ escribe (nombre del cliente, dirección, notas, referencias) y los
   // overlays abiertos, para no perder datos al tipear.
+  // ⚠️ Gateado por `active`: el dashboard deja el Mostrador montado y oculto
+  // en las demás pestañas; sin esto la barra abría el modal desde cualquier tab.
   const scaleShortcutRef = useRef({ reading: false, read: (key: string) => {} });
   scaleShortcutRef.current.reading = scaleReading;
   scaleShortcutRef.current.read = readScaleInto;
   useEffect(() => {
+    if (!active) return;
     function onKeyDown(e: KeyboardEvent) {
       if (weighOpenRef.current) return;
       if (e.key !== " " && e.key !== "Spacebar") return;
@@ -1786,7 +1789,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [active]);
 
   // Wrapper anti-silencio: cualquier excepción inesperada del cobro deja
   // mensaje visible y desbloquea el botón (antes quedaba en "Cobrando..."
@@ -2134,21 +2137,31 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         return;
       }
 
-      // De acá abajo, teclas que escriben o tienen función nativa en un campo.
-      if (inField) return;
-
-      // Supr: quitar el ÚLTIMO ítem agregado (no el seleccionado).
-      if (key === "Delete") {
+      // Supr: quitar ítem. En POS borra la fila activa (↑/↓ o clic); en clásico,
+      // el último agregado. Funciona con el foco en el buscador vacío (el estado
+      // normal tras escanear/agregar): antes el corte `if (inField) return`
+      // estaba antes y Supr nunca llegaba. Con texto en el buscador o en otro
+      // campo (kilos, monto, cliente), Supr sigue editando el texto.
+      if (key === "Delete" || key === "Del") {
+        const onEmptySearch = t === searchRef.current && !(searchRef.current?.value || "").trim();
+        if (inField && !onEmptySearch) return;
         e.preventDefault();
-        const last = items[items.length - 1];
-        if (!last) return;
-        const lastKey = lineKey(last.product_id, last.variant_id, last.modifiers, last._sig);
-        removeLine(lastKey);
-        const prev = items[items.length - 2];
-        setSelectedKey(prev ? lineKey(prev.product_id, prev.variant_id, prev.modifiers, prev._sig) : null);
-        setMsg(`Quitado: ${last.name}`);
+        const selLine = posMode && selectedKey
+          ? items.find((i) => lineKey(i.product_id, i.variant_id, i.modifiers, i._sig) === selectedKey)
+          : undefined;
+        const target = selLine ?? items[items.length - 1];
+        if (!target) return;
+        const targetIdx = items.indexOf(target);
+        const targetKey = lineKey(target.product_id, target.variant_id, target.modifiers, target._sig);
+        removeLine(targetKey);
+        const next = items[targetIdx - 1] ?? items[targetIdx + 1];
+        setSelectedKey(next ? lineKey(next.product_id, next.variant_id, next.modifiers, next._sig) : null);
+        setMsg(`Quitado: ${target.name}`);
         return;
       }
+
+      // De acá abajo, teclas que escriben o tienen función nativa en un campo.
+      if (inField) return;
 
       const isPlus = key === "+" || key === "Add" || key === "NumpadAdd";
       const isMinus = key === "-" || key === "Subtract" || key === "NumpadSubtract";
@@ -2172,7 +2185,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [active, items, selectedKey, paymentBlocked, posOverlayOpen, fiscalReady, withFiscal, clearSaleForm, manualOpen]);
+  }, [active, items, selectedKey, paymentBlocked, posOverlayOpen, fiscalReady, withFiscal, clearSaleForm, manualOpen, posMode]);
 
   async function chargeInner(payment: string, withReceipt: boolean, defer?: boolean) {
     if (items.length === 0) return;
@@ -3276,6 +3289,15 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                 <button onClick={() => changeQty(lineKey(i.product_id, i.variant_id, i.modifiers, i._sig), -1)} className="h-6 w-6 rounded-md bg-muted hover:bg-accent">−</button>
                 <span className="w-5 text-center tabular-nums">{i.qty}</span>
                 <button onClick={() => changeQty(lineKey(i.product_id, i.variant_id, i.modifiers, i._sig), 1)} className="h-6 w-6 rounded-md bg-muted hover:bg-accent">+</button>
+                <button
+                  type="button"
+                  onClick={() => removeLine(lineKey(i.product_id, i.variant_id, i.modifiers, i._sig))}
+                  className="h-6 w-6 rounded-md text-muted-foreground hover:text-red-600 hover:bg-red-50 text-sm"
+                  title={`Quitar ${i.name}`}
+                  aria-label={`Quitar ${i.name}`}
+                >
+                  ×
+                </button>
               </div>
             )}
             <span className="w-16 text-right tabular-nums">${(Math.round(i.price * i.qty * 100) / 100).toLocaleString("es-AR")}</span>
@@ -3319,10 +3341,19 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     const orderFooter = (
       <>
         <div className={posMode ? "space-y-2 pt-1" : "space-y-1 pt-1"}>
-          {/* Total prominente (siempre visible) */}
-          <div className="flex items-center justify-between">
-            <span className="text-base font-semibold">Total</span>
-            <span className="font-display font-bold text-xl tabular-nums">${payableTotal.toLocaleString("es-AR")}</span>
+          {/* Total prominente (siempre visible). En POS va al triple (60px);
+              la clásica conserva su tamaño. */}
+          <div className={posMode ? "flex items-end justify-between gap-2" : "flex items-center justify-between"}>
+            <span className={posMode ? "text-2xl font-semibold" : "text-base font-semibold"}>Total</span>
+            <span
+              className={
+                posMode
+                  ? "font-display text-[60px] font-bold leading-none tabular-nums"
+                  : "font-display font-bold text-xl tabular-nums"
+              }
+            >
+              ${payableTotal.toLocaleString("es-AR")}
+            </span>
           </div>
           {/* Desglose (siempre visible) */}
           <>

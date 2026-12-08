@@ -530,6 +530,28 @@ export async function homePoolDiag(hoods: string[], plans: Plan[]): Promise<Reco
       (c) => c.product.featured_today !== true && c.vendor.vertical !== "servicio" && isPublishable(c.product, c.vendor, plans)
     ).length;
     out.sinPlan = cands.filter((c) => c.vendor.plan_id == null || c.vendor.plan_status == null).length;
+    // Traza del flujo EXACTO de homeRecomendados (mismo score, mismo picker)
+    // para ver en qué paso se va a cero.
+    try {
+      const vendorIds = [...new Set(cands.map((c) => c.vendor.id))];
+      const stats = await fetchRankStats(vendorIds).catch(() => ({}) as Record<string, VendorRankStats>);
+      const scored = cands
+        .map((c) => ({ c, score: stats[c.vendor.id]?.orders30d ?? 0 }))
+        .sort((a, b) => b.score - a.score);
+      const picked = pickDiverseByGroup(scored, {
+        limit: 12,
+        maxPerGroup: 1,
+        keyFn: (x) => x.c.vendor.id,
+      });
+      out.flow = {
+        vendors: vendorIds.length,
+        scored: scored.length,
+        picked: picked.length,
+        sampleVendorIds: vendorIds.slice(0, 3),
+      };
+    } catch (e) {
+      out.flowError = e instanceof Error ? e.message : String(e);
+    }
     // Muestra de los primeros candidatos (para ver si la SQL trae algo).
     out.sample = cands.slice(0, 5).map((c) => ({
       id: c.product.id,

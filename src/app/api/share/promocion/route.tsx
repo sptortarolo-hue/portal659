@@ -160,11 +160,20 @@ export async function GET(request: Request) {
         poolRecomendados = await homePoolDiag(zone.neighborhoods, plans);
       }
 
+      // Espacio libre que le queda a la lista (lo que se pasa como limit al
+      // auto-fill): si da 0, el bloque no corre y la lista queda vacía.
+      const roomDebug = {
+        destacado: 12 - (lists.destacado || []).length,
+        mas_vendido: 12 - (lists.mas_vendido || []).length,
+        recomendado: 12 - (lists.recomendado || []).length,
+      };
+
       return NextResponse.json({
         code: "promocion-og",
         zone: zone.slug,
         kind,
         counts: Object.fromEntries(PROMO_KINDS.map((k) => [k, (lists[k] || []).length])),
+        roomDebug,
         items: detail,
         poolRecomendados,
         // Filas de la tabla: si hay muchas INACTIVAS de un kind, el auto

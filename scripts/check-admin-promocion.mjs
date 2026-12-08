@@ -186,6 +186,9 @@ check("motor: mas vendidos trae por id exacto (no del pool)", /WHERE p\.id = ANY
 check("motor: pool paginado (candidatePool)", /async function candidatePool/.test(motor));
 check("motor: recomendados pagina el pool", /const cands = await candidatePool\(hoods, plans/.test(motor));
 check("motor: destacados pagina el pool", /candidatePool\(hoods, plans, \{ need: cap, featuredOnly: true/.test(motor));
+// Si la zona tiene pocos comercios con catálogo público, la lista se completa
+// con lo que ya está en las otras (publicable por definición): nunca vacía.
+check("motor: recomendados tiene top-up", /Top-up: si el pool no alcanzó/.test(motor));
 check("motor: recomendados automáticos (surtido 1 por comercio)", motor.includes("pickDiverseByGroup") && motor.includes("fetchRankStats"));
 check("motor: fila inactiva = excluido", /excludedByKind/.test(motor));
 check("motor: tope por lista", motor.includes("PROMO_CAP"));

@@ -237,7 +237,9 @@ async function candidateProducts(hoods: string[], featuredOnly = false, offset =
     `${CANDIDATE_SELECT}
       WHERE p.available = true AND v.neighborhood = ANY($1)
         ${featuredOnly ? "AND p.featured_today = true" : ""}
-      ORDER BY p.created_at DESC
+      ORDER BY (v.visibility = 'public') DESC,
+               (v.plan_status IN ('active', 'trial')) DESC,
+               p.created_at DESC
       LIMIT ${Math.max(1, Math.min(500, limit))} OFFSET ${Math.max(0, offset)}`,
     [hoods]
   ).catch(() => [] as CandidateRow[]);
@@ -452,6 +454,22 @@ export async function loadPromocionLists(zoneSlug: string, hoods: string[], cap 
         keyFn: (x) => x.c.vendor.id,
       });
       for (const d of diverse) lists[kind].push(autoCard(kind, d.c.product, d.c.vendor));
+
+      // Top-up: si el pool no alcanzó (zona con pocos comercios que publiquen
+      // catálogo), completar con lo que ya está en las otras listas —
+      // publicable por construcción — 1 por comercio y sin repetir.
+      if (lists[kind].length < cap) {
+        const others = [...lists.destacado, ...lists.mas_vendido].filter(
+          (c) => c.kind !== kind && !taken.has(c.key) && !excluded.has(c.key)
+        );
+        const seenVendor = new Set(lists[kind].map((c) => c.vendor.id));
+        for (const c of others) {
+          if (lists[kind].length >= cap) break;
+          if (seenVendor.has(c.vendor.id)) continue;
+          seenVendor.add(c.vendor.id);
+          lists[kind].push(autoCard(kind, c.product, c.vendor));
+        }
+      }
     }
   }
 

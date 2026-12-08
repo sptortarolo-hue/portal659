@@ -174,12 +174,18 @@ check("rewrite /og/promocion.jpg", nextConfig.includes('"/og/promocion.jpg"'));
 // --- 9. página pública + motor compartido ---
 check("motor compartido existe y exporta las listas", /export async function loadPromocionLists/.test(motor) && /export function resolvePromoZone/.test(motor));
 check("motor: gate de publicación", motor.includes("catalogPublicFor") && motor.includes("isPublishable"));
-check("motor: destacados automáticos (oferta del día)", /candidateProducts\(hoods, true\)/.test(motor));
+check("motor: destacados automáticos (oferta del día)", /featuredOnly: true/.test(motor));
 check("motor: más vendidos automáticos (RPC)", motor.includes("get_most_ordered_products"));
 // El top de ventas se trae por id EXACTO, no del pool limitado a los mas
 // nuevos: con el pool, productos viejos (los que mas se venden) quedaban
 // afuera y la lista salía vacía (bug real en producción).
 check("motor: mas vendidos trae por id exacto (no del pool)", /WHERE p\.id = ANY\(\$1\) AND p\.available = true/.test(motor) && /await candidateByIds\(ids\)/.test(motor));
+// El pool pagina hasta juntar candidatos publicables: con una sola página
+// de "los mas nuevos", una zona con muchos comercios nuevos en plan
+// gratuito dejaba Destacados/Recomendados vacíos (bug real en producción).
+check("motor: pool paginado (candidatePool)", /async function candidatePool/.test(motor));
+check("motor: recomendados pagina el pool", /const cands = await candidatePool\(hoods, plans/.test(motor));
+check("motor: destacados pagina el pool", /candidatePool\(hoods, plans, \{ need: cap, featuredOnly: true/.test(motor));
 check("motor: recomendados automáticos (surtido 1 por comercio)", motor.includes("pickDiverseByGroup") && motor.includes("fetchRankStats"));
 check("motor: fila inactiva = excluido", /excludedByKind/.test(motor));
 check("motor: tope por lista", motor.includes("PROMO_CAP"));

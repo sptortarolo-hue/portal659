@@ -221,20 +221,55 @@ function mapCandidate(r: CandidateRow): Candidate {
 /**
  * Pool de candidatos de la zona (disponibles, más nuevos primero). Es la
  * fuente de "Destacados" (los que marcaron oferta del día) y del surtido de
- * "Recomendados". NO sirve para "Más vendidos": el top de ventas puede ser
- * de productos viejos, fuera del pool (bug que dejaba la lista vacía) —
- * para eso está `candidateByIds`.
+ * "Recomendados".
+ *
+ * OJO con el ORDER BY created_at DESC + LIMIT: si la zona tiene muchos
+ * productos nuevos de comercios en plan gratuito (vidriera, que no publican
+ * catálogo), la primera página puede traer SOLO productos que el gate
+ * descarta y la lista queda vacía. Por eso el llamador pagina hasta juntar
+ * candidatos publicables (ver `candidatePool`).
+ *
+ * NO sirve para "Más vendidos": el top de ventas puede ser de productos
+ * viejos, fuera del pool — para eso está `candidateByIds`.
  */
-async function candidateProducts(hoods: string[], featuredOnly = false): Promise<Candidate[]> {
+async function candidateProducts(hoods: string[], featuredOnly = false, offset = 0, limit = 300): Promise<Candidate[]> {
   const rows = await queryMany<CandidateRow>(
     `${CANDIDATE_SELECT}
       WHERE p.available = true AND v.neighborhood = ANY($1)
         ${featuredOnly ? "AND p.featured_today = true" : ""}
       ORDER BY p.created_at DESC
-      LIMIT 300`,
+      LIMIT ${Math.max(1, Math.min(500, limit))} OFFSET ${Math.max(0, offset)}`,
     [hoods]
   ).catch(() => [] as CandidateRow[]);
   return (rows || []).map(mapCandidate);
+}
+
+/**
+ * Candidatos publicables de la zona, paginando el pool hasta juntar
+ * `need` (o quedarse sin productos). Evita que una zona con muchos
+ * productos nuevos no publicables deje la lista vacía.
+ */
+async function candidatePool(
+  hoods: string[],
+  plans: Plan[],
+  opts: { need: number; featuredOnly?: boolean; skipIds?: Set<string>; maxPages?: number }
+): Promise<Candidate[]> {
+  const out: Candidate[] = [];
+  const seen = new Set<string>();
+  const pages = opts.maxPages ?? 8;
+  for (let page = 0; page < pages && out.length < opts.need; page++) {
+    const batch = await candidateProducts(hoods, opts.featuredOnly ?? false, page * 300, 300);
+    if (batch.length === 0) break;
+    for (const c of batch) {
+      if (out.length >= opts.need) break;
+      if (seen.has(c.product.id)) continue;
+      seen.add(c.product.id);
+      if (opts.skipIds?.has(c.product.id)) continue;
+      if (!isPublishable(c.product, c.vendor, plans)) continue;
+      out.push(c);
+    }
+  }
+  return out;
 }
 
 /** Los mismos candidatos pero por id EXACTO (sin LIMIT de "los más nuevos"). */
@@ -340,9 +375,8 @@ export async function loadPromocionLists(zoneSlug: string, hoods: string[], cap 
     const excluded = excludedByKind[kind];
     const room = cap - lists[kind].length;
     if (room > 0) {
-      const cands = (await candidateProducts(hoods, true)).filter(
-        ({ product, vendor }) => !taken.has(product.id) && !excluded.has(product.id) && isPublishable(product, vendor, plans)
-      );
+      const skip = new Set<string>([...taken, ...excluded]);
+      const cands = await candidatePool(hoods, plans, { need: cap, featuredOnly: true, skipIds: skip });
       // 1 por comercio (que un solo local no llene la lista).
       const seenVendor = new Set(lists[kind].map((c) => c.vendor.id));
       for (const { product, vendor } of cands) {
@@ -393,9 +427,11 @@ export async function loadPromocionLists(zoneSlug: string, hoods: string[], cap 
     const excluded = excludedByKind[kind];
     const room = cap - lists[kind].length;
     if (room > 0) {
-      const cands = (await candidateProducts(hoods)).filter(
-        ({ product, vendor }) => !taken.has(product.id) && !excluded.has(product.id) && isPublishable(product, vendor, plans)
-      );
+      // Pool paginado: si la zona tiene muchos productos nuevos de comercios
+      // sin catálogo público, la primera página puede no dejar ningún
+      // candidato publicable (bug: la lista salía vacía).
+      const skip = new Set<string>([...taken, ...excluded]);
+      const cands = await candidatePool(hoods, plans, { need: cap * 3, skipIds: skip });
       // score = ventas de 30 días del comercio (empate: rating, como la home).
       const vendorIds = [...new Set(cands.map((c) => c.vendor.id))];
       const stats: Record<string, VendorRankStats> = await fetchRankStats(vendorIds).catch(

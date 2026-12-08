@@ -10,8 +10,8 @@
  * último Enter incorpora la línea por kilo a la cuenta.
  *
  * La balanza se lee con `watchScale` (reutiliza el puerto recordado y los
- * parámetros por comercio). El peso estable se detecta igual que en el emisor
- * de etiquetas: 1,5 s sin variación > 6 g. Se exige vaciar la balanza entre
+ * parámetros por comercio, con polling ENQ cada 300 ms). El peso estable se
+ * detecta a los 900 ms sin variación > 6 g. Se exige vaciar la balanza entre
  * productos: lecturas ≤ 50 g se descartan (patrón Toast) y no habilitan Enter.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -46,6 +46,9 @@ const fmtMoney = (n: number) =>
 
 /** Lecturas por debajo de este peso se descartan (peso sobrante). */
 const MIN_KG = 0.05;
+
+/** Ventana de estabilidad: sin variación > 6 g durante este tiempo. */
+const STABLE_MS = 900;
 
 export function WeighModal({
   open,
@@ -106,7 +109,7 @@ export function WeighModal({
     onClose();
   }, [reset, onClose]);
 
-  // Peso estable: 1,5 s sin variación > 6 g. Descarta lecturas ≤ 50 g
+  // Peso estable: 900 ms sin variación > 6 g. Descarta lecturas ≤ 50 g
   // (peso sobrante del producto anterior) como hace Toast.
   const onKgReading = useCallback((kg: number | null) => {
     setKgLive(kg);
@@ -123,7 +126,7 @@ export function WeighModal({
       setStableKg(null);
       return;
     }
-    if (now - prev.since >= 1500) setStableKg(rounded);
+    if (now - prev.since >= STABLE_MS) setStableKg(rounded);
   }, []);
 
   const startWatchOnOpen = useCallback(async () => {
@@ -139,6 +142,9 @@ export function WeighModal({
       if (!port) port = await requestScalePort();
       const handle = await watchScale(port, {
         vendorId: vendorId ?? null,
+        // ENQ cada 300 ms (default 800): en balanzas polled la respuesta llega
+        // tras cada pedido, así la lectura en vivo se actualiza rápido.
+        pollMs: 300,
         onKg: onKgReading,
         onError: (text) => {
           setScaleState("error");
@@ -237,7 +243,7 @@ export function WeighModal({
       setMsg(
         fromScale
           ? effectiveKg > MIN_KG
-            ? "Esperá a que el peso se estabilice (1,5 s)."
+            ? "Esperá a que el peso se estabilice (1 s)."
             : "Falta el peso: poné el producto en la balanza (o cargalo a mano)."
           : manualRuleError || "Cargá un peso válido."
       );
@@ -262,7 +268,7 @@ export function WeighModal({
           ? "Conectando la balanza…"
           : scaleState === "error"
             ? "Balanza con error — cargá el peso a mano"
-            : "Poné el producto en la balanza (esperá 1,5 s)";
+            : "Poné el producto en la balanza (esperá 1 s)";
 
   const statusTone =
     (!fromScale && manualInvalid) ||

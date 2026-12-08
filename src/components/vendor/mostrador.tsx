@@ -4269,6 +4269,9 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         priceOf={(p) => unitPriceOf(p as Product)}
         onAddKg={(p, kg) => {
           addLine(p as Product, null, kg, unitPriceOf(p as Product), []);
+          // addLine arranca las líneas por kilo en 0 (se pesan en la línea);
+          // sin esto el peso del modal se perdía y el ítem quedaba en $0.
+          setLineKg(lineKey(p.id, undefined, []), kg);
           setFocusKgKey(null);
           setMsg(`Pesado ${kg.toLocaleString("es-AR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg · ${p.name}`);
           searchRef.current?.focus();

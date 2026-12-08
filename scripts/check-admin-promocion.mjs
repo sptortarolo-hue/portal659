@@ -165,6 +165,9 @@ check("OfferCard preview SIN h-full (no tapa acciones)", /return <div className=
 check("og producto: 404 sin uuid válido", productoOg.includes("404") && /UUID_RE/.test(productoOg));
 check("og producto: foto siempre JPEG embebido", productoOg.includes("toJpegDataUri") && productoOg.includes("loadImageBuffer"));
 check("og producto: fallback de render", productoOg.includes("fallo render, usando fallback"));
+// La normalización de la foto (1200x630 smart) es el paso más caro del VPS:
+// protegida, si no la tarjeta entera daba 500 en vez de salir sin foto.
+check("og producto: foto protegida (nunca 500)", productoOg.includes("no se pudo normalizar la foto"));
 check("og producto: cache 1h", /max-age=3600/.test(productoOg));
 check("og promocion: fallback sin items", promocionOg.includes("fallbackCard"));
 check("og promocion: cache 1h", /max-age=3600/.test(promocionOg));

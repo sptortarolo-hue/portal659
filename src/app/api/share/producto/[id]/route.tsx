@@ -98,16 +98,26 @@ export async function GET(
 
   // Fotos listas para el render: JPEG embebido (data URI) con recorte.
   // Disco primero (evita el hairpin VPS→Cloudflare→VPS).
+  // OJO: la normalización va con su propia protección. Es el paso más caro
+  // (1200x630 con recorte smart sobre una foto de teléfono en un VPS de 2GB)
+  // y si se escapa una excepción la tarjeta entera daba 500 en vez de salir
+  // sin foto.
   async function resolvePhoto(url: string | null, width: number, height?: number): Promise<string | null> {
     if (!url) return null;
     const img = await loadImageBuffer(url, 8000);
     if (!img) return null;
     return toJpegDataUri(img.buf, { width, height, fit: "cover", smart: true });
   }
-  const [photo, logo] = await Promise.all([
-    resolvePhoto(row.image_url, W, H),
-    resolvePhoto(row.logo_url, 256, 256),
-  ]);
+  let photo: string | null = null;
+  let logo: string | null = null;
+  try {
+    [photo, logo] = await Promise.all([
+      resolvePhoto(row.image_url, W, H),
+      resolvePhoto(row.logo_url, 256, 256),
+    ]);
+  } catch (err) {
+    console.error("[share-producto] no se pudo normalizar la foto, sigo sin ella:", err);
+  }
   if (!photo && row.image_url) {
     console.error("[share-producto] no se pudo usar la foto del producto", { id, url: row.image_url });
   }

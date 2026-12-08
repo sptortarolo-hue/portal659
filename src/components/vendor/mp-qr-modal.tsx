@@ -55,7 +55,7 @@ export function MpQrModal({ open, onClose, amount, orderId, concept, isDirect, f
     }
     generate();
     return () => { cancelled = true; };
-  }, [open, amount, orderId, concept]);
+  }, [open, amount, orderId, concept, isDirect]);
 
   // Polling de estado.
   useEffect(() => {

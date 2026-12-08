@@ -3776,7 +3776,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
           {mpConfigured && items.length > 0 && (
             <button
               onClick={() => charge(true, "mercadopago", true)}
-              disabled={saving}
+              disabled={saving || shiftBlocked}
               className="w-full rounded-lg py-2 text-xs font-semibold border border-primary bg-primary/5 text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
             >
               💳 Cobrar con QR de Mercado Pago
@@ -4073,6 +4073,11 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       const line = selectedKey ? items.find((i) => posKeyOf(i) === selectedKey) : undefined;
       if (line && line.unit !== "kg" && selectedKey) changeQty(selectedKey, 1);
     },
+    // Cobro QR de Mercado Pago: mismo flujo diferido que el botón del pie
+    // (crea la venta pendiente y abre el modal QR con polling/webhook).
+    showQr: mpConfigured,
+    onChargeQr: () => charge(true, "mercadopago", true),
+    qrDisabled: items.length === 0 || saving || shiftBlocked,
     scanAndCommandSlot: productsGrid,
     saleDetailsFields,
     orderFooter,

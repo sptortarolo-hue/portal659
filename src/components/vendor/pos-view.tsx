@@ -35,6 +35,10 @@ export type PosSale = {
   kgReading?: boolean;
   onDiscount: () => void;
   onChangeQty: () => void;
+  /** Cobro QR de Mercado Pago (mismo flujo diferido que el botón del pie). */
+  onChargeQr?: () => void;
+  showQr?: boolean;
+  qrDisabled?: boolean;
   /** Buscador/escáner + (en POS) referencia de teclas; en clásico, catálogo. */
   scanAndCommandSlot: ReactNode;
   saleDetailsFields: ReactNode;
@@ -71,6 +75,17 @@ export function PosView(s: PosSale) {
             </p>
           </div>
         </div>
+        {s.showQr && s.onChargeQr && (
+          <button
+            type="button"
+            onClick={s.onChargeQr}
+            disabled={s.qrDisabled}
+            className="h-11 flex-shrink-0 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
+            title="Crear la venta y mostrar el QR de Mercado Pago para que el cliente pague"
+          >
+            💳 Cobrar QR
+          </button>
+        )}
       </header>
 
       <div className="flex min-h-0 flex-1 gap-3">

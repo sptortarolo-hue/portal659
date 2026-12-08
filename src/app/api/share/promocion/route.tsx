@@ -104,7 +104,7 @@ export async function GET(request: Request) {
   // título correcto pase lo que pase.
   let kind: PromoKind = "destacado";
   try {
-    const { lists } = await loadPromocionLists(zone.slug, zone.neighborhoods).catch(() => ({
+    const { lists, rows } = await loadPromocionLists(zone.slug, zone.neighborhoods).catch(() => ({
       zone: zone.slug,
       rows: [],
       lists: { destacado: [], mas_vendido: [], recomendado: [] } as Record<PromoKind, never[]>,
@@ -167,6 +167,17 @@ export async function GET(request: Request) {
         counts: Object.fromEntries(PROMO_KINDS.map((k) => [k, (lists[k] || []).length])),
         items: detail,
         poolRecomendados,
+        // Filas de la tabla: si hay muchas INACTIVAS de un kind, el auto
+        // fill las excluye todas y la lista queda vacía sin explicación.
+        rowsInfo: {
+          total: (rows || []).length,
+          byKind: Object.fromEntries(
+            PROMO_KINDS.map((k) => {
+              const of = (rows || []).filter((r) => r.kind === k);
+              return [k, { total: of.length, active: of.filter((r) => r.active).length, inactive: of.filter((r) => !r.active).length }];
+            })
+          ),
+        },
       });
     }
 

@@ -198,7 +198,7 @@ export function ScaleConfigSection({ vendor, saveVendor, offers }: Props) {
       let port = getCachedScalePort();
       if (!port || forcePicker) port = await requestScalePort();
       setCachedScalePort(port);
-      const { kg, baud } = await readScaleFromPort(port, { onBaud: () => {} });
+      const { kg, baud } = await readScaleFromPort(port, { onBaud: () => {}, vendorId: (vendor as any)?.id ?? null });
       setOkMsg(
         `✔ Balanza OK: leyó ${kg.toLocaleString("es-AR", { maximumFractionDigits: 3 })} kg a ${baud} baudios. En el Mostrador ya podés usar el botón Pesar.`
       );

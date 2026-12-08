@@ -142,7 +142,15 @@ function baudKey(vendorId?: string | null): string {
 export function loadRememberedBaud(vendorId?: string | null): number | null {
   try {
     const v = Number(localStorage.getItem(baudKey(vendorId)));
-    return BAUDS.includes(v) ? v : null;
+    if (BAUDS.includes(v)) return v;
+    // Fallback a la clave "default": la Configuración probó la balanza sin
+    // pasar vendorId y guardó ahí; sin esto el modal POS buscaba solo por
+    // vendor y arrancaba a 9600 aunque la balanza fuera a otra velocidad.
+    if (vendorId) {
+      const d = Number(localStorage.getItem(baudKey(null)));
+      if (BAUDS.includes(d)) return d;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -163,7 +171,11 @@ function paramsStorageKey(vendorId?: string | null): string {
 
 export function loadRememberedParams(vendorId?: string | null): PortParams | null {
   try {
-    const raw = localStorage.getItem(paramsStorageKey(vendorId));
+    // Fallback a "default" (ver loadRememberedBaud): Configuración guardaba
+    // sin vendorId y el modal POS no encontraba los parámetros probados.
+    const raw =
+      localStorage.getItem(paramsStorageKey(vendorId)) ||
+      (vendorId ? localStorage.getItem(paramsStorageKey(null)) : null);
     if (!raw) return null;
     const p = JSON.parse(raw);
     if (!p || typeof p.baudRate !== "number") return null;
@@ -592,6 +604,11 @@ export async function watchScale(
     let buf = "";
     let lastEnq = Date.now();
     const MIN_PENDING = 150;
+    // ⚠️ Reusar la promesa de read(): crear una nueva en cada ciclo abandona
+    // la anterior y el chunk que llega resuelve esa promesa descartada
+    // (la cola de reads FIFO entrega en orden), así el peso nunca se veía en
+    // el modal aunque Configuración sí lo leyera con readScaleFromPort.
+    let pending: Promise<any> | null = null;
     try {
       for (;;) {
         if (stopped) break;
@@ -599,11 +616,13 @@ export async function watchScale(
           await sendEnq();
           lastEnq = Date.now();
         }
+        if (!pending) pending = reader.read();
         const res = (await Promise.race([
-          reader.read(),
+          pending,
           new Promise<typeof SLEEP>((res) => setTimeout(() => res(SLEEP), MIN_PENDING)),
         ])) as any;
         if (res === SLEEP) continue;
+        pending = null;
         const { value, done } = res as { value?: Uint8Array; done?: boolean };
         if (done) break;
         if (!value) continue;

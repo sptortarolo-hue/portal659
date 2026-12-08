@@ -111,6 +111,14 @@ export type PromocionData = {
   /** Filas crudas de la tabla (para el panel: incluye excluidos). */
   rows: PromotedRowFull[];
   lists: Record<PromoKind, PromoCard[]>;
+  /** Traza interna (modo debug de la tarjeta): qué entró y qué salió. */
+  diag: {
+    plansCount: number;
+    hoods: string[];
+    cap: number;
+    perKind: Record<string, number>;
+    rowsCount: number;
+  };
 };
 
 async function loadPlans(): Promise<Plan[]> {
@@ -448,7 +456,17 @@ export async function loadPromocionLists(zoneSlug: string, hoods: string[], cap 
     }
   }
 
-  return { zone: zoneSlug, rows, lists };
+  // Traza interna (solo para el modo debug de la tarjeta): qué recibió el
+  // motor y qué produjo cada lista. Con esto se ve si el problema es el
+  // pool, el score, el picker o el `cap`.
+  const diag = {
+    plansCount: plans.length,
+    hoods,
+    cap,
+    perKind: Object.fromEntries(PROMO_KINDS.map((k) => [k, lists[k].length])),
+    rowsCount: rows.length,
+  };
+  return { zone: zoneSlug, rows, lists, diag };
 }
 
 /**

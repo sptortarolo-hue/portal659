@@ -6,7 +6,7 @@ import { getSiteUrl } from "@/lib/site-url";
 import { promoMoney } from "@/lib/promo";
 import { loadImageBuffer, toJpegDataUri } from "@/lib/share-image";
 import { KIND_SHORT, PROMO_KINDS, isPromoKind, type PromoKind } from "@/lib/promocion";
-import { loadPromocionLists, homePoolDiag, resolvePromoZone } from "@/lib/promocion-server";
+import { loadPromocionLists, homePoolDiag, resolvePromoZone, type PromoCard } from "@/lib/promocion-server";
 import type { Plan } from "@/types/database";
 
 export const runtime = "nodejs";
@@ -104,11 +104,18 @@ export async function GET(request: Request) {
   // título correcto pase lo que pase.
   let kind: PromoKind = "destacado";
   try {
-    const { lists, rows } = await loadPromocionLists(zone.slug, zone.neighborhoods).catch(() => ({
-      zone: zone.slug,
-      rows: [],
-      lists: { destacado: [], mas_vendido: [], recomendado: [] } as Record<PromoKind, never[]>,
-    }));
+    const loaded = await loadPromocionLists(zone.slug, zone.neighborhoods).catch(() => null);
+    // OJO: el tipo va en una variable aparte, NO como genérico inline
+    // (Record<PromoKind, ...> en un .tsx lo parsea el TSX como JSX y el
+    // archivo entero deja de compilar).
+    const emptyLists: Record<PromoKind, PromoCard[]> = {
+      destacado: [],
+      mas_vendido: [],
+      recomendado: [],
+    };
+    const lists = loaded?.lists ?? emptyLists;
+    const rows = loaded?.rows ?? [];
+    const engineDiag = loaded?.diag ?? null;
 
     // Lista pedida o, si no viene, la que tenga más productos.
     const wanted = isPromoKind(params.get("tipo")) ? (params.get("tipo") as PromoKind) : null;
@@ -174,6 +181,7 @@ export async function GET(request: Request) {
         kind,
         counts: Object.fromEntries(PROMO_KINDS.map((k) => [k, (lists[k] || []).length])),
         roomDebug,
+        engineDiag,
         items: detail,
         poolRecomendados,
         // Filas de la tabla: si hay muchas INACTIVAS de un kind, el auto

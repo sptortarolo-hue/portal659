@@ -124,28 +124,10 @@ export async function GET(
   }
 
   // Diagnóstico: ?debug=1 → cómo viene la foto y si sharp pudo con ella.
-  if (new URL(request.url).searchParams.get("debug") === "1") {
-    let photoLen = 0;
-    let err: string | null = null;
-    try {
-      if (photo) photoLen = photo.length;
-    } catch (e) {
-      err = e instanceof Error ? e.message : String(e);
-    }
-    return NextResponse.json({
-      code: "producto-og",
-      id,
-      name: row.name,
-      store: row.store_name,
-      price: row.price,
-      promo: row.promo_price,
-      url: row.image_url,
-      photoOk: !!photo,
-      photoLen,
-      logoOk: !!logo,
-      err,
-    });
-  }
+  // ?debug=2 → además rendéa la tarjeta de verdad y devuelve el error
+  // exacto (un 500 sin mensaje no se puede diagnosticar).
+  // Va DESPUÉS de construir `card` (más abajo).
+  const debugMode = new URL(request.url).searchParams.get("debug");
 
   function ribbon() {
     if (!isPreview) return null;
@@ -303,6 +285,42 @@ export async function GET(
       </div>
     </div>
   );
+
+  // Diagnóstico (después de construir la tarjeta): ?debug=1 datos de la foto,
+  // ?debug=2 además rendéa de verdad y reporta el error exacto.
+  if (debugMode === "1" || debugMode === "2") {
+    let photoLen = 0;
+    let err: string | null = null;
+    try {
+      if (photo) photoLen = photo.length;
+    } catch (e) {
+      err = e instanceof Error ? e.message : String(e);
+    }
+    const out: Record<string, unknown> = {
+      code: "producto-og",
+      id,
+      name: row.name,
+      store: row.store_name,
+      price: row.price,
+      promo: row.promo_price,
+      url: row.image_url,
+      photoOk: !!photo,
+      photoLen,
+      logoOk: !!logo,
+      err,
+    };
+    if (debugMode === "2") {
+      const render: Record<string, string> = {};
+      try {
+        const b = Buffer.from(await (await ogJpeg(card)).arrayBuffer());
+        render.primary = `ok ${b.byteLength} bytes`;
+      } catch (e) {
+        render.primary = e instanceof Error ? `${e.message} :: ${String(e.stack || "").split("\n").slice(0, 6).join(" | ")}` : String(e);
+      }
+      out.render = render;
+    }
+    return NextResponse.json(out);
+  }
 
   try {
     return await ogJpeg(card);

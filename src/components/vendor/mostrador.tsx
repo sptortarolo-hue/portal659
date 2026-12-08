@@ -1119,11 +1119,12 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   // (Definido más abajo, junto a `pickProduct`, para no romper el orden de hooks.)
 
   function submitCodeSearch() {
-    // POS con resultados por nombre: Enter mantiene la lista (o agrega si se
-    // eligió una fila desde el buscador, ver onKeyDown). La alta rápida solo
-    // aparece cuando NO hay coincidencias, como antes.
+    // POS con resultados por nombre: agregar el producto seleccionado (o el
+    // primero si no hay ninguno elegido) y limpiar la búsqueda. La alta
+    // rápida solo aparece cuando NO hay coincidencias, como antes.
     if (posMode && query.trim() && posSearchRows.length > 0 && !isExactCodeQuery(query)) {
-      setPosSearchHighlight(0);
+      const row = posSearchRows[Math.min(Math.max(posSearchHighlight, 0), posSearchRows.length - 1)];
+      if (row) pickFromSearch(row);
       return;
     }
     resolveScanCode(query, false);
@@ -2738,9 +2739,9 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
               // POS + resultados por nombre: ↑/↓/Enter/Esc operan sobre la lista.
               // Un código "duro" (SKU / etiqueta) tiene prioridad y agrega directo.
               if (posMode && query.trim() && posSearchRows.length > 0 && !isExactCodeQuery(query)) {
-                // Solo frenar las teclas que maneja esta rama; si se previene
-                // cualquier tecla, el input no recibe la 2ª letra escrita.
-                const handledKey = ["ArrowDown", "ArrowUp", "Escape", "Enter"].includes(e.key);
+                // Solo frenar las flechas y Escape; Enter se deja pasar para no
+                // romper el teclado virtual en móvil.
+                const handledKey = ["ArrowDown", "ArrowUp", "Escape"].includes(e.key);
                 if (handledKey) e.preventDefault();
                 if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                   setPosSearchHighlight((h) => {
@@ -2770,6 +2771,15 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             placeholder="Escaneá el código o buscá por nombre…"
             className="flex-1 min-w-0 h-10 px-3 text-sm rounded-xl border border-input bg-background"
           />
+          <button
+            type="button"
+            onClick={submitCodeSearch}
+            className="h-10 w-11 flex-shrink-0 rounded-xl border border-border bg-card hover:bg-accent"
+            title="Agregar producto seleccionado"
+            aria-label="Agregar producto"
+          >
+            +
+          </button>
           <button
             type="button"
             onClick={() => setWeighOpen(true)}

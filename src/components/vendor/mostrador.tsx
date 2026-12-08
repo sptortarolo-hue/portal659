@@ -3341,14 +3341,14 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     const orderFooter = (
       <>
         <div className={posMode ? "space-y-2 pt-1" : "space-y-1 pt-1"}>
-          {/* Total prominente (siempre visible). En POS va al triple (60px);
-              la clásica conserva su tamaño. */}
+          {/* Total prominente (siempre visible). En POS va al triple menos 15%
+              (51px); la clásica conserva su tamaño. */}
           <div className={posMode ? "flex items-end justify-between gap-2" : "flex items-center justify-between"}>
             <span className={posMode ? "text-2xl font-semibold" : "text-base font-semibold"}>Total</span>
             <span
               className={
                 posMode
-                  ? "font-display text-[60px] font-bold leading-none tabular-nums"
+                  ? "font-display text-[51px] font-bold leading-none tabular-nums"
                   : "font-display font-bold text-xl tabular-nums"
               }
             >

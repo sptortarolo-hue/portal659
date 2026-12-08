@@ -78,7 +78,7 @@ export function PosItemGrid({
 
   if (items.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-border p-12 text-center text-[28px] text-muted-foreground">
+      <div className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
         Tocá productos o escaneá un código para armar la venta
       </div>
     );
@@ -86,16 +86,16 @@ export function PosItemGrid({
 
   return (
     <div ref={containerRef} className="min-h-0 flex-1 overflow-auto rounded-xl border border-border bg-card">
-      <table className="w-full border-collapse text-[32px] leading-tight">
-        <thead className="sticky top-0 z-10 bg-muted/60 text-[22px] uppercase tracking-wide text-muted-foreground">
+      <table className="w-full border-collapse text-base leading-tight">
+        <thead className="sticky top-0 z-10 bg-muted/60 text-[11px] uppercase tracking-wide text-muted-foreground">
           <tr>
-            <th className="w-16 px-4 py-4 text-right font-semibold">#</th>
-            <th className="w-44 px-4 py-4 text-left font-semibold">Código</th>
-            <th className="px-4 py-4 text-left font-semibold">Descripción</th>
-            <th className="w-64 px-4 py-4 text-right font-semibold">Cantidad</th>
-            <th className="w-44 px-4 py-4 text-right font-semibold">Unitario</th>
-            <th className="w-52 px-4 py-4 text-right font-semibold">Importe</th>
-            <th className="w-16 px-4 py-4 text-right font-semibold" aria-label="Quitar"></th>
+            <th className="w-8 px-2 py-2 text-right font-semibold">#</th>
+            <th className="w-24 px-2 py-2 text-left font-semibold">Código</th>
+            <th className="px-2 py-2 text-left font-semibold">Descripción</th>
+            <th className="w-32 px-2 py-2 text-right font-semibold">Cantidad</th>
+            <th className="w-24 px-2 py-2 text-right font-semibold">Unitario</th>
+            <th className="w-28 px-2 py-2 text-right font-semibold">Importe</th>
+            <th className="w-8 px-2 py-2 text-right font-semibold" aria-label="Quitar"></th>
           </tr>
         </thead>
         <tbody>
@@ -116,23 +116,23 @@ export function PosItemGrid({
                   active ? "bg-primary/10 outline outline-2 outline-[var(--color-accent)]" : "hover:bg-muted/50"
                 }`}
               >
-                <td className={`px-4 py-4 text-right tabular-nums ${active ? "font-bold text-primary" : "text-muted-foreground"}`}>
+                <td className={`px-2 py-2 text-right tabular-nums ${active ? "font-bold text-primary" : "text-muted-foreground"}`}>
                   {active ? `▶ ${idx + 1}` : idx + 1}
                 </td>
-                <td className="px-4 py-4 font-mono text-[24px] text-muted-foreground break-all">{code}</td>
-                <td className="px-4 py-4">
-                  <div className="flex min-w-0 items-center gap-5">
+                <td className="px-2 py-2 font-mono text-[12px] text-muted-foreground break-all">{code}</td>
+                <td className="px-2 py-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
                     {img ? (
-                      <ProductImage src={img} name={i.name} alt={i.name} className="h-20 w-20 shrink-0 rounded object-cover" />
+                      <ProductImage src={img} name={i.name} alt={i.name} className="h-10 w-10 shrink-0 rounded object-cover" />
                     ) : (
-                      <span className="h-20 w-20 shrink-0 rounded bg-muted" aria-hidden />
+                      <span className="h-10 w-10 shrink-0 rounded bg-muted" aria-hidden />
                     )}
                     <div className="min-w-0">
                       <p className="truncate font-medium">{i.name}</p>
-                      <div className="flex flex-wrap items-center gap-2 text-[22px] text-muted-foreground">
-                        {i.label && <span className="rounded bg-emerald-100 px-2.5 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">🏷️</span>}
-                        {isKg && <span className="rounded bg-muted px-2.5">$/kg</span>}
-                        {i.manual && <span className="rounded bg-muted px-2.5">manual</span>}
+                      <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+                        {i.label && <span className="rounded bg-emerald-100 px-1.5 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">🏷️</span>}
+                        {isKg && <span className="rounded bg-muted px-1.5">$/kg</span>}
+                        {i.manual && <span className="rounded bg-muted px-1.5">manual</span>}
                         {(i.modifiers || []).length > 0 && (
                           <span className="truncate">{(i.modifiers || []).map((m) => m.label).join(", ")}</span>
                         )}
@@ -140,9 +140,9 @@ export function PosItemGrid({
                     </div>
                   </div>
                 </td>
-                <td className="px-4 py-4 text-right" onClick={(e) => e.stopPropagation()}>
+                <td className="px-2 py-2 text-right" onClick={(e) => e.stopPropagation()}>
                   {isKg ? (
-                    <div className="inline-flex items-center justify-end gap-2.5">
+                    <div className="inline-flex items-center justify-end gap-1.5">
                       <input
                         type="number"
                         inputMode="decimal"
@@ -150,17 +150,17 @@ export function PosItemGrid({
                         step="0.001"
                         value={i.qty}
                         onChange={(e) => onKg(key, Number(e.target.value))}
-                        className="h-20 w-44 rounded-md border border-input bg-background px-3 text-center tabular-nums"
+                        className="h-10 w-24 rounded-md border border-input bg-background px-1.5 text-center tabular-nums"
                         aria-label={`Peso en kilos de ${i.name}`}
                         data-kg-line={key}
                       />
-                      <span className="text-[22px] text-muted-foreground">kg</span>
+                      <span className="text-[11px] text-muted-foreground">kg</span>
                       {onPesar && (
                         <button
                           type="button"
                           onClick={() => onPesar(key)}
                           disabled={kgReading}
-                          className="h-20 rounded-md bg-primary/10 px-4 text-[24px] font-semibold text-primary hover:bg-primary/20"
+                          className="h-10 rounded-md bg-primary/10 px-2.5 text-xs font-semibold text-primary hover:bg-primary/20"
                           title="Leer peso de la balanza"
                         >
                           {kgReading ? "…" : "Pesar"}
@@ -168,20 +168,20 @@ export function PosItemGrid({
                       )}
                     </div>
                   ) : (
-                    <div className="inline-flex items-center justify-end gap-2.5">
+                    <div className="inline-flex items-center justify-end gap-1.5">
                       <button
                         type="button"
                         onClick={() => onQtyDelta(key, -1)}
-                        className="h-[70px] w-[70px] rounded-md bg-muted hover:bg-accent"
+                        className="h-[35px] w-[35px] rounded-md bg-muted hover:bg-accent"
                         aria-label="Restar"
                       >
                         −
                       </button>
-                      <span className="w-20 text-center tabular-nums">{i.qty}</span>
+                      <span className="w-10 text-center tabular-nums">{i.qty}</span>
                       <button
                         type="button"
                         onClick={() => onQtyDelta(key, 1)}
-                        className="h-[70px] w-[70px] rounded-md bg-muted hover:bg-accent"
+                        className="h-[35px] w-[35px] rounded-md bg-muted hover:bg-accent"
                         aria-label="Sumar"
                       >
                         +
@@ -189,15 +189,15 @@ export function PosItemGrid({
                     </div>
                   )}
                 </td>
-                <td className="px-4 py-4 text-right tabular-nums text-muted-foreground">
+                <td className="px-2 py-2 text-right tabular-nums text-muted-foreground">
                   {money(i.price)}
                 </td>
-                <td className="px-4 py-4 text-right font-semibold tabular-nums">{money(lineTotal(i))}</td>
-                <td className="px-4 py-4 text-right" onClick={(e) => e.stopPropagation()}>
+                <td className="px-2 py-2 text-right font-semibold tabular-nums">{money(lineTotal(i))}</td>
+                <td className="px-2 py-2 text-right" onClick={(e) => e.stopPropagation()}>
                   <button
                     type="button"
                     onClick={() => onRemove(key)}
-                    className="h-[70px] w-[70px] rounded-md text-muted-foreground hover:text-red-600 hover:bg-red-50 text-[40px] leading-none"
+                    className="h-[35px] w-[35px] rounded-md text-muted-foreground hover:text-red-600 hover:bg-red-50 text-[20px] leading-none"
                     title={`Quitar ${i.name}`}
                     aria-label={`Quitar ${i.name}`}
                   >

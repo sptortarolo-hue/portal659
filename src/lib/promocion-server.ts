@@ -62,6 +62,14 @@ type PromoVendor = {
   logo_url: string | null;
 };
 
+type VendorGateFields = {
+  visible: boolean | null;
+  plan_id: string | null;
+  plan_status: string | null;
+  plan_expires_at: string | null;
+  trial_ends_at: string | null;
+};
+
 /** Fila de la tabla + datos del producto/comercio (igual proyección que el panel). */
 export type PromotedRowFull = {
   id: string;
@@ -76,13 +84,7 @@ export type PromotedRowFull = {
   image_url: string | null;
   created_at: string;
   product: PromoProduct;
-  vendor: PromoVendor & {
-    visible: boolean | null;
-    plan_id: string | null;
-    plan_status: string | null;
-    plan_expires_at: string | null;
-    trial_ends_at: string | null;
-  };
+  vendor: PromoVendor & VendorGateFields;
 };
 
 /** Tarjeta tal como se ve en las tres superficies. */
@@ -149,53 +151,43 @@ function isPublishable(
   );
 }
 
-type VendorGateFields = {
-  visible: boolean | null;
-  plan_id: string | null;
-  plan_status: string | null;
-  plan_expires_at: string | null;
-  trial_ends_at: string | null;
-};
+/** Columnas compartidas por las dos búsquedas de candidatos. */
+const CANDIDATE_SELECT = `
+  SELECT p.id AS p_id, p.name, p.description,
+         (p.price)::float8 AS price, (p.promo_price)::float8 AS promo_price,
+         p.promo_only, p.image_url, p.category, p.unit, p.available, p.featured_today,
+         v.id AS v_id, v.slug, v.store_name, v.vertical, v.neighborhood,
+         v.visibility, v.logo_url,
+         v.visible, v.plan_id, v.plan_status, v.plan_expires_at, v.trial_ends_at
+    FROM products p JOIN vendors v ON v.id = p.vendor_id
+`;
 
-/** Productos candidatos al relleno (públicos, con catálogo, disponibles). */
-async function candidateProducts(
-  hoods: string[],
-  opts: { featuredOnly?: boolean } = {}
-): Promise<Array<{ product: PromoProduct; vendor: PromoVendor & VendorGateFields }>> {
-  const rows = await queryMany<{
-    p_id: string;
-    name: string;
-    description: string | null;
-    price: number;
-    promo_price: number | null;
-    promo_only: boolean | null;
-    image_url: string | null;
-    category: string | null;
-    unit: string | null;
-    available: boolean;
-    featured_today: boolean;
-    v_id: string;
-    slug: string;
-    store_name: string;
-    vertical: string | null;
-    neighborhood: string | null;
-    visibility: string | null;
-    logo_url: string | null;
-  } & VendorGateFields>(
-    `SELECT p.id AS p_id, p.name, p.description,
-            (p.price)::float8 AS price, (p.promo_price)::float8 AS promo_price,
-            p.promo_only, p.image_url, p.category, p.unit, p.available, p.featured_today,
-            v.id AS v_id, v.slug, v.store_name, v.vertical, v.neighborhood,
-            v.visibility, v.logo_url,
-            v.visible, v.plan_id, v.plan_status, v.plan_expires_at, v.trial_ends_at
-       FROM products p JOIN vendors v ON v.id = p.vendor_id
-      WHERE p.available = true AND v.neighborhood = ANY($1)
-        ${opts.featuredOnly ? "AND p.featured_today = true" : ""}
-      ORDER BY p.created_at DESC
-      LIMIT 300`,
-    [hoods]
-  ).catch(() => []);
-  return (rows || []).map((r) => ({
+type CandidateRow = {
+  p_id: string;
+  name: string;
+  description: string | null;
+  price: number;
+  promo_price: number | null;
+  promo_only: boolean | null;
+  image_url: string | null;
+  category: string | null;
+  unit: string | null;
+  available: boolean;
+  featured_today: boolean;
+  v_id: string;
+  slug: string;
+  store_name: string;
+  vertical: string | null;
+  neighborhood: string | null;
+  visibility: string | null;
+  logo_url: string | null;
+} & VendorGateFields;
+
+type Candidate = { product: PromoProduct; vendor: PromoVendor & VendorGateFields };
+
+/** Fila SQL -> candidato (una sola forma, la usan los dos caminos). */
+function mapCandidate(r: CandidateRow): Candidate {
+  return {
     product: {
       id: r.p_id,
       name: r.name,
@@ -223,7 +215,37 @@ async function candidateProducts(
       plan_expires_at: r.plan_expires_at,
       trial_ends_at: r.trial_ends_at,
     },
-  }));
+  };
+}
+
+/**
+ * Pool de candidatos de la zona (disponibles, más nuevos primero). Es la
+ * fuente de "Destacados" (los que marcaron oferta del día) y del surtido de
+ * "Recomendados". NO sirve para "Más vendidos": el top de ventas puede ser
+ * de productos viejos, fuera del pool (bug que dejaba la lista vacía) —
+ * para eso está `candidateByIds`.
+ */
+async function candidateProducts(hoods: string[], featuredOnly = false): Promise<Candidate[]> {
+  const rows = await queryMany<CandidateRow>(
+    `${CANDIDATE_SELECT}
+      WHERE p.available = true AND v.neighborhood = ANY($1)
+        ${featuredOnly ? "AND p.featured_today = true" : ""}
+      ORDER BY p.created_at DESC
+      LIMIT 300`,
+    [hoods]
+  ).catch(() => [] as CandidateRow[]);
+  return (rows || []).map(mapCandidate);
+}
+
+/** Los mismos candidatos pero por id EXACTO (sin LIMIT de "los más nuevos"). */
+async function candidateByIds(ids: string[]): Promise<Candidate[]> {
+  if (ids.length === 0) return [];
+  const rows = await queryMany<CandidateRow>(
+    `${CANDIDATE_SELECT}
+      WHERE p.id = ANY($1) AND p.available = true`,
+    [ids]
+  ).catch(() => [] as CandidateRow[]);
+  return (rows || []).map(mapCandidate);
 }
 
 /**
@@ -240,7 +262,7 @@ export async function loadPromocionLists(zoneSlug: string, hoods: string[], cap 
               json_build_object(
                 'id', p.id, 'name', p.name, 'description', p.description,
                 'price', (p.price)::float8, 'promo_price', (p.promo_price)::float8,
-                'image_url', p.image_url, 'category', p.category,
+                'promo_only', p.promo_only, 'image_url', p.image_url, 'category', p.category,
                 'unit', p.unit, 'available', p.available, 'featured_today', p.featured_today
               ) AS product,
               json_build_object(
@@ -263,7 +285,11 @@ export async function loadPromocionLists(zoneSlug: string, hoods: string[], cap 
   const plans = await loadPlans();
 
   const pinnedByKind: Record<PromoKind, PromotedRowFull[]> = { destacado: [], mas_vendido: [], recomendado: [] };
-  const excludedByKind: Record<PromoKind, Set<string>> = { destacado: new Set(), mas_vendido: new Set(), recomendado: new Set() };
+  const excludedByKind: Record<PromoKind, Set<string>> = {
+    destacado: new Set(),
+    mas_vendido: new Set(),
+    recomendado: new Set(),
+  };
   for (const r of rows) {
     if (!isPromoKind(r.kind)) continue;
     if (r.active) {
@@ -288,11 +314,7 @@ export async function loadPromocionLists(zoneSlug: string, hoods: string[], cap 
     vendor: r.vendor,
   });
 
-  const autoCard = (
-    kind: PromoKind,
-    product: PromoProduct,
-    vendor: PromoVendor
-  ): PromoCard => ({
+  const autoCard = (kind: PromoKind, product: PromoProduct, vendor: PromoVendor): PromoCard => ({
     key: product.id,
     kind,
     auto: true,
@@ -308,7 +330,7 @@ export async function loadPromocionLists(zoneSlug: string, hoods: string[], cap 
 
   const lists: Record<PromoKind, PromoCard[]> = { destacado: [], mas_vendido: [], recomendado: [] };
   for (const kind of PROMO_KINDS) {
-    lists[kind] = [...pinnedByKind[kind].map((r) => toCard(kind, r))];
+    lists[kind] = pinnedByKind[kind].map((r) => toCard(kind, r));
   }
 
   // --- Destacados automáticos: la "oferta del día" de los comercios ---
@@ -318,11 +340,8 @@ export async function loadPromocionLists(zoneSlug: string, hoods: string[], cap 
     const excluded = excludedByKind[kind];
     const room = cap - lists[kind].length;
     if (room > 0) {
-      const cands = (await candidateProducts([...hoods], { featuredOnly: true })).filter(
-        ({ product, vendor }) =>
-          !taken.has(product.id) &&
-          !excluded.has(product.id) &&
-          isPublishable(product, vendor, plans)
+      const cands = (await candidateProducts(hoods, true)).filter(
+        ({ product, vendor }) => !taken.has(product.id) && !excluded.has(product.id) && isPublishable(product, vendor, plans)
       );
       // 1 por comercio (que un solo local no llene la lista).
       const seenVendor = new Set(lists[kind].map((c) => c.vendor.id));
@@ -351,8 +370,9 @@ export async function loadPromocionLists(zoneSlug: string, hoods: string[], cap 
           .filter((id) => UUID_RE.test(id) && !taken.has(id) && !excluded.has(id))
           .slice(0, room * 2);
         if (ids.length > 0) {
-          const prods = await candidateProducts([...hoods]);
-          const byId = new Map(prods.map((p) => [p.product.id, p]));
+          // Por id EXACTO: el top de ventas puede ser de productos viejos,
+          // fuera del pool de "los más nuevos" (bug: la lista salía vacía).
+          const byId = new Map((await candidateByIds(ids)).map((c) => [c.product.id, c]));
           for (const id of ids) {
             if (lists[kind].length >= cap) break;
             const hit = byId.get(id);
@@ -373,9 +393,8 @@ export async function loadPromocionLists(zoneSlug: string, hoods: string[], cap 
     const excluded = excludedByKind[kind];
     const room = cap - lists[kind].length;
     if (room > 0) {
-      const cands = (await candidateProducts([...hoods])).filter(
-        ({ product, vendor }) =>
-          !taken.has(product.id) && !excluded.has(product.id) && isPublishable(product, vendor, plans)
+      const cands = (await candidateProducts(hoods)).filter(
+        ({ product, vendor }) => !taken.has(product.id) && !excluded.has(product.id) && isPublishable(product, vendor, plans)
       );
       // score = ventas de 30 días del comercio (empate: rating, como la home).
       const vendorIds = [...new Set(cands.map((c) => c.vendor.id))];
@@ -386,7 +405,8 @@ export async function loadPromocionLists(zoneSlug: string, hoods: string[], cap 
         .map((c) => {
           const s = stats[c.vendor.id];
           const score =
-            (s?.orders30d ?? 0) * 2 + (s && s.ratingCount > 0 && (s.ratingAvg || 0) > 0 ? (s.ratingAvg || 0) * Math.log10(1 + s.ratingCount) : 0);
+            (s?.orders30d ?? 0) * 2 +
+            (s && s.ratingCount > 0 && (s.ratingAvg || 0) > 0 ? (s.ratingAvg || 0) * Math.log10(1 + s.ratingCount) : 0);
           return { c, score };
         })
         .sort((a, b) => b.score - a.score);

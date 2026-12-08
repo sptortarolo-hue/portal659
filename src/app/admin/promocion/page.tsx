@@ -437,7 +437,13 @@ export default function AdminPromocionPage() {
                 </div>
               ) : list.length === 0 ? (
                 <div className="text-sm text-muted-foreground">
-                  <p>Sin productos todavía.</p>
+                  <p>
+                    {kind === "mas_vendido"
+                      ? "Sin ventas suficientes en la zona en los últimos 7 días."
+                      : kind === "destacado"
+                        ? "Ningún comercio marcó “oferta del día” todavía."
+                        : "Todavía no hay productos para recomendar en la zona."}
+                  </p>
                   <button
                     onClick={() => {
                       setAddKind(kind);

@@ -536,6 +536,29 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       .catch(() => {});
   }, [sheetOpen]);
 
+  // Rechequeo al ACTIVAR el tab: el formato de etiquetas de balanza se
+  // configura en Config (otro tab, mismo árbol montado y oculto con CSS),
+  // pero scaleCfg solo se cargaba en el efecto inicial [vendorId,
+  // catalogVersion] — que no vuelve a correr al cambiar de pestaña. Resultado:
+  // guardar/detectar el formato en Config y volver al Mostrador seguía con la
+  // copia vieja (default/apagado) y la pistola no reconocía la etiqueta.
+  // Fetch liviano de /me al entrar al tab (mismo patrón que fiscalConfig).
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    fetch("/api/vendor/me")
+      .then((r) => r.json())
+      .then((d) => {
+        if (!cancelled && d?.vendor) {
+          setScaleCfg(readScaleLabelConfig(d.vendor.scale_label_config));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [active]);
+
   const total = useMemo(() => items.reduce((s, i) => s + i.price * i.qty, 0), [items]);
 
   // Grupos de volumen del comercio (espejo visual; el servidor recalcula y
@@ -981,21 +1004,75 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
    * Resuelve una etiqueta ya parseada. PLU conocido + “Por peso” → línea con
    * el peso. PLU desconocido → alta rápida precargada (PLU + Por peso + peso),
    * que al guardar agrega directamente la línea sin repesar.
+   *
+   * Ojo: el miss de PLU también pasa cuando el producto EXISTE en el server
+   * pero la copia local está vieja (el Mostrador queda montado oculto entre
+   * pestañas: PLU cargado/editado en Catálogo después de montarlo no entra).
+   * Por eso antes de abrir el alta se reintenta UNA vez contra el catálogo
+   * fresco; el camino normal no paga ningún fetch extra.
    */
   function handleScaleLabel(label: ParsedScaleLabel) {
     const p = findProductByScalePlu(label.plu);
     if (!p) {
-      setQuery("");
-      setMsg("");
-      openQuickCreate({
-        sku: label.pluRaw,
-        scalePlu: label.pluRaw,
-        unit: "kg",
-        labelKg: label.kg ?? null,
-      });
-      setMsg(`PLU ${label.plu} sin producto: completá el alta y se agrega con el peso leído`);
+      void retryScaleLabel(label);
       return;
     }
+    addLabelFromProduct(p, label);
+  }
+
+  const labelRetryAtRef = useRef<Map<string, number>>(new Map());
+
+  async function retryScaleLabel(label: ParsedScaleLabel) {
+    const n = normalizePlu(label.plu);
+    const last = labelRetryAtRef.current.get(n) || 0;
+    labelRetryAtRef.current.set(n, Date.now());
+    if (n && Date.now() - last > 60_000) {
+      try {
+        const res = await fetch("/api/vendor/offers");
+        if (res.ok) {
+          const off = await res.json().catch(() => null);
+          const rawList: any[] = Array.isArray(off?.offers) ? off.offers : [];
+          const raw = rawList.find(
+            (o) =>
+              o &&
+              o.available !== false &&
+              (normalizePlu(o.scale_plu) === n || normalizePlu(o.sku) === n)
+          );
+          if (raw) {
+            const prod = { ...raw, modifiers: [] } as Product;
+            const ids = new Set(rawList.map((o: any) => o?.id));
+            const isChild = raw.parent_id != null && ids.has(raw.parent_id);
+            if (!isChild) {
+              setProducts((prev) =>
+                prev.some((x) => x.id === raw.id)
+                  ? prev.map((x) =>
+                      x.id === raw.id
+                        ? { ...x, scale_plu: raw.scale_plu, sku: raw.sku, unit: raw.unit, available: raw.available }
+                        : x
+                    )
+                  : [...prev, prod]
+              );
+            }
+            addLabelFromProduct(prod, label);
+            return;
+          }
+        }
+      } catch {
+        /* sin red: cae al alta rápida de siempre */
+      }
+    }
+    setQuery("");
+    setMsg("");
+    openQuickCreate({
+      sku: label.pluRaw,
+      scalePlu: label.pluRaw,
+      unit: "kg",
+      labelKg: label.kg ?? null,
+    });
+    setMsg(`PLU ${label.plu} sin producto: completá el alta y se agrega con el peso leído`);
+  }
+
+  function addLabelFromProduct(p: Product, label: ParsedScaleLabel) {
     if (String(p.unit || "") !== "kg") {
       setMsg(`“${p.name}” no está marcado como venta por peso (Catálogo → PLU de balanza)`);
       return;

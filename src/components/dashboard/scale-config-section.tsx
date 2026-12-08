@@ -171,12 +171,20 @@ export function ScaleConfigSection({ vendor, saveVendor, offers }: Props) {
   }
 
   function applyGuess(g: ScaleFormatGuess) {
-    setCfg({ ...g.config, enabled: true });
+    // Tocar una opción ES la elección: se aplica y se guarda en el acto
+    // (mismo criterio que el switch). Antes solo precargaba en pantalla y
+    // había que acordarse de tocar "Guardar formato" (lejos, arriba del
+    // probador): el comercio veía el producto en el detector, iba al
+    // Mostrador y la etiqueta seguía sin reconocerse porque en la DB seguía
+    // el formato viejo.
+    const next = { ...g.config, enabled: true };
+    setCfg(next);
+    if (columnReady) void persist(next);
     const p = findProductByPlu(catalog, g.plu);
     setDetectMsg(
-      `Formato aplicado: ${scaleLabelFormatSummary(g.config)}${
+      `Formato aplicado${columnReady ? " y guardado" : ""}: ${scaleLabelFormatSummary(g.config)}${
         p ? ` → “${p.name}”` : ""
-      }. Revisá y tocá “Guardar formato”.`
+      }.${columnReady ? "" : " Revisá y tocá “Guardar formato”."}`
     );
     setGuesses(null);
   }

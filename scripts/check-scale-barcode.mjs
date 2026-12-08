@@ -226,6 +226,16 @@ const CFG_G = {
   check("mostrador: alta rápida precarga el PLU", mostrador.includes("scalePlu: label.pluRaw"));
   check("mostrador: alta rápida manda scale_plu", mostrador.includes("scale_plu: qcScalePlu"));
   check("mostrador: snapshot offline guarda el formato", mostrador.includes("scaleLabelConfig:"));
+  check(
+    "mostrador: refresca el formato al activar el tab (config se guarda en otro tab montado)",
+    /\[active\]/.test(mostrador) && mostrador.includes('fetch("/api/vendor/me")') && mostrador.includes("d.vendor.scale_label_config")
+  );
+  check(
+    "mostrador: PLU desconocido reintenta contra catálogo fresco antes del alta rápida",
+    mostrador.includes("retryScaleLabel(label)") &&
+      /async function retryScaleLabel[\s\S]{0,2000}fetch\("\/api\/vendor\/offers"\)/.test(mostrador) &&
+      mostrador.includes("addLabelFromProduct(prod, label)")
+  );
   check("mostrador: scroll por clave de línea", mostrador.includes("data-kg-line="));
 
   const pos = read("src/app/api/vendor/pos/order/route.ts");
@@ -254,6 +264,10 @@ const CFG_G = {
   check("config: card de etiquetas", cfgCard.includes("Etiquetas con lector"));
   check("config: probador de etiqueta", cfgCard.includes("parseScaleLabel("));
   check("config: detección de formato", cfgCard.includes("guessScaleLabelFormats("));
+  check(
+    "config: elegir un formato detectado lo guarda en el acto (no solo precarga)",
+    /function applyGuess[\s\S]{0,900}persist\(next\)/.test(cfgCard)
+  );
 
   const offline = read("src/lib/offline-db.ts");
   check("offline-db: snapshot lleva el formato", offline.includes("scaleLabelConfig"));

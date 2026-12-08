@@ -53,6 +53,11 @@ type Traffic = {
   waTotal: number;
   storeOpenTotal: number;
   waByVendor: Array<{ store_name: string; n: number }>;
+  /** Falta migrate-portal-consent-stats.sql: no hay embudo que mostrar. */
+  consentReady?: boolean;
+  /** Sesiones que vieron el aviso y decisiones, por día (contador agregado). */
+  consentDaily?: Array<{ day: string; shown: number; all: number; necessary: number }>;
+  consentTotals?: { shown: number; all: number; necessary: number; decided: number; rate: number; decidedOf: number };
 };
 
 export default function MetricasPage() {
@@ -346,6 +351,75 @@ export default function MetricasPage() {
                       )}
                     </tbody>
                   </table>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Consent funnel: por qué el contador de visitantes ya no es el total */}
+      {traffic && (
+        <div className="bg-card border border-border rounded-2xl p-5">
+          <div className="flex items-baseline justify-between gap-3 mb-3">
+            <h2 className="font-display text-lg font-semibold">Consentimiento de cookies</h2>
+            <span className="text-[11px] text-muted-foreground">
+              {traffic.consentReady
+                ? `Deciden ${Math.round((traffic.consentTotals?.decidedOf ?? 0) * 100)}% de los que ven el aviso`
+                : "Sin migración"}
+            </span>
+          </div>
+          {!traffic.consentReady ? (
+            <p className="text-sm text-muted-foreground">
+              Falta aplicar <code className="text-xs">migrate-portal-consent-stats.sql</code> para ver la bifurcación entre aviso visto / aceptado / rechazado.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              <p className="text-xs text-muted-foreground">
+                La analítica propia es <strong>opt-in</strong>: solo cuenta quien toca “Aceptar todas”. Estos
+                contadores no identifican a nadie (sin device, sin cookie) y permiten leer las dos mitades por
+                separado. <strong>Vistas de página</strong> sigue siendo el contador conservador.
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="rounded-xl border border-border p-3">
+                  <p className="text-xs text-muted-foreground">Vieron el aviso</p>
+                  <p className="text-xl font-semibold tabular-nums">{fmt(traffic.consentTotals?.shown ?? 0)}</p>
+                  <p className="text-[11px] text-muted-foreground">sesiones sin decidir</p>
+                </div>
+                <div className="rounded-xl border border-border p-3">
+                  <p className="text-xs text-muted-foreground">Aceptaron todas</p>
+                  <p className="text-xl font-semibold tabular-nums text-emerald-600">{fmt(traffic.consentTotals?.all ?? 0)}</p>
+                  <p className="text-[11px] text-muted-foreground">estos sí se miden</p>
+                </div>
+                <div className="rounded-xl border border-border p-3">
+                  <p className="text-xs text-muted-foreground">Solo necesarias</p>
+                  <p className="text-xl font-semibold tabular-nums">{fmt(traffic.consentTotals?.necessary ?? 0)}</p>
+                  <p className="text-[11px] text-muted-foreground">invisibles para la métrica</p>
+                </div>
+                <div className="rounded-xl border border-border p-3">
+                  <p className="text-xs text-muted-foreground">Tasa de aceptación</p>
+                  <p className="text-xl font-semibold tabular-nums">{Math.round((traffic.consentTotals?.rate ?? 0) * 100)}%</p>
+                  <p className="text-[11px] text-muted-foreground">sobre quienes decidieron</p>
+                </div>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground mb-1.5">Embudo por día (30d)</p>
+                <div className="h-40">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={(traffic.consentDaily ?? []).map((d) => ({ ...d, label: d.day.slice(5) }))}
+                      margin={{ top: 4, right: 8, bottom: 0, left: -12 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="#8884" vertical={false} />
+                      <XAxis dataKey="label" tick={{ fontSize: 10 }} interval="preserveStartEnd" minTickGap={24} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
+                      <Tooltip />
+                      <Legend wrapperStyle={{ fontSize: 11 }} />
+                      <Bar dataKey="shown" fill="#94a3b8" name="Vieron el aviso" radius={[3, 3, 0, 0]} />
+                      <Bar dataKey="all" fill="#10b981" name="Aceptaron" radius={[3, 3, 0, 0]} />
+                      <Bar dataKey="necessary" fill="#f59e0b" name="Solo necesarias" radius={[3, 3, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
                 </div>
               </div>
             </div>

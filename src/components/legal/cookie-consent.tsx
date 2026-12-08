@@ -9,6 +9,8 @@ import {
   cookieBannerHiddenOn,
   cookieBannerLayout,
   getClientConsent,
+  reportConsent,
+  reportConsentShownOnce,
   setClientConsent,
   type CookieBannerLayout,
 } from "@/lib/cookie-consent";
@@ -38,7 +40,12 @@ export function CookieConsent() {
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
-    if (!getClientConsent()) setVisible(true);
+    if (!getClientConsent()) {
+      setVisible(true);
+      // Contador agregado de "avisos vistos sin decidir" (sin identificar):
+      // es la mitad que el opt-in le esconde al contador de visitantes.
+      reportConsentShownOnce();
+    }
     const onReopen = () => {
       setExpanded(true);
       setVisible(true);
@@ -49,6 +56,9 @@ export function CookieConsent() {
 
   function decide(analytics: boolean) {
     setClientConsent(analytics);
+    // La decisión se cuenta SIEMPRE (también el "Solo necesarias"): si se
+    // gateara por analyticsAllowed(), rechazar sería invisible para la métrica.
+    reportConsent(analytics ? "all" : "necessary");
     setVisible(false);
     setExpanded(false);
   }

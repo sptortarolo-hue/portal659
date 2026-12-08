@@ -104,6 +104,67 @@ export function reopenConsentBanner(): void {
   window.dispatchEvent(new Event("portal:cookie-consent-reopen"));
 }
 
+/* --- Contador de decisiones (medir la tasa de aceptación) ---------------
+   La analítica propia es opt-in, así que /api/track-page solo ve a quien
+   acepta. Para poder leer "cuánta gente vio el aviso / aceptó / rechazó"
+   sin identificar a nadie se manda un contador agregado a
+   /api/track-consent (tabla portal_consent_stats: día + kind + n, sin
+   device_id ni path). NO reemplaza al beacon de páginas ni lo desbloquea:
+   el opt-in de `analyticsAllowed()` queda exactamente igual.            */
+
+/** Eventos que acepta el contador (única fuente: migración + banner + API). */
+export const CONSENT_KINDS = ["shown", "all", "necessary"] as const;
+export type ConsentKind = (typeof CONSENT_KINDS)[number];
+
+export function isConsentKind(v: unknown): v is ConsentKind {
+  return typeof v === "string" && (CONSENT_KINDS as readonly string[]).includes(v);
+}
+
+/** Mismos prefijos que saltea el beacon de analítica: el panel y el
+ *  backoffice no son visitantes del portal. */
+export const CONSENT_TRACK_SKIP_PREFIXES = ["/vendor", "/admin", "/preview"];
+
+/** ¿El contador de consentimiento aplica en esta ruta? */
+export function consentTrackablePath(pathname: string | null | undefined): boolean {
+  if (!pathname) return false;
+  return !CONSENT_TRACK_SKIP_PREFIXES.some((p) => pathname.startsWith(p));
+}
+
+/** Manda el evento al contador agregado (fire-and-forget, nunca rompe). */
+export function reportConsent(kind: ConsentKind): void {
+  if (typeof window === "undefined") return;
+  if (!consentTrackablePath(window.location.pathname)) return;
+  try {
+    fetch("/api/track-consent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // El contador nunca puede romper la página.
+  }
+}
+
+/**
+ * `shown` una sola vez por sesión/día (sessionStorage): quien recarga 10
+ * veces sin decidir pesa 1, no 10. Sigue siendo un piso —vuelve a contar si
+ * abre otra sesión—, y el panel lo nombra como "sesiones", no "visitantes".
+ */
+export function reportConsentShownOnce(): void {
+  if (typeof window === "undefined") return;
+  if (!consentTrackablePath(window.location.pathname)) return;
+  const day = new Date().toISOString().slice(0, 10);
+  const id = `portal659-consent:shown:${day}`;
+  try {
+    if (sessionStorage.getItem(id) === "1") return;
+    sessionStorage.setItem(id, "1");
+  } catch {
+    // Sin sessionStorage: manda igual (infla un poco, no identifica).
+  }
+  reportConsent("shown");
+}
+
 /* --- Posicionamiento: no tapar el chrome inferior fijo -----------------
    El banner es `fixed inset-x-0 bottom-0 z-50`, así que sin más tapa la
    barra inferior de cada superficie (BottomNav público, nav del panel,

@@ -72,7 +72,11 @@ function verifyMercadoPagoSignature(
 
 export async function POST(request: Request) {
   const bodyText = await request.text();
-  const MP_WEBHOOK_SECRET = process.env.MP_WEBHOOK_SECRET;
+  // Secreto(s) de firma: el global (suscripciones/checkout de la app del portal)
+  // y, si está cargado, el de la app que firma las notificaciones de QR
+  // (application_id de las órdenes mpqr_*). Sin el segundo, los webhooks de
+  // "orders" se rechazaban por firma y la acreditación dependía solo del polling.
+  const webhookSecrets = [...new Set([process.env.MP_WEBHOOK_SECRET, process.env.MP_QR_WEBHOOK_SECRET].filter(Boolean))] as string[];
   const isProd = process.env.NODE_ENV === "production";
   let body: any;
   try {
@@ -97,7 +101,7 @@ export async function POST(request: Request) {
   //   - con secret pero sin data.id → 401 (imposible verificar)
   // En dev se permite sin secret para probar localmente.
   // ============================================================
-  if (!MP_WEBHOOK_SECRET) {
+  if (webhookSecrets.length === 0) {
     if (isProd) {
       console.error(
         "[mp-webhook] MP_WEBHOOK_SECRET no configurada: webhook RECHAZADO (fail-closed)"
@@ -126,7 +130,7 @@ export async function POST(request: Request) {
       console.warn(
         `[mp-webhook] sin data.id para verificar firma (type=${body?.type || "?"}, request-id=${requestId || "?"}) — se omite verificación (dev)`
       );
-    } else if (!verifyMercadoPagoSignature(signature, requestId, dataId, MP_WEBHOOK_SECRET)) {
+    } else if (!webhookSecrets.some((s) => verifyMercadoPagoSignature(signature, requestId, dataId, s))) {
       console.warn(
         `[mp-webhook] firma rechazada (data.id=${dataId}, request-id=${requestId || "?"})`
       );

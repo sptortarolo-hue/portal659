@@ -160,6 +160,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   // haya pasado la expiración local (10 min): la orden/preferencia en MP puede
   // seguir vigente. Sin esto, un pago tardío quedaba "vencido" acá.
   if (!isPreview && row.status === "pending") {
+    console.log(`[mp-qr poll] check id=${id} mp_order_id=${row.mp_order_id ?? "null"} ext=${row.external_reference ?? "null"}`);
     try {
       const vendor = await queryOne<any>(
         `SELECT * FROM vendors WHERE id = $1 LIMIT 1`,

@@ -18,14 +18,16 @@ const FONT = "system-ui, sans-serif";
 const PHOTO_SLOTS = 4;
 
 /**
- * Tarjeta og:image de la lista compartida (/promocion#seccion). Compone
- * hasta 4 fotos de productos + el título de la lista. Cache 1h en el edge:
- * la URL viene versionada (?v=) por la página pública, así que al cambiar la
- * selección WhatsApp baja la tarjeta nueva.
+ * Tarjeta og:image de la lista compartida. La declara la HOME como og:image
+ * de la variante `/?p=<lista>` (el link que el admin manda por WhatsApp);
+ * el que recibe aterriza scrolleado a la sección de la home donde vive la
+ * lista. Compone hasta 4 fotos de productos + el título de la lista. Cache
+ * 1h en el edge: la URL viene versionada (?v=) por la home, así que al
+ * cambiar la selección WhatsApp baja la tarjeta nueva.
  *
- * Misma selección que publica /promocion (motor compartido): fijados +
- * automáticos. Si algo falla (o no hay nada), tarjeta institucional: la
- * preview NUNCA puede ser un 500.
+ * Misma selección que muestran las secciones de la home (motor compartido):
+ * fijados + automáticos. Si algo falla (o no hay nada), tarjeta
+ * institucional: la preview NUNCA puede ser un 500.
  */
 async function ogJpeg(element: ReactElement): Promise<Response> {
   const res = new ImageResponse(element, { width: W, height: H });
@@ -255,7 +257,7 @@ export async function GET(request: Request) {
             ))}
           </div>
           <div style={{ marginTop: 24, display: "flex", fontSize: 20, fontWeight: 600, background: "rgba(255,255,255,0.16)", color: "#ffffff", padding: "9px 18px", borderRadius: 999 }}>
-            {domain}/promocion · Pedí directo al comercio
+            {domain} · Pedí directo al comercio
           </div>
         </div>
         {photos.filter(Boolean).length > 0 && (

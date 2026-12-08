@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { queryMany, queryOne } from "@/lib/db";
+import { queryMany } from "@/lib/db";
 import { catalogPublicFor } from "@/lib/plans";
 import type { Plan, Vendor } from "@/types/database";
 
@@ -80,20 +80,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     cartaRoutes = [];
   }
 
-  // Promoción del barrio: solo si hay listas activas (si no, /promocion
-  // responde 404 y una URL 404 en el sitemap es ruido para Google).
-  // Tolerante a migración sin aplicar (tabla inexistente → no se agrega).
-  let promoRoutes: MetadataRoute.Sitemap = [];
-  try {
-    const promo = await queryOne<{ n: string }>(
-      `SELECT COUNT(*)::text AS n FROM portal_promoted_products WHERE active = true`
-    ).catch(() => null);
-    if (promo && Number(promo.n) > 0) {
-      promoRoutes = [{ url: `${base}/promocion`, changeFrequency: "daily", priority: 0.8 }];
-    }
-  } catch {
-    promoRoutes = [];
-  }
+  // La Promoción del barrio NO tiene página propia: los links compartidos
+  // apuntan a la home (/?p=<lista>#seccion), que es donde ya están los tres
+  // listados. /promocion redirige de forma permanente a "/" y ninguna de
+  // esas variantes se indexa, así que no entra nada al sitemap.
 
-  return [...staticRoutes, ...storeRoutes, ...cartaRoutes, ...promoRoutes];
+  return [...staticRoutes, ...storeRoutes, ...cartaRoutes];
 }

@@ -14,6 +14,7 @@ import {
   PROMO_CAP,
   PROMO_KINDS,
   promotedProductHref,
+  promoShareHref,
   type MostOrderedSuggestion,
   type PromoKind,
   type PromotedItem,
@@ -332,6 +333,12 @@ export default function AdminPromocionPage() {
 
   const totalPublicados = PROMO_KINDS.reduce((n, k) => n + (lists[k] ?? []).length, 0);
 
+  // La lista con más productos: es la que abre el botón "Ver en la home"
+  // (la home no publica las listas como página propia, cada una vive en su
+  // sección — ver KIND_HOME_ANCHORS en src/lib/promocion.ts).
+  const bestKindForLink: PromoKind =
+    (PROMO_KINDS.find((k) => (lists[k] ?? []).length > 0) as PromoKind | undefined) ?? "destacado";
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -357,12 +364,12 @@ export default function AdminPromocionPage() {
             ))}
           </select>
           <a
-            href="/promocion"
+            href={promoShareHref(bestKindForLink)}
             target="_blank"
             rel="noopener"
             className="text-sm text-primary hover:underline whitespace-nowrap"
           >
-            Ver pública ({totalPublicados})
+            Ver en la home ({totalPublicados})
           </a>
         </div>
       </div>

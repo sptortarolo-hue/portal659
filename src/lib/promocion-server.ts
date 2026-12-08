@@ -14,10 +14,11 @@ import type { Plan } from "@/types/database";
 /**
  * Motor de la Promoción del barrio (server-only).
  *
- * UNA fuente para las tres superficies: el panel admin (`/admin/promocion`),
- * la página pública (`/promocion`) y la tarjeta og (`/api/share/promocion`)
- * calculan la MISMA selección, así lo que se ve en el panel es lo que se
- * publica y lo que se comparte.
+ * UNA fuente para las superficies que muestran estas listas: el panel admin
+ * (`/admin/promocion`), las secciones de la HOME (el destino de los links
+ * compartidos) y la tarjeta og (`/api/share/promocion`) calculan la MISMA
+ * selección, así lo que se ve en el panel es lo que se ve en la home y lo
+ * que se comparte.
  *
  * Modelo de cada lista:
  *   - FIJADOS: filas activas de `portal_promoted_products` (las eligió el
@@ -476,9 +477,10 @@ export async function loadPromocionLists(zoneSlug: string, hoods: string[], cap 
  * excluyendo los que ya están en "Ofertas del día" (`featured_today`) y los
  * verticales de servicio, ordenados por pedidos de 30 días del comercio y
  * diversificados 1 por comercio (`src/app/page.tsx`). Acá se replica tal
- * cual —misma query, mismos filtros, mismo score, mismo picker— para que
- * /promocion muestre lo mismo que la home. La diferencia esperada son solo
- * los fijados del admin (arriba) y los excluidos (afuera).
+ * cual -misma query, mismos filtros, mismo score, mismo picker- para que
+ * la lista del panel y la tarjeta compartida muestren lo mismo que la
+ * sección de la home. La diferencia esperada son solo los fijados del admin
+ * (arriba) y los excluidos (afuera).
  */
 async function homeRecomendados(
   hoods: string[],

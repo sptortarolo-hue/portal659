@@ -1,32 +1,33 @@
 /**
- * Verificación de la Promoción del barrio (panel admin + /promocion +
- * tarjetas og de WhatsApp). Corre con: node scripts/check-admin-promocion.mjs
+ * Verificación de la Promoción del barrio (panel admin + home + tarjetas og
+ * de WhatsApp). Corre con: node scripts/check-admin-promocion.mjs
  *
  * Invariantes:
  *   1. Los tres `kind` son los mismos en el CHECK de la migración, en la
- *      lib y en la página pública (no se pueden desincronizar en silencio).
+ *      lib y en la home (no se pueden desincronizar en silencio).
  *   2. El deep-link del producto es el que ya usa la home (?menu=1&oferta=).
  *   3. Los textos de WhatsApp llevan link, precio y comercio; la lista
- *      linkea a /promocion con el ancla de la sección.
+ *      linkea a la HOME (?p=<kind>#ancla), no a una página aparte.
  *   4. La huella cambia cuando cambia la selección (cache-bust de la card).
  *   5. La API exige admin en los 4 verbos, valida producto disponible +
  *      comercio público + catálogo público, y respeta el tope por lista.
  *   6. Tolerancia a migración sin aplicar: 503 nombrando el archivo.
- *   7. El panel muestra la MISMA tarjeta que la página (OfferCard preview).
+ *   7. El panel muestra la MISMA tarjeta que la home (OfferCard preview).
  *   8. Las rutas og existen, están cableadas en next.config y nunca
  *      devuelven una tarjeta en blanco (fallback).
- *   9. /promocion gatea publicidad/disponibilidad de cada producto y da
- *      404 cuando no hay nada activo.
+ *   9. La home publica cada lista en SU sección y /promocion ya no existe
+ *      como página (redirige permanente a "/", fuera del sitemap).
  */
 import { readFileSync } from "node:fs";
 import {
-  KIND_ANCHORS,
+  KIND_HOME_ANCHORS,
   KIND_LABELS,
   PROMO_CAP,
   PROMO_KINDS,
   isPromoKind,
   promotedProductHref,
   promocionContentHash,
+  promoShareHref,
 } from "../src/lib/promocion.ts";
 import { promotedItemText, promotedRailText } from "../src/lib/promocion-share.ts";
 
@@ -53,6 +54,10 @@ const sidebar = read("src/components/admin/admin-sidebar.tsx");
 const bottomNav = read("src/components/admin/admin-bottom-nav.tsx");
 const nextConfig = read("next.config.ts");
 const sitemap = read("src/app/sitemap.ts");
+const home = read("src/app/page.tsx");
+// La sección "La oferta del día" (ancla #ofertas) vive en su propio
+// componente client, no en el archivo de la home.
+const homeSections = home + read("src/components/home/split-offers.tsx");
 
 // --- 1. kinds consistentes en todos lados ---
 check("migración existe y crea la tabla", /CREATE TABLE IF NOT EXISTS portal_promoted_products/.test(migration));
@@ -122,7 +127,10 @@ const railText = promotedRailText({
   siteUrl: "https://www.portal659.com.ar",
   zoneName: "Sicardi y Garibaldi",
 });
-check("texto de lista linkea /promocion#ancla", railText.includes("/promocion#recomendados"), railText);
+// El link compartido apunta a la HOME con el ancla de la sección: los tres
+  // listados ya viven ahí (ver src/app/page.tsx), /promocion se jubiló.
+  check("texto de lista linkea la home (/?p=#ancla)", railText.includes("/?p=recomendado#recomendados"), railText);
+  check("link compartido de cada lista", PROMO_KINDS.every((k) => promoShareHref(k) === `/?p=${k}#${KIND_HOME_ANCHORS[k]}`), PROMO_KINDS.map((k) => promoShareHref(k)));
 check("texto de lista recorta a `limit`", !railText.includes("Producto 8") && railText.includes("y 2 más"), railText);
 
 // --- 4. huella (cache-bust) ---
@@ -219,13 +227,32 @@ check("motor: recomendados automáticos (surtido 1 por comercio)", motor.include
 check("motor: fila inactiva = excluido", /excludedByKind/.test(motor));
 check("motor: tope por lista", motor.includes("PROMO_CAP"));
 check("motor tolera migración sin aplicar", /catch \{[\s\S]*?rows = \[\]/.test(motor));
-check("/promocion usa el motor compartido", publicPage.includes("loadPromocionLists"));
-check("/promocion da 404 vacía", publicPage.includes("notFound()"));
-check("/promocion usa las anclas", publicPage.includes("KIND_ANCHORS[kind]"));
-check("/promocion arma og:image versionada", publicPage.includes("promocionContentHash") && publicPage.includes("/og/promocion.jpg"));
-check("/promocion canonical", publicPage.includes('canonical: "/promocion"'));
-check("og promocion usa el motor compartido", promocionOg.includes("loadPromocionLists"));
-check("sitemap condicional de /promocion", sitemap.includes("portal_promoted_products") && sitemap.includes("/promocion"));
+// /promocion ya NO es una página: redirige permanente a "/" (los links ya
+  // compartidos no se rompen) y no se indexa.
+  check("/promocion redirige a la home", /permanentRedirect\("\/"\)/.test(publicPage));
+  check("/promocion no consulta nada", !/queryMany|loadPromocionLists/.test(publicPage));
+
+  // --- 9b. la home es el destino: anclas + og:image por lista ---
+  // Cada lista vive en una sección concreta de la home: si ese id desaparece
+  // o cambia, el link compartido deja de scrollear y el que recibe aterriza
+  // en cualquier lado (bug silencioso: nadie se daría cuenta desde el panel).
+  for (const k of PROMO_KINDS) {
+    check(`home tiene el ancla #${KIND_HOME_ANCHORS[k]}`, new RegExp(`id="${KIND_HOME_ANCHORS[k]}"`).test(homeSections), KIND_HOME_ANCHORS[k]);
+  }
+  check("home declara generateMetadata", /export async function generateMetadata/.test(home));
+  check("home lee el ?p del link compartido", /searchParams/.test(home) && /isPromoKind\(sp\?\.p\)/.test(home));
+  // La variante declara la tarjeta de la lista; el canonical sigue siendo
+  // SIEMPRE "/" (si no, Google indexa /?p=... como contenido duplicado).
+  check("home: og:image de la lista en la variante", home.includes("/og/promocion.jpg") && home.includes("promocionContentHash"));
+  const metaCanonical = [...home.matchAll(/alternates: \{ canonical: "([^"]+)" \}/g)].map((m) => m[1]);
+  check("home: canonical SIEMPRE /", metaCanonical.length === 2 && metaCanonical.every((c) => c === "/"), metaCanonical);
+  check("og promocion usa el motor compartido", promocionOg.includes("loadPromocionLists"));
+  // La promo no publica página propia: nada de /promocion en el sitemap
+  // (una URL de redirección en el sitemap es ruido para Google).
+  // La promo no publica página propia: nada de /promocion en el sitemap
+  // (una URL de redirección en el sitemap es ruido para Google). El regex
+  // busca la URL armada, no la mención en los comentarios.
+  check("sitemap NO incluye /promocion", !/\$\{base\}\/promocion/.test(sitemap) && !/promoRoutes/.test(sitemap));
 
 // --- 10. panel: automáticas + fijar/quitar + mobile ---
 check("panel muestra fijados y automáticos", page.includes("card.auto") && page.includes("lists"));
@@ -241,6 +268,10 @@ check("PATCH habla camelCase", /body\.shareText !== undefined/.test(api) && /bod
 check("panel guarda edición en camelCase", page.includes("shareText: editForm.share_text") && page.includes("imageUrl: editForm.image_url"));
 // Un solo lugar arma los textos de WhatsApp (anti-deriva).
 check("panel reusa los textos compartidos", page.includes("promotedItemText") && page.includes("promotedRailText"));
+  // Con /promocion jubilado, el panel no puede ofrecer "ver la página": lo
+  // que abre es el link compartido (home + sección) para ver dónde aterriza.
+  check("panel no linkea /promocion", !page.includes('href="/promocion"'));
+  check("panel linkea el destino compartido", page.includes("promoShareHref(bestKindForLink)"));
 
 // --- 10. micrositio: preview por producto ---
 check("tienda lee ?oferta", tienda.includes("oferta"));

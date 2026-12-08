@@ -6,12 +6,13 @@
  * Dos niveles:
  *  - por producto: link al deep-link del micrositio (la preview la abre la
  *    tarjeta og de producto, /og/producto/<id>.jpg);
- *  - por lista: link a /promocion con el ancla de la sección (la preview la
- *    abre la tarjeta compuesta, /og/promocion.jpg).
+ *  - por lista: link a la HOME con el ancla de la sección (la preview la
+ *    abre la tarjeta compuesta, /og/promocion.jpg, que la home declara
+ *    como og:image de la variante ?p=<lista>). /promocion se jubiló.
  */
 
 import {
-  KIND_ANCHORS,
+  KIND_HOME_ANCHORS,
   KIND_LABELS,
   KIND_SHORT,
   promotedProductHref,
@@ -76,7 +77,7 @@ export function promotedRailText(opts: {
   if (items.length > list.length) lines.push(`• y ${items.length - list.length} más…`);
   lines.push(
     "",
-    `Ver todo acá: ${url}/promocion#${KIND_ANCHORS[kind]}`,
+    `Ver todo acá: ${url}/?p=${kind}#${KIND_HOME_ANCHORS[kind]}`,
     "",
     "Pedí directo a los comercios del barrio — 0% comisión."
   );

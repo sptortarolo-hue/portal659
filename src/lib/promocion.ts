@@ -30,12 +30,38 @@ export const KIND_SHORT: Record<PromoKind, string> = {
   recomendado: "Recomendado del barrio",
 };
 
-/** Ancla en /promocion (el link compartido apunta a la sección). */
+/** Ancla histórica de /promocion (la página quedó como redirect). */
 export const KIND_ANCHORS: Record<PromoKind, string> = {
   destacado: "destacados",
   mas_vendido: "mas-vendidos",
   recomendado: "recomendados",
 };
+
+/**
+ * Ancla de la HOME donde vive cada lista. /promocion se jubiló: los tres
+ * listados ya están en la home, así que el link compartido aterriza ahí y
+ * hace scroll a la sección en vez de abrir una página aparte con las mismas
+ * tarjetas.
+ *   - destacado    → #ofertas      "La oferta de hoy" (productos + servicios)
+ *   - mas_vendido  → #populares    "Lo más pedido del barrio"
+ *   - recomendado  → #recomendados "Productos recomendados"
+ * El check script verifica que estos ids existan en src/app/page.tsx.
+ */
+export const KIND_HOME_ANCHORS: Record<PromoKind, string> = {
+  destacado: "ofertas",
+  mas_vendido: "populares",
+  recomendado: "recomendados",
+};
+
+/**
+ * Link compartible de una lista: la home con la sección como ancla. El
+ * `?p=` es lo que lee WhatsApp para armar la preview (la tarjeta og de la
+ * lista la declara la home para esa variante); el `#` es lo que hace
+ * scroll al abrir.
+ */
+export function promoShareHref(kind: PromoKind): string {
+  return `/?p=${kind}#${KIND_HOME_ANCHORS[kind]}`;
+}
 
 export function isPromoKind(v: unknown): v is PromoKind {
   return typeof v === "string" && (PROMO_KINDS as readonly string[]).includes(v);

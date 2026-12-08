@@ -14,8 +14,11 @@ import { SplitOffersSection, type FeaturedOfferItem } from "@/components/home/sp
 import { fetchRankStats, pickDiverseByGroup, rankVendors } from "@/lib/ranking";
 import { ArrowRight, CalendarDays, ChevronDown, Compass, Flame, LayoutGrid, MapPin, Newspaper, PackageSearch, Sparkles, TrendingUp } from "lucide-react";
 import { itemListJsonLd, organizationJsonLd, websiteJsonLd } from "@/lib/json-ld";
+import { loadPromocionLists } from "@/lib/promocion-server";
+import { KIND_SHORT, isPromoKind, promocionContentHash, type PromoKind } from "@/lib/promocion";
 import { Section } from "@/components/public/section";
 import { OfferCard } from "@/components/offers/offer-card";
+import type { Metadata } from "next";
 import type { Vendor, Plan, Product } from "@/types/database";
 
 // Datos del comercio que trae el JOIN de ofertas/servicios destacados. Incluye
@@ -42,14 +45,73 @@ type FeaturedService = {
 
 export const dynamic = "force-dynamic";
 
-// Zona activa única (Sicardi y Garibaldi): el título menciona el barrio
-// explícito porque es la búsqueda objetivo ("comercios/kioscos en Sicardi").
-export const metadata = {
-  title: "Portal 659 — Comercios, kioscos y delivery en Sicardi y Garibaldi",
-  description:
-    "Comercios de Sicardi y Garibaldi (La Plata) en una sola pantalla: kioscos, almacenes, gastronomía, moda y servicios. Pedí online o por WhatsApp directo, 0% comisión. Ofertas de hoy e info del barrio.",
-  alternates: { canonical: "/" },
-};
+/**
+ * SEO de la home. El tráfico normal usa el título/description de siempre
+ * (canonical "/").
+ *
+ * La variante `?p=<lista>` es el link que comparte el admin por WhatsApp
+ * desde /admin/promocion: abre la TARJETA OG de esa lista (/og/promocion.jpg)
+ * pero aterriza en la home con scroll a la sección, porque los tres listados
+ * ya viven acá — /promocion se jubiló. El canonical sigue siendo SIEMPRE
+ * "/" (Google no ve contenido duplicado) y las variantes no entran al
+ * sitemap ni se linkean desde adentro.
+ */
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{ p?: string }>;
+}): Promise<Metadata> {
+  const zone = await getZone();
+  const sp = await searchParams;
+  const promo = isPromoKind(sp?.p) ? (sp.p as PromoKind) : null;
+
+  // Zona activa única (Sicardi y Garibaldi): el título menciona el barrio
+  // explícito porque es la búsqueda objetivo ("comercios/kioscos en Sicardi").
+  if (!promo) {
+    return {
+      title: "Portal 659 — Comercios, kioscos y delivery en Sicardi y Garibaldi",
+      description:
+        "Comercios de Sicardi y Garibaldi (La Plata) en una sola pantalla: kioscos, almacenes, gastronomía, moda y servicios. Pedí online o por WhatsApp directo, 0% comisión. Ofertas de hoy e info del barrio.",
+      alternates: { canonical: "/" },
+    };
+  }
+
+  // La tarjeta se versiona por huella de la lista: WhatsApp cachea la
+  // preview POR URL, así que si cambia el contenido cambia el `?v=` y el
+  // que recibe ve la nueva. El costo lo paga solo la variante.
+  const { lists } = await loadPromocionLists(zone.slug, zone.neighborhoods).catch(() => ({
+    zone: zone.slug,
+    rows: [],
+    lists: null,
+  }));
+  const items = lists?.[promo] ?? [];
+  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://www.portal659.com.ar").replace(/\/$/, "");
+  const version = promocionContentHash(items.map((c) => ({ id: c.key })));
+  const title = `${KIND_SHORT[promo]} en ${zone.name} | Portal 659`;
+  const description = items.length
+    ? `${items.length} productos elegidos en ${zone.name}: lo que más piden los vecinos y lo que recomendamos de cada comercio. Pedí directo por WhatsApp — 0% comisión.`
+    : `Los productos que eligen y más piden los vecinos en ${zone.name}. Pedí directo al comercio por WhatsApp o delivery — 0% comisión.`;
+  const ogImage = `${siteUrl}/og/promocion.jpg?tipo=${promo}&zona=${encodeURIComponent(zone.slug)}&v=${version}`;
+
+  return {
+    title,
+    description,
+    alternates: { canonical: "/" },
+    openGraph: {
+      title,
+      description,
+      url: `${siteUrl}/?p=${promo}`,
+      images: [{ url: ogImage, width: 1200, height: 630 }],
+      type: "website",
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: [ogImage],
+    },
+  };
+}
 
 export default async function HomePage() {
   const zone = await getZone();

@@ -468,7 +468,11 @@ async function homeRecomendados(
   const rows = await queryMany<CandidateRow>(
     `${CANDIDATE_SELECT}
       WHERE p.neighborhood = ANY($1) AND p.available = true AND v.visibility = 'public'
-        AND (COALESCE(to_jsonb(v)->>'carta_visibility', 'public') = 'public' OR p.featured_today = true)`,
+        AND (COALESCE(to_jsonb(v)->>'carta_visibility', 'public') = 'public' OR p.featured_today = true)
+      // MISMISMO orden que la home: sin esto, dos productos del mismo comercio
+      // (mismo score) se eligen distintos segun el orden que devuelva
+      // Postgres, y la lista deja de ser "la misma de la home".
+      ORDER BY p.featured_today DESC, p.created_at DESC`,
     [hoods]
   ).catch(() => [] as CandidateRow[]);
 

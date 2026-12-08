@@ -209,6 +209,7 @@ check("motor: destacados pagina el pool", /candidatePool\(hoods, plans, \{ need:
 check("motor: recomendados = replica de la home", /async function homeRecomendados/.test(motor));
 check("motor: recomendados usa la replica", /const cands = await homeRecomendados\(hoods, plans, \{ limit: room, skipIds: skip \}\)/.test(motor));
 check("motor: recomendados SIN top-up (no diverge de la home)", !/Top-up/.test(motor));
+check("motor: replica ordena igual que la home", /ORDER BY p\.featured_today DESC, p\.created_at DESC/.test(motor));
 check("motor: replica sin LIMIT (como la home)", /WHERE p\.neighborhood = ANY\(\$1\) AND p\.available = true/.test(motor));
 check("motor: replica excluye oferta del dia y servicio", /c\.product\.featured_today !== true &&[\s\S]{0,80}c\.vendor\.vertical !== "servicio"/.test(motor));
 check("motor: replica score = ventas 30d (como la home)", /score: stats\[c\.vendor\.id\]\?\.orders30d \?\? 0/.test(motor));

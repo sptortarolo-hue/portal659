@@ -487,13 +487,18 @@ async function homeRecomendados(
 ): Promise<Candidate[]> {
   // Sin LIMIT: el home lee TODOS los productos de la zona. Un pool
   // "recortado" es justo lo que dejaba la lista vacía.
+  // MISMISMO orden que la home (ORDER BY featured_today DESC, created_at
+  // DESC): sin esto, dos productos del mismo comercio —que tienen el mismo
+  // score, porque el score es por comercio— salen en el orden que devuelva
+  // Postgres y se eligen OTROS productos de ese comercio.
+  //
+  // OJO: el comentario va ACA afuera, NUNCA dentro del string del SQL: un
+  // `// ...` dentro de la query la hace inválida, Postgres la rechaza y el
+  // `.catch` de abajo devolvía vacío → la lista entera en 0.
   const rows = await queryMany<CandidateRow>(
     `${CANDIDATE_SELECT}
       WHERE p.neighborhood = ANY($1) AND p.available = true AND v.visibility = 'public'
         AND (COALESCE(to_jsonb(v)->>'carta_visibility', 'public') = 'public' OR p.featured_today = true)
-      // MISMISMO orden que la home: sin esto, dos productos del mismo comercio
-      // (mismo score) se eligen distintos segun el orden que devuelva
-      // Postgres, y la lista deja de ser "la misma de la home".
       ORDER BY p.featured_today DESC, p.created_at DESC`,
     [hoods]
   ).catch(() => [] as CandidateRow[]);

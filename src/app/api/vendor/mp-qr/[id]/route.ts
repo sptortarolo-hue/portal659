@@ -32,6 +32,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     expires_at: string | null;
     order_id: string | null;
     mp_order_id: string | null;
+    external_reference?: string | null;
     vendor_id: string;
     is_direct: boolean | null;
     booking_id?: string | null;
@@ -39,19 +40,19 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   try {
     row = (await queryOne<{
       id: string; status: string; amount: number; paid_at: string | null; expires_at: string | null;
-      order_id: string | null; mp_order_id: string | null; vendor_id: string; is_direct: boolean | null;
+      order_id: string | null; mp_order_id: string | null; external_reference: string | null; vendor_id: string; is_direct: boolean | null;
       booking_id?: string | null;
     }>(
-      `SELECT id, status, amount, paid_at, expires_at, order_id, mp_order_id, vendor_id, is_direct, booking_id
+      `SELECT id, status, amount, paid_at, expires_at, order_id, mp_order_id, external_reference, vendor_id, is_direct, booking_id
        FROM mp_qr_orders WHERE id = $1 AND vendor_id = $2 LIMIT 1`,
       [id, vendorId]
     )) ?? null;
   } catch {
     row = (await queryOne<{
       id: string; status: string; amount: number; paid_at: string | null; expires_at: string | null;
-      order_id: string | null; mp_order_id: string | null; vendor_id: string; is_direct: boolean | null;
+      order_id: string | null; mp_order_id: string | null; external_reference: string | null; vendor_id: string; is_direct: boolean | null;
     }>(
-      `SELECT id, status, amount, paid_at, expires_at, order_id, mp_order_id, vendor_id, is_direct
+      `SELECT id, status, amount, paid_at, expires_at, order_id, mp_order_id, external_reference, vendor_id, is_direct
        FROM mp_qr_orders WHERE id = $1 AND vendor_id = $2 LIMIT 1`,
       [id, vendorId]
     )) ?? null;
@@ -62,10 +63,20 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   }
 
   const markPaid = async (paymentId: string | null) => {
-    await queryOne(
-      `UPDATE mp_qr_orders SET status = 'paid', paid_at = now(), updated_at = now() WHERE id = $1`,
-      [id]
-    );
+    // Tolerante a una tabla creada sin `updated_at` (migración vieja): sin
+    // fallback, el primer UPDATE lanzaba y la acreditación entera se perdía
+    // en silencio en cada poll (la pantalla quedaba "esperando" para siempre).
+    try {
+      await queryOne(
+        `UPDATE mp_qr_orders SET status = 'paid', payment_id = $1, paid_at = now(), updated_at = now() WHERE id = $2`,
+        [paymentId, id]
+      );
+    } catch {
+      await queryOne(
+        `UPDATE mp_qr_orders SET status = 'paid', payment_id = $1, paid_at = now() WHERE id = $2`,
+        [paymentId, id]
+      );
+    }
     // Seña del turno (QR generado desde el alta manual de turno).
     if (row?.booking_id) {
       try {
@@ -145,15 +156,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     return NextResponse.json(row);
   }
 
-  // Expirar si pasó el tiempo (solo si no es preview).
-  if (!isPreview && row.status === "pending" && row.expires_at && new Date(row.expires_at) < new Date()) {
-    await queryOne(`UPDATE mp_qr_orders SET status = 'expired', updated_at = now() WHERE id = $1`, [id]);
-    row.status = "expired";
-    return NextResponse.json(row);
-  }
-
-  // Polling activo: si sigue pendiente, consultar a MP el estado real.
-  if (!isPreview && row.status === "pending" && row.mp_order_id) {
+  // Polling activo ANTES de expirar: si el cliente pagó, acreditamos aunque
+  // haya pasado la expiración local (10 min): la orden/preferencia en MP puede
+  // seguir vigente. Sin esto, un pago tardío quedaba "vencido" acá.
+  if (!isPreview && row.status === "pending") {
     try {
       const vendor = await queryOne<any>(
         `SELECT * FROM vendors WHERE id = $1 LIMIT 1`,
@@ -161,23 +167,53 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       );
       if (vendor) {
         const token = await getVendorMpToken(vendor);
-        if (token) {
+        if (token && row.mp_order_id) {
+          // QR por Orders API (EMVCo): estado de la orden en MP.
           const res = await fetch(`https://api.mercadopago.com/v1/orders/${row.mp_order_id}`, {
             headers: { Authorization: `Bearer ${token}` },
           });
           const order = await res.json().catch(() => null);
           console.log(`[mp-qr poll] order=${row.mp_order_id} status=${order?.status} ext=${order?.external_reference}`);
-          if (order?.status === "processed") {
+          const txPayments = (order?.transactions?.payments || []) as Array<{ status?: string }>;
+          const paidByTx = txPayments.some((t) => t?.status === "processed" || t?.status === "approved");
+          if (order?.status === "processed" || order?.status_detail === "accredited" || paidByTx) {
             await markPaid(row.mp_order_id);
           } else if (order?.status === "canceled" || order?.status === "expired") {
-            await queryOne(`UPDATE mp_qr_orders SET status = 'expired', updated_at = now() WHERE id = $1`, [id]);
+            await queryOne(`UPDATE mp_qr_orders SET status = 'expired', updated_at = now() WHERE id = $1`, [id]).catch(() =>
+              queryOne(`UPDATE mp_qr_orders SET status = 'expired' WHERE id = $1`, [id])
+            );
             row.status = "expired";
           }
+        } else if (token && row.external_reference) {
+          // QR por preferencia (fallback de la Orders API): mp_order_id queda
+          // null, así que antes el polling NUNCA consultaba a MP y la
+          // acreditación dependía solo del webhook (que puede no llegar:
+          // el evento orders/payment no siempre está habilitado). Buscamos
+          // el pago aprobado por external_reference.
+          const res = await fetch(
+            `https://api.mercadopago.com/v1/payments/search?external_reference=${encodeURIComponent(row.external_reference)}&sort=date_desc&criteria=desc&limit=5`,
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+          const data = await res.json().catch(() => null);
+          const found = ((data?.results || []) as Array<{ id?: unknown; status?: string }>).find((p) => p?.status === "approved");
+          console.log(`[mp-qr poll] preference ext=${row.external_reference} found=${found ? String(found.id) : "none"}`);
+          if (found?.id != null) await markPaid(String(found.id));
+        } else if (!token) {
+          console.warn("[mp-qr poll] sin token MP válido vendor=", vendorId);
         }
       }
     } catch (e) {
       console.warn("[mp-qr poll] error:", (e as any)?.message);
     }
+  }
+
+  // Expirar si pasó el tiempo y sigue pendiente tras chequear MP.
+  if (!isPreview && row.status === "pending" && row.expires_at && new Date(row.expires_at) < new Date()) {
+    await queryOne(`UPDATE mp_qr_orders SET status = 'expired', updated_at = now() WHERE id = $1`, [id]).catch(() =>
+      queryOne(`UPDATE mp_qr_orders SET status = 'expired' WHERE id = $1`, [id])
+    );
+    row.status = "expired";
+    return NextResponse.json(row);
   }
 
   return NextResponse.json(row);

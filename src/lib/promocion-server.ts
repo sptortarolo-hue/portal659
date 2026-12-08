@@ -138,6 +138,10 @@ function isPublishable(
   if (!p.available) return false;
   const isPublicListing = v.visibility === "public" || (v.visibility == null && v.visible !== false);
   if (!isPublicListing) return false;
+  // OJO: se pasa el `visible` REAL (no true). `resolveVendorPlan` tiene una
+  // rama de preview (visible === false -> catalogPublic true) que la home
+  // si toma: con `visible: true` hardcodeado quedaban afuera comercios como
+  // la pollajeria y el listado no era el mismo que el de la home.
   return catalogPublicFor(
     {
       vertical: v.vertical as any,
@@ -145,7 +149,7 @@ function isPublishable(
       plan_status: v.plan_status as any,
       plan_expires_at: v.plan_expires_at,
       trial_ends_at: v.trial_ends_at,
-      visible: true,
+      visible: v.visible ?? null,
     },
     plans
   );

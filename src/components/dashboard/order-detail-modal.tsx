@@ -366,6 +366,14 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
   const isCompleted = order.status === "completed";
   const isTerminal = isCancelled || isCompleted;
   const canModify = order.status === "new" && !isTerminal;
+  // Entregado con transferencia aún no acreditada: el servidor acepta el PATCH
+  // de pago en estado final, pero el bloque de acciones ya no se renderiza.
+  // Dejamos la confirmación disponible también acá (cancelados nunca).
+  const canMarkPaidWhenDone =
+    isCompleted &&
+    order.payment_method === "transferencia" &&
+    order.channel === "app" &&
+    order.payment_status !== "paid";
   const STEP_ORDER = flowSteps(isRetail);
   const statusIdx = STEP_ORDER.indexOf(order.status as OrderStatus);
   // Pedido solo-tarjetas: de aceptado va directo a listo (nada que empaquetar).
@@ -1424,6 +1432,25 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
               fallbackPhone={String(order.customer_phone || "")}
               onClose={() => setSendModal(null)}
             />
+          )}
+
+          {/* Entregado pero con la transferencia todavía no acreditada: el
+              resto de las acciones ya no se muestran en estado final, así que
+              dejamos acá la confirmación del pago. */}
+          {canMarkPaidWhenDone && !editing && onMarkPaid && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2">
+              <p className="min-w-0 flex-1 text-xs font-semibold text-amber-800">
+                🕐 Entregado · pago por transferencia pendiente
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="border-green-300 bg-green-50 text-green-700 hover:bg-green-100"
+                onClick={() => onMarkPaid(order.id)}
+              >
+                ✓ Marcar como pagado
+              </Button>
+            </div>
           )}
 
           {/* Actions */}

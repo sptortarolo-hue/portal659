@@ -1569,9 +1569,13 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   // Monto manual ("Varios"): línea sin producto ni stock, fuera de estadísticas.
   const [manualName, setManualName] = useState("");
   const [manualPrice, setManualPrice] = useState("");
-  // Enter en el $ que agregó la línea: un segundo Enter pegado (≤500 ms, mismo
-  // plazo que el Enter×2 general) cobra la venta. Escribir en el $ lo desarma.
+  // Enter en el $ que agregó la línea: el foco vuelve al buscador (escanear) y
+  // un segundo Enter pegado (≤500 ms, mismo plazo que el Enter×2 general)
+  // cobra la venta. Escribir en el $ o en el buscador lo desarma; F4 también
+  // (cada F4 arranca un ciclo nuevo). El seq firma cada línea manual: cada
+  // carga es una línea nueva (nunca se fusionan dos montos "Varios").
   const lastManualEnterRef = useRef(0);
+  const manualSeqRef = useRef(0);
   // Borrador de venta (24h): sobrevive a recargas del SO/crash/deploy.
   const [restored, setRestored] = useState(false);
   const draftReady = useRef(false);
@@ -1667,16 +1671,17 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       setMsg("Ingresá un monto mayor a $0");
       return false;
     }
-    const key = lineKey(`manual:${name}`, undefined, undefined);
-    setItems((prev) => {
-      const found = prev.find((i) => lineKey(i.product_id, i.variant_id, i.modifiers, i._sig) === key);
-      if (found) return prev.map((i) => (i === found ? { ...i, qty: i.qty + 1 } : i));
-      return [...prev, {
-        product_id: `manual:${name}`, name, price, qty: 1,
-        requires_prep: false, modifiers: undefined,
-        hasPromo: false, cashExcluded: false, manual: true,
-      }];
-    });
+    // Cada carga es una línea NUEVA en los ítems (F4 + Enter otra vez = otra
+    // línea, aunque el monto se repita): nunca se fusiona con la anterior —
+    // fusionar por nombre pisaba el precio cuando el segundo monto difería.
+    // El _sig único mantiene la identidad de línea (steppers, quitar, foco).
+    const seq = ++manualSeqRef.current;
+    setItems((prev) => [...prev, {
+      product_id: `manual:${name}`, name, price, qty: 1,
+      requires_prep: false, modifiers: undefined,
+      hasPromo: false, cashExcluded: false, manual: true,
+      _sig: `manual-${Date.now()}-${seq}`,
+    }]);
     setManualName("");
     setManualPrice("");
     setMsg("");
@@ -2011,7 +2016,8 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   // ── Atajos del teclado (Mostrador) ────────────────────────────────────
   // Redefinidos por el pedido del comercio:
   //   F2 = consultar precio · F3 = descuento · F4 = monto manual (cursor en el $)
-  //   Enter en el $ = agregar el monto a los ítems · Enter×2 en el $ = cobrar
+  //   Enter en el $ = agregar el monto a los ítems y volver el cursor al buscador
+  //   Enter×2 (el 2º ya en el buscador, vacío) = cobrar · F4 otra vez = otro monto
   //   Supr = quitar el último ítem agregado · F8 = con comprobante fiscal
   //   F9 ×2 = restablecer la venta en curso
   // Se conservan: Enter del lector, Enter×2 para cobrar directa, Espacio para
@@ -2077,13 +2083,16 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         return;
       }
 
-      // F4: cursor en el $ del monto manual ("Varios"). Si el panel está
-      // cerrado lo abre; si ya está abierto (en POS arranca abierto) solo
-      // enfoca el precio — un toggle ahí lo cerraría en vez de dejarlo
-      // listo para escribir el monto.
+      // F4: cursor en el $ del monto manual ("Varios") para cargar OTRA línea.
+      // Si el panel está cerrado lo abre; si ya está abierto (en POS arranca
+      // abierto, o quedó abierto tras agregar y volver el foco al buscador)
+      // solo enfoca el precio — un toggle ahí lo cerraría en vez de dejarlo
+      // listo para escribir el monto. Cada F4 desarma el doble Enter: el
+      // ciclo arranca de cero (monto + Enter, y recién ahí Enter×2 cobra).
       if (key === "F4") {
         e.preventDefault();
         if (posOverlayOpen) return;
+        lastManualEnterRef.current = 0;
         if (!manualOpen) setManualOpen(true);
         requestAnimationFrame(() => manualPriceRef.current?.focus());
         return;
@@ -2828,8 +2837,31 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             ref={searchRef}
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              // Tipear un código desarma el doble Enter del monto manual.
+              if (e.target.value.trim()) lastManualEnterRef.current = 0;
+            }}
             onKeyDown={(e) => {
+              // Doble Enter para cobrar tras un monto manual: el Enter del $
+              // agregó la línea y devolvió el foco acá; este segundo Enter
+              // pegado (buscador vacío) cobra en vez de resolver un código.
+              // Con código escrito no aplica: gana el escaneo/búsqueda.
+              if (
+                e.key === "Enter" &&
+                !e.repeat &&
+                !e.nativeEvent.isComposing &&
+                !query.trim() &&
+                Date.now() - lastManualEnterRef.current <= 500
+              ) {
+                e.preventDefault();
+                lastManualEnterRef.current = 0;
+                const st = chargeStateRef.current;
+                if (st.hasItems && !st.saving && !st.blocked && !paymentBlocked) {
+                  chargeFnRef.current(true);
+                }
+                return;
+              }
               // POS + resultados por nombre: ↑/↓/Enter/Esc operan sobre la lista.
               // Un código "duro" (SKU / etiqueta) tiene prioridad y agrega directo.
               if (posMode && query.trim() && posSearchRows.length > 0 && !isExactCodeQuery(query)) {
@@ -3590,16 +3622,20 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                               return;
                             }
                             // Enter con monto: agrega la línea a los ítems de
-                            // la compra y deja el cursor en el $ para la próxima.
+                            // la compra y el cursor VUELVE al buscador para
+                            // seguir escaneando códigos; F4 lo trae de nuevo
+                            // al $ para cargar otro monto (otra línea nueva).
                             // Enter en vacío: sigue mostrando el aviso de monto,
                             // pero arma el doble Enter si ya hay ítems (mismo
                             // patrón que el Enter×2 general).
-                            if (addManualLine()) lastManualEnterRef.current = Date.now();
-                            else if (chargeStateRef.current.hasItems) lastManualEnterRef.current = Date.now();
+                            if (addManualLine()) {
+                              lastManualEnterRef.current = Date.now();
+                              searchRef.current?.focus();
+                            } else if (chargeStateRef.current.hasItems) lastManualEnterRef.current = Date.now();
                           }}
                           placeholder="$"
                           aria-label="Monto manual ($)"
-                          title="Enter: agregar · Enter ×2: cobrar"
+                          title="Enter: agregar y volver a escanear · Enter ×2: cobrar"
                           className="w-20 h-8 px-2 text-xs rounded-lg border border-input bg-background"
                         />
                         <button

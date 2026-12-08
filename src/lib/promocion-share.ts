@@ -16,6 +16,7 @@ import {
   KIND_LABELS,
   KIND_SHORT,
   promotedProductHref,
+  promoHashtags,
   type PromoKind,
   type PromotedItem,
 } from "./promocion.ts";
@@ -87,4 +88,48 @@ export function promotedRailText(opts: {
 /** Título corto compartido por las tarjetas og y los botones. */
 export function kindShareTitle(kind: PromoKind): string {
   return KIND_SHORT[kind];
+}
+
+/**
+ * Caption para redes (Instagram / Facebook): mismo contenido que el texto de
+ * WhatsApp pero SIN markdown (`*negrita*` no se renderiza afuera de
+ * WhatsApp) y con hashtags de la zona. El link va igual: en Instagram no es
+ * cliqueable, pero se copia y queda para el bio/Historias con link.
+ */
+
+/** Caption de UN producto para redes. */
+export function promotedItemCaption(opts: {
+  item: PromotedItem;
+  siteUrl: string;
+  zoneName?: string;
+}): string {
+  const { item, siteUrl, zoneName } = opts;
+  const url = siteUrl.replace(/\/$/, "");
+  const hood = zoneName ? ` en ${zoneName}` : "";
+  return [
+    `🛍️ ${item.product.name} — ${priceLine(item)}`,
+    `🏪 ${item.vendor.store_name}${hood}`,
+    "",
+    `Mirá el producto: ${url}${promotedProductHref(item.vendor.slug, item.product.id)}`,
+    "",
+    promoHashtags(zoneName),
+  ].join("\n");
+}
+
+/** Caption de una LISTA entera para redes (máx `limit` productos). */
+export function promotedRailCaption(opts: {
+  kind: PromoKind;
+  items: PromotedItem[];
+  siteUrl: string;
+  zoneName?: string;
+  limit?: number;
+}): string {
+  const { kind, items, siteUrl, zoneName, limit = 8 } = opts;
+  const url = siteUrl.replace(/\/$/, "");
+  const hood = zoneName ? ` de ${zoneName}` : "";
+  const list = items.slice(0, limit);
+  const lines = [`✨ ${KIND_LABELS[kind]}${hood} en Portal 659`, "", ...list.map((it) => `• ${it.product.name} — ${priceLine(it)} (${it.vendor.store_name})`)];
+  if (items.length > list.length) lines.push(`• y ${items.length - list.length} más…`);
+  lines.push("", `Ver todo: ${url}/?p=${kind}#${KIND_HOME_ANCHORS[kind]}`, "", promoHashtags(zoneName));
+  return lines.join("\n");
 }

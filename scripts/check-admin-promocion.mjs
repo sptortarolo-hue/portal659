@@ -1,6 +1,6 @@
 /**
- * Verificación de la Promoción del barrio (panel admin + home + tarjetas og
- * de WhatsApp). Corre con: node scripts/check-admin-promocion.mjs
+ * Verificación de la Promoción del barrio (panel admin + home + compartir en
+ * WhatsApp e Instagram/redes). Corre con: node scripts/check-admin-promocion.mjs
  *
  * Invariantes:
  *   1. Los tres `kind` son los mismos en el CHECK de la migración, en la
@@ -8,7 +8,11 @@
  *   2. El deep-link del producto es el que ya usa la home (?menu=1&oferta=).
  *   3. Los textos de WhatsApp llevan link, precio y comercio; la lista
  *      linkea a la HOME (?p=<kind>#ancla), no a una página aparte.
+ *   3b. Los captions de Instagram NO llevan markdown (fuera de WhatsApp
+ *       `*negrita*` se ve literal) y sí hashtags de la zona.
  *   4. La huella cambia cuando cambia la selección (cache-bust de la card).
+ *   4b. Compartir en redes: hoja nativa con File si se puede; si no,
+ *       portapapeles + imagen (nunca deja al admin sin camino).
  *   5. La API exige admin en los 4 verbos, valida producto disponible +
  *      comercio público + catálogo público, y respeta el tope por lista.
  *   6. Tolerancia a migración sin aplicar: 503 nombrando el archivo.
@@ -27,9 +31,21 @@ import {
   isPromoKind,
   promotedProductHref,
   promocionContentHash,
+  promoHashtags,
   promoShareHref,
 } from "../src/lib/promocion.ts";
-import { promotedItemText, promotedRailText } from "../src/lib/promocion-share.ts";
+import {
+  promotedItemCaption,
+  promotedItemText,
+  promotedRailCaption,
+  promotedRailText,
+} from "../src/lib/promocion-share.ts";
+import {
+  promoHashtags as socialHashtags,
+  promoListCardUrl,
+  promoProductCardUrl,
+  sharePromoCard,
+} from "../src/lib/promo-social-share.ts";
 
 let failures = 0;
 const check = (name, cond, extra) => {
@@ -55,9 +71,55 @@ const bottomNav = read("src/components/admin/admin-bottom-nav.tsx");
 const nextConfig = read("next.config.ts");
 const sitemap = read("src/app/sitemap.ts");
 const home = read("src/app/page.tsx");
+const social = read("src/lib/promo-social-share.ts");
 // La sección "La oferta del día" (ancla #ofertas) vive en su propio
 // componente client, no en el archivo de la home.
 const homeSections = home + read("src/components/home/split-offers.tsx");
+
+// Muestras reutilizadas por los checks de texto (WhatsApp y redes): UNA
+// fija, así los dos caminos se comparan contra el mismo producto/lista.
+const itemSample = {
+  id: "r1",
+  kind: "destacado",
+  zone: "z",
+  product_id: "p1",
+  vendor_id: "v1",
+  position: 0,
+  active: true,
+  note: null,
+  share_text: null,
+  image_url: null,
+  created_at: "",
+  product: {
+    id: "p1",
+    name: "Empanadas",
+    description: null,
+    price: 900,
+    promo_price: 700,
+    promo_only: null,
+    image_url: null,
+    category: null,
+    unit: null,
+    available: true,
+    featured_today: false,
+  },
+  vendor: { id: "v1", slug: "dona-nely", store_name: "Doña Nely", vertical: "gastronomia", neighborhood: null, visibility: "public", logo_url: null },
+};
+const railSample = Array.from({ length: 10 }).map((_, i) => ({
+  id: `r${i}`,
+  kind: "recomendado",
+  zone: "z",
+  product_id: `p${i}`,
+  vendor_id: "v1",
+  position: i,
+  active: true,
+  note: null,
+  share_text: null,
+  image_url: null,
+  created_at: "",
+  product: { id: `p${i}`, name: `Producto ${i}`, description: null, price: 100, promo_price: null, promo_only: null, image_url: null, category: null, unit: null, available: true, featured_today: false },
+  vendor: { id: "v1", slug: "s", store_name: "S", vertical: "comercio", neighborhood: null, visibility: "public", logo_url: null },
+}));
 
 // --- 1. kinds consistentes en todos lados ---
 check("migración existe y crea la tabla", /CREATE TABLE IF NOT EXISTS portal_promoted_products/.test(migration));
@@ -75,33 +137,7 @@ check("escapa slugs raros", promotedProductHref("a b", "x") === "/tienda/a%20b?m
 // --- 3. textos de WhatsApp ---
 check("isPromoKind", isPromoKind("destacado") && isPromoKind("mas_vendido") && isPromoKind("recomendado") && !isPromoKind("otros"));
 const itemText = promotedItemText({
-  item: {
-    id: "r1",
-    kind: "destacado",
-    zone: "z",
-    product_id: "p1",
-    vendor_id: "v1",
-    position: 0,
-    active: true,
-    note: null,
-    share_text: null,
-    image_url: null,
-    created_at: "",
-    product: {
-      id: "p1",
-      name: "Empanadas",
-      description: null,
-      price: 900,
-      promo_price: 700,
-      promo_only: null,
-      image_url: null,
-      category: null,
-      unit: null,
-      available: true,
-      featured_today: false,
-    },
-    vendor: { id: "v1", slug: "dona-nely", store_name: "Doña Nely", vertical: "gastronomia", neighborhood: null, visibility: "public", logo_url: null },
-  },
+  item: itemSample,
   siteUrl: "https://www.portal659.com.ar",
   zoneName: "Sicardi y Garibaldi",
 });
@@ -109,21 +145,7 @@ check("texto de ítem con precio promo", itemText.includes("$700") && itemText.i
 check("texto de ítem con link al micrositio", itemText.includes("https://www.portal659.com.ar/tienda/dona-nely?menu=1&oferta=p1"));
 const railText = promotedRailText({
   kind: "recomendado",
-  items: Array.from({ length: 10 }).map((_, i) => ({
-    id: `r${i}`,
-    kind: "recomendado",
-    zone: "z",
-    product_id: `p${i}`,
-    vendor_id: "v1",
-    position: i,
-    active: true,
-    note: null,
-    share_text: null,
-    image_url: null,
-    created_at: "",
-    product: { id: `p${i}`, name: `Producto ${i}`, description: null, price: 100, promo_price: null, promo_only: null, image_url: null, category: null, unit: null, available: true, featured_today: false },
-    vendor: { id: "v1", slug: "s", store_name: "S", vertical: "comercio", neighborhood: null, visibility: "public", logo_url: null },
-  })),
+  items: railSample,
   siteUrl: "https://www.portal659.com.ar",
   zoneName: "Sicardi y Garibaldi",
 });
@@ -133,7 +155,46 @@ const railText = promotedRailText({
   check("link compartido de cada lista", PROMO_KINDS.every((k) => promoShareHref(k) === `/?p=${k}#${KIND_HOME_ANCHORS[k]}`), PROMO_KINDS.map((k) => promoShareHref(k)));
 check("texto de lista recorta a `limit`", !railText.includes("Producto 8") && railText.includes("y 2 más"), railText);
 
-// --- 4. huella (cache-bust) ---
+// --- 3b. captions de redes (Instagram/Facebook) ---
+  // Sin markdown: `*negrita*` es sintaxis de WhatsApp; en un caption de IG se
+  // vería literal y queda espantoso.
+  const railCaption = promotedRailCaption({
+    kind: "recomendado",
+    items: railSample,
+    siteUrl: "https://www.portal659.com.ar",
+    zoneName: "Sicardi y Garibaldi",
+  });
+  check("caption de lista SIN markdown", !railCaption.includes("*"), railCaption);
+  check("caption de lista con hashtags", /#Sicardi #Garibaldi #Portal659 #LaPlata/.test(railCaption), railCaption);
+  check("caption de lista con link a la home", railCaption.includes("https://www.portal659.com.ar/?p=recomendado#recomendados"), railCaption);
+  check("caption de lista con precio y comercio", /Producto 0 — \$100 \(S\)/.test(railCaption), railCaption);
+  const itemCaption = promotedItemCaption({
+    item: itemSample,
+    siteUrl: "https://www.portal659.com.ar",
+    zoneName: "Sicardi y Garibaldi",
+  });
+  check("caption de ítem con link al micrositio", itemCaption.includes("https://www.portal659.com.ar/tienda/dona-nely?menu=1&oferta=p1"), itemCaption);
+  check("caption de ítem con precio promo", itemCaption.includes("$700") && itemCaption.includes("antes $900"), itemCaption);
+  // La zona sin acentos ni conectores: "Sicardi y Garibaldi" -> esos dos tags.
+  check("hashtags de zona (sin conectores)", promoHashtags("Sicardi y Garibaldi") === "#Sicardi #Garibaldi #Portal659 #LaPlata", promoHashtags("Sicardi y Garibaldi"));
+  check("hashtags sin zona = solo marca y ciudad", promoHashtags("") === "#Portal659 #LaPlata", promoHashtags(""));
+  check("hashtags sin tildes", promoHashtags("Arana y Corrientes") === "#Arana #Corrientes #Portal659 #LaPlata", promoHashtags("Arana y Corrientes"));
+  // Una sola implementación de tags: si alguien copia el helper en el otro
+  // módulo, los captions de WhatsApp y de redes se empiezan a separar.
+  check("tags: UNA sola fuente", socialHashtags === promoHashtags);
+
+  // --- 3c. compartir en redes con imagen ---
+  check("card de lista versionada por huella", promoListCardUrl({ kind: "destacado", zone: "sicardi-garibaldi", items: [{ key: "a" }, { key: "b" }], siteUrl: "https://x.com/" }) === "https://x.com/og/promocion.jpg?tipo=destacado&zona=sicardi-garibaldi&v=" + promocionContentHash([{ id: "a" }, { id: "b" }]));
+  check("card de producto al og correcto", promoProductCardUrl({ productId: "p1", siteUrl: "https://x.com" }) === "https://x.com/og/producto/p1.jpg");
+  check("compartir exporta la función", typeof sharePromoCard === "function");
+  check("compartir: hoja nativa con File", social.includes("navigator.canShare({ files: [file] })"));
+  check("compartir: fallback al portapapeles", social.includes('await navigator.clipboard.writeText(text)'));
+  check("compartir: la imagen se abre para guardarla", social.includes('window.open(imageUrl, "_blank", "noopener")'));
+  // El admin cerrando la hoja nativa NO es un error: si no, vería un aviso
+  // rojo cada vez que comparte y cree que falló.
+  check("compartir: cancelar no es error", social.includes('err instanceof DOMException && err.name === "AbortError"'));
+
+  // --- 4. huella (cache-bust) ---
 const rows = [{ id: "a", updated_at: "1" }, { id: "b", updated_at: "2" }];
 check("huella estable", promocionContentHash(rows) === promocionContentHash(rows));
 check("huella cambia con la selección", promocionContentHash(rows) !== promocionContentHash([...rows, { id: "c", updated_at: "3" }]));
@@ -272,6 +333,13 @@ check("panel reusa los textos compartidos", page.includes("promotedItemText") &&
   // que abre es el link compartido (home + sección) para ver dónde aterriza.
   check("panel no linkea /promocion", !page.includes('href="/promocion"'));
   check("panel linkea el destino compartido", page.includes("promoShareHref(bestKindForLink)"));
+  // Dos canales de compartir, uno al lado del otro: WhatsApp (texto) y redes
+  // (caption + imagen). Si falta el de redes, el admin sólo puede WhatsApp.
+  check("panel comparte en WhatsApp", page.includes("promocionWaLink"));
+  check("panel comparte en redes (Instagram)", page.includes("shareRailSocial") && page.includes("shareCardSocial"));
+  check("panel: caption de redes desde la lib", page.includes("promotedItemCaption") && page.includes("promotedRailCaption"));
+  check("panel: tarjeta de la lista y del producto", page.includes("promoListCardUrl") && page.includes("promoProductCardUrl"));
+  check("panel: feedback de compartir", page.includes("setShareMsg"));
 
 // --- 10. micrositio: preview por producto ---
 check("tienda lee ?oferta", tienda.includes("oferta"));

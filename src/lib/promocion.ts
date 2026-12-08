@@ -63,6 +63,23 @@ export function promoShareHref(kind: PromoKind): string {
   return `/?p=${kind}#${KIND_HOME_ANCHORS[kind]}`;
 }
 
+/**
+ * Tags sugeridos para los captions de redes (Instagram/Facebook): la zona
+ * primero (palabras de 4+ letras, sin tildes ni conectores), siempre la
+ * marca y la ciudad. ÚNICA fuente: la usan los captions de WhatsApp/redes y
+ * el check verifica que no haya otra igual copiada.
+ */
+export function promoHashtags(zoneName?: string | null): string {
+  const words = (zoneName || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .split(/[^A-Za-z]+/)
+    .filter((w) => w.length >= 4)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+  const tags = [...words, "Portal659", "LaPlata"];
+  return [...new Set(tags)].map((t) => `#${t}`).join(" ");
+}
+
 export function isPromoKind(v: unknown): v is PromoKind {
   return typeof v === "string" && (PROMO_KINDS as readonly string[]).includes(v);
 }

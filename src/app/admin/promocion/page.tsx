@@ -19,7 +19,14 @@ import {
   type PromoKind,
   type PromotedItem,
 } from "@/lib/promocion";
-import { promotedItemText, promotedRailText, promocionWaLink } from "@/lib/promocion-share";
+import {
+  promotedItemCaption,
+  promotedItemText,
+  promotedRailCaption,
+  promotedRailText,
+  promocionWaLink,
+} from "@/lib/promocion-share";
+import { promoListCardUrl, promoProductCardUrl, sharePromoCard } from "@/lib/promo-social-share";
 import { ZONES } from "@/lib/config";
 import {
   AlertTriangle,
@@ -27,6 +34,7 @@ import {
   ChevronDown,
   ChevronUp,
   Flame,
+  Instagram,
   Pencil,
   Pin,
   Plus,
@@ -116,6 +124,10 @@ export default function AdminPromocionPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Feedback de compartir en redes (Instagram): la hoja nativa no devuelve
+  // nada, y en el fallback hay que avisar que el texto quedó copiado.
+  const [shareMsg, setShareMsg] = useState<string | null>(null);
+  const [shareBusy, setShareBusy] = useState(false);
 
   // Alta
   const [addOpen, setAddOpen] = useState(false);
@@ -272,6 +284,44 @@ export default function AdminPromocionPage() {
     window.open(promocionWaLink("", text), "_blank", "noopener");
   }
 
+  // Instagram / redes: caption sin markdown + la MISMA tarjeta que usa la
+  // preview de WhatsApp. sharePromoCard abre la hoja nativa si el navegador
+  // puede mandar archivos; si no, copia el texto y abre la imagen para
+  // guardarla (nunca deja al admin sin camino).
+  async function shareSocial(opts: { imageUrl: string; title: string; text: string; fileName: string }) {
+    setShareBusy(true);
+    setShareMsg(null);
+    try {
+      const r = await sharePromoCard(opts);
+      setShareMsg(r.message);
+    } catch {
+      setShareMsg("No se pudo compartir. Probá de nuevo o copiá el texto a mano.");
+    } finally {
+      setShareBusy(false);
+    }
+  }
+
+  function shareRailSocial(kind: PromoKind) {
+    const list = (lists[kind] ?? []).filter((c) => c.active);
+    if (list.length === 0) return;
+    const title = `${KIND_LABELS[kind]} en ${zoneName}`;
+    shareSocial({
+      imageUrl: promoListCardUrl({ kind, zone, items: list, siteUrl }),
+      title,
+      text: promotedRailCaption({ kind, items: list.map(asItem), siteUrl, zoneName }),
+      fileName: `promo-${kind}.jpg`,
+    });
+  }
+
+  function shareCardSocial(card: PromoCard) {
+    shareSocial({
+      imageUrl: promoProductCardUrl({ productId: card.product.id, siteUrl }),
+      title: card.product.name,
+      text: promotedItemCaption({ item: asItem(card), siteUrl, zoneName }),
+      fileName: `promo-${card.product.id}.jpg`,
+    });
+  }
+
   async function runSearch(q: string) {
     setQuery(q);
     if (q.trim().length < 2) {
@@ -394,6 +444,12 @@ export default function AdminPromocionPage() {
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
+      {shareMsg && (
+        <p className="rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm text-foreground" role="status">
+          {shareMsg}
+        </p>
+      )}
+
       {/* Las tres listas */}
       <div className="grid gap-5 lg:grid-cols-3">
         {PROMO_KINDS.map((kind) => {
@@ -420,6 +476,14 @@ export default function AdminPromocionPage() {
                     title="Compartir la lista por WhatsApp"
                   >
                     <Share2 className="h-4 w-4" />
+                  </button>
+                  <button
+                    onClick={() => shareRailSocial(kind)}
+                    disabled={list.filter((c) => c.active).length === 0 || shareBusy}
+                    className="p-2 rounded hover:bg-muted transition-colors disabled:opacity-30"
+                    title="Compartir la lista en Instagram / redes"
+                  >
+                    <Instagram className="h-4 w-4" />
                   </button>
                   <button
                     onClick={() => {
@@ -564,6 +628,14 @@ export default function AdminPromocionPage() {
                             title="Compartir por WhatsApp"
                           >
                             <Share2 className="h-4 w-4" />
+                          </button>
+                          <button
+                            onClick={() => shareCardSocial(card)}
+                            disabled={shareBusy}
+                            className="p-2 rounded hover:bg-muted transition-colors disabled:opacity-30"
+                            title="Compartir en Instagram / redes"
+                          >
+                            <Instagram className="h-4 w-4" />
                           </button>
                         </div>
                       </div>

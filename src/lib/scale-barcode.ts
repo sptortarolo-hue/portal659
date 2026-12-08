@@ -253,7 +253,14 @@ export type ScaleFormatGuess = {
  * pide confirmar).
  *
  * El orden es determinista: primero peso en gramos, después kg e importe, y
- * dentro de cada uno decimales 0 → 3 y DV validado antes que ignorado.
+ * dentro de cada uno decimales 0 → 3. El dígito verificador se prueba
+ * validado, después ignorado (hay balanzas que imprimen un dígito final que
+ * NO es el DV GS1 del cuerpo: p. ej. `200005002809` es PLU 5 + 280 g + `9`,
+ * y el GS1 de ese cuerpo sería 5 — con "validar" ninguna segmentación lo
+ * lee, y el Mostrador lo trata como SKU desconocido) y recién al final
+ * "no tiene", porque absorber el último dígito dentro del valor corrige el
+ * peso (2809 g en vez de 280 g). Si una segmentación valida con DV, la
+ * misma con DV ignorado no se propone de nuevo (es la misma lectura).
  */
 export function guessScaleLabelFormats(
   code: unknown,
@@ -273,7 +280,7 @@ export function guessScaleLabelFormats(
   const seen = new Set<string>();
 
   const kinds: ScaleValueKind[] = ["peso_g", "peso_kg", "importe"];
-  const checks: ScaleCheckDigit[] = ["validar", "ninguno"];
+  const checks: ScaleCheckDigit[] = ["validar", "ignorar", "ninguno"];
   for (let prefixLen = 1; prefixLen <= Math.min(PREFIX_MAX, 2); prefixLen++) {
     const prefix = digits.slice(0, prefixLen);
     if (!prefix) continue;
@@ -297,13 +304,15 @@ export function guessScaleLabelFormats(
               if (!parsed) continue;
               const knownRaw = known.get(parsed.plu);
               if (!knownRaw) continue;
+              // La clave NO incluye el DV: si la segmentación ya validó con
+              // DV GS1, proponerla de nuevo como "ignorado" seria ruido (y
+              // "ninguno" no puede coincidir con el mismo largo a la vez).
               const key = [
                 cfg.prefix,
                 cfg.pluDigits,
                 cfg.valueDigits,
                 cfg.valueKind,
                 cfg.decimals,
-                cfg.checkDigit,
               ].join("|");
               if (seen.has(key)) continue;
               seen.add(key);

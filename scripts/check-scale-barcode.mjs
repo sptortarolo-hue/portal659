@@ -12,7 +12,8 @@
  *      rechaza lo que no corresponde (largo, prefijo, DV, valor implausible).
  *   2. Peso en gramos, peso en kilos e importe, con decimales implícitos.
  *   3. `guessScaleLabelFormats` detecta el formato real de una etiqueta a
- *      partir de los PLU del catálogo.
+ *      partir de los PLU del catálogo, incluyendo balanzas cuyo dígito final
+ *      no es un DV GS1 válido (DV "ignorar": `200005002809` = PLU 5 + 280 g).
  *   4. `readScaleLabelConfig` sanea basura y APAGADO es el default.
  *   5. Mostrador: ambas entradas (lector USB y cámara) usan el mismo resolver,
  *      la etiqueta entra como línea propia y el peso de la etiqueta no rebota
@@ -135,6 +136,44 @@ const CFG_G = {
   check("detecta: el PLU coincide con el catálogo", found.every((g) => normalizePlu(g.plu) === "12"));
   check("detecta: sin PLUs conocidos no adivina", guessScaleLabelFormats(code, []).length === 0);
   check("detecta: basura no adivina", guessScaleLabelFormats("abc", ["12"]).length === 0);
+  // Sin duplicar: una segmentación que ya validó el DV no se vuelve a
+  // proponer como "ignorado" (misma lectura, solo ruido en la lista).
+  const segKeys = found.map((g) =>
+    [g.config.prefix, g.config.pluDigits, g.config.valueDigits, g.config.valueKind, g.config.decimals].join("|")
+  );
+  check("detecta: sin duplicar validar/ignorar", new Set(segKeys).size === segKeys.length);
+}
+
+// --- 5b. Balanza con dígito final no-GS1 (reporte real) ------------------
+// `200005002809`: PLU 5, 280 g y un `9` final que NO es el DV GS1 del cuerpo
+// (sería 5). Con DV "validar" ninguna segmentación lo lee y el Mostrador lo
+// sugiere como producto nuevo; el formato correcto es DV "ignorar".
+{
+  const code = "200005002809";
+  check("reporte: el DV GS1 del cuerpo no es 9", gtinCheckDigit(code.slice(0, -1)) !== 9);
+  const found = guessScaleLabelFormats(code, ["5"]);
+  check("reporte: detecta al menos un formato", found.length > 0, found.length);
+  const hit = found.find(
+    (g) =>
+      g.config.checkDigit === "ignorar" &&
+      g.config.valueKind === "peso_g" &&
+      g.config.decimals === 0 &&
+      g.config.valueDigits === 5 &&
+      g.kg === 0.28 &&
+      normalizePlu(g.plu) === "5"
+  );
+  check("reporte: propone DV ignorado + gramos + 0,280 kg", hit != null);
+  check(
+    "reporte: la primera propuesta es la correcta",
+    found[0]?.config.checkDigit === "ignorar" && found[0]?.kg === 0.28,
+    found[0]
+  );
+  const parsed = hit ? parseScaleLabel(code, hit.config) : null;
+  check("reporte: el Mostrador parsea PLU 5 / 0,280 kg", parsed?.plu === "5" && parsed?.kg === 0.28, parsed);
+  check(
+    "reporte: con DV validado NO parsea (causa del 'agregar producto')",
+    parseScaleLabel(code, { ...hit.config, checkDigit: "validar" }) === null
+  );
 }
 
 // --- 6. Config tolerante ---------------------------------------------

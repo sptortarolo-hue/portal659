@@ -156,6 +156,7 @@ const CANDIDATE_SELECT = `
   SELECT p.id AS p_id, p.name, p.description,
          (p.price)::float8 AS price, (p.promo_price)::float8 AS promo_price,
          p.promo_only, p.image_url, p.category, p.unit, p.available, p.featured_today,
+         p.neighborhood AS p_neighborhood,
          v.id AS v_id, v.slug, v.store_name, v.vertical, v.neighborhood,
          v.visibility, v.logo_url,
          v.visible, v.plan_id, v.plan_status, v.plan_expires_at, v.trial_ends_at
@@ -174,6 +175,7 @@ type CandidateRow = {
   unit: string | null;
   available: boolean;
   featured_today: boolean;
+  p_neighborhood: string | null;
   v_id: string;
   slug: string;
   store_name: string;
@@ -496,6 +498,46 @@ async function homeRecomendados(
     maxPerGroup: opts.maxPerGroup ?? 1,
     keyFn: (x) => x.c.vendor.id,
   }).map((d) => d.c);
+}
+
+/**
+ * Diagnóstico del pool de "Recomendados" (para el modo debug de la tarjeta):
+ * cuántos productos trae la query replica de la home y en qué filtro se
+ * pierden. Sin esto, un 0 en la lista no se puede explicar.
+ */
+export async function homePoolDiag(hoods: string[], plans: Plan[]): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = { hoods };
+  try {
+    const rows = await queryMany<CandidateRow>(
+      `${CANDIDATE_SELECT}
+        WHERE p.neighborhood = ANY($1) AND p.available = true AND v.visibility = 'public'
+          AND (COALESCE(to_jsonb(v)->>'carta_visibility', 'public') = 'public' OR p.featured_today = true)`,
+      [hoods]
+    );
+    const cands = (rows || []).map(mapCandidate);
+    out.rows = cands.length;
+    out.sinFeatured = cands.filter((c) => c.product.featured_today !== true).length;
+    out.sinServicio = cands.filter((c) => c.product.featured_today !== true && c.vendor.vertical !== "servicio").length;
+    out.publicables = cands.filter(
+      (c) => c.product.featured_today !== true && c.vendor.vertical !== "servicio" && isPublishable(c.product, c.vendor, plans)
+    ).length;
+    out.sinPlan = cands.filter((c) => c.vendor.plan_id == null || c.vendor.plan_status == null).length;
+    // Muestra de los primeros candidatos (para ver si la SQL trae algo).
+    out.sample = cands.slice(0, 5).map((c) => ({
+      id: c.product.id,
+      name: c.product.name,
+      featured: c.product.featured_today,
+      vendor: c.vendor.store_name,
+      vertical: c.vendor.vertical,
+      p_neighborhood: (c.product as { neighborhood?: string | null }).neighborhood ?? null,
+      v_neighborhood: c.vendor.neighborhood,
+      plan_status: c.vendor.plan_status,
+      plan_id: c.vendor.plan_id,
+    }));
+  } catch (e) {
+    out.error = e instanceof Error ? e.message : String(e);
+  }
+  return out;
 }
 
 /** Zona válida (cualquiera de las definidas, activa o no). */

@@ -1,5 +1,6 @@
 import { ImageResponse } from "next/og";
 import type { ReactElement } from "react";
+import { NextResponse } from "next/server";
 import { queryOne } from "@/lib/db";
 import { getSiteUrl } from "@/lib/site-url";
 import { isPreviewTokenValid } from "@/lib/preview";
@@ -120,6 +121,30 @@ export async function GET(
   }
   if (!photo && row.image_url) {
     console.error("[share-producto] no se pudo usar la foto del producto", { id, url: row.image_url });
+  }
+
+  // Diagnóstico: ?debug=1 → cómo viene la foto y si sharp pudo con ella.
+  if (new URL(request.url).searchParams.get("debug") === "1") {
+    let photoLen = 0;
+    let err: string | null = null;
+    try {
+      if (photo) photoLen = photo.length;
+    } catch (e) {
+      err = e instanceof Error ? e.message : String(e);
+    }
+    return NextResponse.json({
+      code: "producto-og",
+      id,
+      name: row.name,
+      store: row.store_name,
+      price: row.price,
+      promo: row.promo_price,
+      url: row.image_url,
+      photoOk: !!photo,
+      photoLen,
+      logoOk: !!logo,
+      err,
+    });
   }
 
   function ribbon() {

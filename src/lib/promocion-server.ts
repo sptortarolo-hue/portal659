@@ -379,9 +379,12 @@ export async function loadPromocionLists(zoneSlug: string, hoods: string[], cap 
     if (room > 0) {
       const skip = new Set<string>([...taken, ...excluded]);
       const cands = await candidatePool(hoods, plans, { need: cap, featuredOnly: true, skipIds: skip });
+      // La home arma "La oferta del día" igual: 1 por comercio y SIN
+      // verticales de servicio (esos tienen su propia sección).
+      const sinServicio = cands.filter((c) => c.vendor.vertical !== "servicio");
       // 1 por comercio (que un solo local no llene la lista).
       const seenVendor = new Set(lists[kind].map((c) => c.vendor.id));
-      for (const { product, vendor } of cands) {
+      for (const { product, vendor } of sinServicio) {
         if (lists[kind].length >= cap) break;
         if (seenVendor.has(vendor.id)) continue;
         seenVendor.add(vendor.id);
@@ -422,58 +425,77 @@ export async function loadPromocionLists(zoneSlug: string, hoods: string[], cap 
     }
   }
 
-  // --- Recomendados automáticos: surtido 1 por comercio por ventas ---
+  // --- Recomendados automáticos: EL MISMO listado que la home ---
   {
     const kind: PromoKind = "recomendado";
     const taken = new Set(lists[kind].map((c) => c.key));
     const excluded = excludedByKind[kind];
     const room = cap - lists[kind].length;
     if (room > 0) {
-      // Pool paginado: si la zona tiene muchos productos nuevos de comercios
-      // sin catálogo público, la primera página puede no dejar ningún
-      // candidato publicable (bug: la lista salía vacía).
+      // Réplica exacta de la sección "Productos recomendados" de la home
+      // (ver homeRecomendados). Sin top-up ni pool recortado: si la home
+      // muestra N, acá se muestran los mismos N (más los fijados del admin
+      // arriba y sin los excluidos).
       const skip = new Set<string>([...taken, ...excluded]);
-      const cands = await candidatePool(hoods, plans, { need: cap * 3, skipIds: skip });
-      // score = ventas de 30 días del comercio (empate: rating, como la home).
-      const vendorIds = [...new Set(cands.map((c) => c.vendor.id))];
-      const stats: Record<string, VendorRankStats> = await fetchRankStats(vendorIds).catch(
-        () => ({}) as Record<string, VendorRankStats>
-      );
-      const scored = cands
-        .map((c) => {
-          const s = stats[c.vendor.id];
-          const score =
-            (s?.orders30d ?? 0) * 2 +
-            (s && s.ratingCount > 0 && (s.ratingAvg || 0) > 0 ? (s.ratingAvg || 0) * Math.log10(1 + s.ratingCount) : 0);
-          return { c, score };
-        })
-        .sort((a, b) => b.score - a.score);
-      const diverse = pickDiverseByGroup(scored, {
-        limit: room,
-        maxPerGroup: 1,
-        keyFn: (x) => x.c.vendor.id,
-      });
-      for (const d of diverse) lists[kind].push(autoCard(kind, d.c.product, d.c.vendor));
-
-      // Top-up: si el pool no alcanzó (zona con pocos comercios que publiquen
-      // catálogo), completar con lo que ya está en las otras listas —
-      // publicable por construcción — 1 por comercio y sin repetir.
-      if (lists[kind].length < cap) {
-        const others = [...lists.destacado, ...lists.mas_vendido].filter(
-          (c) => c.kind !== kind && !taken.has(c.key) && !excluded.has(c.key)
-        );
-        const seenVendor = new Set(lists[kind].map((c) => c.vendor.id));
-        for (const c of others) {
-          if (lists[kind].length >= cap) break;
-          if (seenVendor.has(c.vendor.id)) continue;
-          seenVendor.add(c.vendor.id);
-          lists[kind].push(autoCard(kind, c.product, c.vendor));
-        }
-      }
+      const cands = await homeRecomendados(hoods, plans, { limit: room, skipIds: skip });
+      for (const c of cands) lists[kind].push(autoCard(kind, c.product, c.vendor));
     }
   }
 
   return { zone: zoneSlug, rows, lists };
+}
+
+/**
+ * "Recomendados del barrio" IGUAL que la home.
+ *
+ * La home arma su sección con TODOS los productos de la zona (sin LIMIT),
+ * excluyendo los que ya están en "Ofertas del día" (`featured_today`) y los
+ * verticales de servicio, ordenados por pedidos de 30 días del comercio y
+ * diversificados 1 por comercio (`src/app/page.tsx`). Acá se replica tal
+ * cual —misma query, mismos filtros, mismo score, mismo picker— para que
+ * /promocion muestre lo mismo que la home. La diferencia esperada son solo
+ * los fijados del admin (arriba) y los excluidos (afuera).
+ */
+async function homeRecomendados(
+  hoods: string[],
+  plans: Plan[],
+  opts: { limit: number; skipIds?: Set<string>; maxPerGroup?: number }
+): Promise<Candidate[]> {
+  // Sin LIMIT: el home lee TODOS los productos de la zona. Un pool
+  // "recortado" es justo lo que dejaba la lista vacía.
+  const rows = await queryMany<CandidateRow>(
+    `${CANDIDATE_SELECT}
+      WHERE p.neighborhood = ANY($1) AND p.available = true AND v.visibility = 'public'
+        AND (COALESCE(to_jsonb(v)->>'carta_visibility', 'public') = 'public' OR p.featured_today = true)`,
+    [hoods]
+  ).catch(() => [] as CandidateRow[]);
+
+  // Mismos filtros que la home (los aplica en JS sobre el listado cargado):
+  // fuera "oferta del día", fuera servicio, fuera lo que no publica catálogo.
+  const cands = (rows || [])
+    .map(mapCandidate)
+    .filter(
+      (c) =>
+        c.product.featured_today !== true &&
+        c.vendor.vertical !== "servicio" &&
+        !opts.skipIds?.has(c.product.id) &&
+        isPublishable(c.product, c.vendor, plans)
+    );
+  if (cands.length === 0) return [];
+
+  // Score = pedidos de 30 días del comercio (igual que la home: sinRating,
+  // sin multiplicadores).
+  const vendorIds = [...new Set(cands.map((c) => c.vendor.id))];
+  const stats = await fetchRankStats(vendorIds).catch(() => ({}) as Record<string, VendorRankStats>);
+  const scored = cands
+    .map((c) => ({ c, score: stats[c.vendor.id]?.orders30d ?? 0 }))
+    .sort((a, b) => b.score - a.score);
+
+  return pickDiverseByGroup(scored, {
+    limit: opts.limit,
+    maxPerGroup: opts.maxPerGroup ?? 1,
+    keyFn: (x) => x.c.vendor.id,
+  }).map((d) => d.c);
 }
 
 /** Zona válida (cualquiera de las definidas, activa o no). */

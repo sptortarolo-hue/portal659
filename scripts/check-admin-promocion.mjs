@@ -201,7 +201,18 @@ check("motor: recomendados pagina el pool", /const cands = await candidatePool\(
 check("motor: destacados pagina el pool", /candidatePool\(hoods, plans, \{ need: cap, featuredOnly: true/.test(motor));
 // Si la zona tiene pocos comercios con catálogo público, la lista se completa
 // con lo que ya está en las otras (publicable por definición): nunca vacía.
-check("motor: recomendados tiene top-up", /Top-up: si el pool no alcanzó/.test(motor));
+// "Recomendados del barrio" tiene que ser EL MISMO listado que la home
+// (src/app/page.tsx): mismos productos, mismo orden, misma diversificacion.
+// Réplica: sin LIMIT, sin featured, sin servicio, score por ventas 30d del
+// comercio, pickDiverseByGroup 1 por comercio. El admin puede fijar/quitar
+// encima (filas activas/inactivas), no cambiar el relleno.
+check("motor: recomendados = replica de la home", /async function homeRecomendados/.test(motor));
+check("motor: recomendados usa la replica", /const cands = await homeRecomendados\(hoods, plans, \{ limit: room, skipIds: skip \}\)/.test(motor));
+check("motor: recomendados SIN top-up (no diverge de la home)", !/Top-up/.test(motor));
+check("motor: replica sin LIMIT (como la home)", /WHERE p\.neighborhood = ANY\(\$1\) AND p\.available = true/.test(motor));
+check("motor: replica excluye oferta del dia y servicio", /c\.product\.featured_today !== true &&[\s\S]{0,80}c\.vendor\.vertical !== "servicio"/.test(motor));
+check("motor: replica score = ventas 30d (como la home)", /score: stats\[c\.vendor\.id\]\?\.orders30d \?\? 0/.test(motor));
+check("motor: destacados sin servicio (como la home)", / const sinServicio = cands\.filter/.test(motor));
 check("motor: recomendados automáticos (surtido 1 por comercio)", motor.includes("pickDiverseByGroup") && motor.includes("fetchRankStats"));
 check("motor: fila inactiva = excluido", /excludedByKind/.test(motor));
 check("motor: tope por lista", motor.includes("PROMO_CAP"));

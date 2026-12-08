@@ -1,5 +1,6 @@
 import { ImageResponse } from "next/og";
 import type { ReactElement } from "react";
+import { NextResponse } from "next/server";
 import { getSiteUrl } from "@/lib/site-url";
 import { promoMoney } from "@/lib/promo";
 import { loadImageBuffer, toJpegDataUri } from "@/lib/share-image";
@@ -21,7 +22,8 @@ const PHOTO_SLOTS = 4;
  * selección WhatsApp baja la tarjeta nueva.
  *
  * Misma selección que publica /promocion (motor compartido): fijados +
- * automáticos. Si no hay nada, tarjeta institucional (nunca falla).
+ * automáticos. Si algo falla (o no hay nada), tarjeta institucional: la
+ * preview NUNCA puede ser un 500.
  */
 async function ogJpeg(element: ReactElement): Promise<Response> {
   const res = new ImageResponse(element, { width: W, height: H });
@@ -93,35 +95,83 @@ export async function GET(request: Request) {
   const siteUrl = getSiteUrl();
   const domain = siteUrl.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
-  const { lists } = await loadPromocionLists(zone.slug, zone.neighborhoods).catch(() => ({
-    zone: zone.slug,
-    rows: [],
-    lists: { destacado: [], mas_vendido: [], recomendado: [] } as Record<PromoKind, never[]>,
-  }));
-
-  // Lista pedida o, si no viene, la que tenga más productos.
-  const wanted = isPromoKind(params.get("tipo")) ? (params.get("tipo") as PromoKind) : null;
-  const kind: PromoKind =
-    wanted ?? ([...PROMO_KINDS].sort((a, b) => lists[b].length - lists[a].length)[0] as PromoKind);
-  const items = (lists[kind] || []).slice(0, PHOTO_SLOTS);
-
-  if (items.length === 0) {
-    return await ogJpeg(fallbackCard(kind, zoneName, domain));
-  }
-
-  const priceOf = (c: { product: { price: number; promo_price: number | null } }) => {
-    const price = Number(c.product.price) || 0;
-    const promo = c.product.promo_price != null && Number(c.product.promo_price) > 0 && Number(c.product.promo_price) < price ? Number(c.product.promo_price) : null;
-    return promoMoney(promo ?? price);
-  };
-  const photoOf = (c: { imageOverride?: string | null; product: { image_url: string | null } }) =>
-    c.imageOverride || c.product.image_url;
-
-  const photos = await Promise.all(items.map((c) => resolvePhoto(photoOf(c), 320)));
-  const lines = items.slice(0, 3).map((c) => `• ${c.product.name} — ${priceOf(c)} (${c.vendor.store_name})`);
-
+  // `kind` se conoce fuera del try para poder dibujar el fallback con el
+  // título correcto pase lo que pase.
+  let kind: PromoKind = "destacado";
   try {
-    const withPhotos = items.map((c, i) => ({ c, src: photos[i] })).filter((x) => !!x.src);
+    const { lists } = await loadPromocionLists(zone.slug, zone.neighborhoods).catch(() => ({
+      zone: zone.slug,
+      rows: [],
+      lists: { destacado: [], mas_vendido: [], recomendado: [] } as Record<PromoKind, never[]>,
+    }));
+
+    // Lista pedida o, si no viene, la que tenga más productos.
+    const wanted = isPromoKind(params.get("tipo")) ? (params.get("tipo") as PromoKind) : null;
+    kind =
+      wanted ??
+      ([...PROMO_KINDS].sort((a, b) => (lists[b]?.length ?? 0) - (lists[a]?.length ?? 0))[0] as PromoKind);
+    const items = (lists[kind] || []).slice(0, PHOTO_SLOTS);
+
+    // Diagnóstico: ?debug=1 → qué hay en cada lista y cómo viene cada foto
+    // (si sharp pudo normalizarla o si alguna rompe el render).
+    if (params.get("debug") === "1") {
+      const detail = await Promise.all(
+        items.map(async (c) => {
+          const url = c.imageOverride || c.product.image_url;
+          let photoLen = 0;
+          let err: string | null = null;
+          try {
+            const img = await loadImageBuffer(url, 8000);
+            if (img) {
+              const dataUri = await toJpegDataUri(img.buf, { width: 320, height: 320, fit: "cover", smart: true });
+              photoLen = dataUri?.length ?? 0;
+            } else {
+              err = "sin imagen legible";
+            }
+          } catch (e) {
+            err = e instanceof Error ? e.message : String(e);
+          }
+          return {
+            id: c.key,
+            auto: c.auto,
+            name: c.product.name,
+            store: c.vendor?.store_name ?? null,
+            price: c.product.price,
+            promo: c.product.promo_price,
+            unit: c.product.unit,
+            url,
+            photoLen,
+            err,
+          };
+        })
+      );
+      return NextResponse.json({
+        code: "promocion-og",
+        zone: zone.slug,
+        kind,
+        counts: Object.fromEntries(PROMO_KINDS.map((k) => [k, (lists[k] || []).length])),
+        items: detail,
+      });
+    }
+
+    if (items.length === 0) {
+      return await ogJpeg(fallbackCard(kind, zoneName, domain));
+    }
+
+    const priceOf = (c: { product: { price: number; promo_price: number | null } }) => {
+      const price = Number(c.product.price) || 0;
+      const promo =
+        c.product.promo_price != null && Number(c.product.promo_price) > 0 && Number(c.product.promo_price) < price
+          ? Number(c.product.promo_price)
+          : null;
+      return promoMoney(promo ?? price);
+    };
+    const photoOf = (c: { imageOverride: string | null; product: { image_url: string | null } }) =>
+      c.imageOverride || c.product.image_url;
+
+    const photos = await Promise.all(items.map((c) => resolvePhoto(photoOf(c), 320)));
+    const lines = items.slice(0, 3).map((c) => `• ${c.product.name} — ${priceOf(c)} (${c.vendor?.store_name ?? ""})`);
+
     return await ogJpeg(
       <div
         style={{
@@ -134,32 +184,12 @@ export async function GET(request: Request) {
           fontFamily: FONT,
         }}
       >
-        <div
-          style={{
-            position: "absolute",
-            left: 900,
-            top: -150,
-            width: 420,
-            height: 420,
-            borderRadius: 999,
-            background: "rgba(255,255,255,0.07)",
-          }}
-        />
-        <div
-          style={{
-            position: "absolute",
-            left: -120,
-            top: 420,
-            width: 300,
-            height: 300,
-            borderRadius: 999,
-            background: "rgba(0,0,0,0.12)",
-          }}
-        />
+        <div style={{ position: "absolute", left: 900, top: -150, width: 420, height: 420, borderRadius: 999, background: "rgba(255,255,255,0.07)" }} />
+        <div style={{ position: "absolute", left: -120, top: 420, width: 300, height: 300, borderRadius: 999, background: "rgba(0,0,0,0.12)" }} />
         <div
           style={{
             position: "relative",
-            width: withPhotos.length > 0 ? 640 : W,
+            width: photos.filter(Boolean).length > 0 ? 640 : W,
             display: "flex",
             flexDirection: "column",
             justifyContent: "center",
@@ -167,29 +197,10 @@ export async function GET(request: Request) {
             padding: "48px 24px 48px 56px",
           }}
         >
-          <div
-            style={{
-              display: "flex",
-              background: "#ffffff",
-              color: "#3f6212",
-              fontSize: 26,
-              fontWeight: 800,
-              padding: "10px 26px",
-              borderRadius: 999,
-            }}
-          >
+          <div style={{ display: "flex", background: "#ffffff", color: "#3f6212", fontSize: 26, fontWeight: 800, padding: "10px 26px", borderRadius: 999 }}>
             {zoneName.toUpperCase()} · 0% COMISIÓN
           </div>
-          <div
-            style={{
-              fontSize: withPhotos.length > 0 ? 46 : 54,
-              fontWeight: 800,
-              color: "#ffffff",
-              marginTop: 14,
-              maxWidth: 560,
-              lineHeight: 1.08,
-            }}
-          >
+          <div style={{ fontSize: photos.filter(Boolean).length > 0 ? 46 : 54, fontWeight: 800, color: "#ffffff", marginTop: 14, maxWidth: 560, lineHeight: 1.08 }}>
             {KIND_SHORT[kind]}
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 18 }}>
@@ -199,22 +210,11 @@ export async function GET(request: Request) {
               </div>
             ))}
           </div>
-          <div
-            style={{
-              marginTop: 24,
-              display: "flex",
-              fontSize: 20,
-              fontWeight: 600,
-              background: "rgba(255,255,255,0.16)",
-              color: "#ffffff",
-              padding: "9px 18px",
-              borderRadius: 999,
-            }}
-          >
+          <div style={{ marginTop: 24, display: "flex", fontSize: 20, fontWeight: 600, background: "rgba(255,255,255,0.16)", color: "#ffffff", padding: "9px 18px", borderRadius: 999 }}>
             {domain}/promocion · Pedí directo al comercio
           </div>
         </div>
-        {withPhotos.length > 0 && (
+        {photos.filter(Boolean).length > 0 && (
           <div
             style={{
               position: "relative",
@@ -227,20 +227,23 @@ export async function GET(request: Request) {
               padding: 48,
             }}
           >
-            {withPhotos.map(({ c, src }) => (
-              <img
-                key={c.key}
-                src={src as string}
-                width={252}
-                height={252}
-                style={{ borderRadius: 28, objectFit: "cover", border: "5px solid rgba(255,255,255,0.92)" }}
-              />
-            ))}
+            {items.map((c, i) =>
+              photos[i] ? (
+                <img
+                  key={c.key}
+                  src={photos[i] as string}
+                  width={252}
+                  height={252}
+                  style={{ borderRadius: 28, objectFit: "cover", border: "5px solid rgba(255,255,255,0.92)" }}
+                />
+              ) : null
+            )}
           </div>
         )}
       </div>
     );
   } catch (err) {
+    // La preview NUNCA puede ser un 500: cae a la tarjeta institucional.
     console.error("[share-promocion] fallo render, usando fallback:", err);
     return await ogJpeg(fallbackCard(kind, zoneName, domain));
   }

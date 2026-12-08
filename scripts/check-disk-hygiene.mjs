@@ -14,8 +14,13 @@ const logrotate = read("scripts/portal659-logrotate.conf");
 
 const checks = [
   ["deploy: image prune -a", deploy.includes("docker image prune -a -f")],
-  ["deploy: builder prune -a + until=168h", deploy.includes("docker builder prune -a -f --filter until=168h")],
-  ["deploy: buildx prune (builder alterno)", deploy.includes("docker buildx prune --all -f --filter until=168h")],
+  // El prune va SIN `--filter until`: con varios deploys por hora todo el cache
+  // tiene minutos de vida y el filtro matcheaba 0 B mientras crecía (12,88 GB).
+  // Verificado en el VPS 08-dic-2026: `-a -f` a secas es lo que libera.
+  ["deploy: builder prune -a SIN filtro", /docker builder prune -a -f(?! --filter)/.test(deploy)],
+  ["deploy: buildx prune (builder alterno)", /docker buildx prune --all -f(?! --filter)/.test(deploy)],
+  ["deploy: NINGÚN prune con until", !deploy.includes("prune") || !/--filter until=/.test(deploy)],
+  ["deploy: salida del builder prune visible (sin 2>/dev/null)", !/docker builder prune[^\n]*2>\/dev\/null/.test(deploy)],
   ["deploy: journald SystemMaxUse=300M", deploy.includes("SystemMaxUse=300M")],
   ["deploy: journalctl vacuum ahora", deploy.includes("journalctl --vacuum-size=300M")],
   ["deploy: apt clean", deploy.includes("apt-get clean")],

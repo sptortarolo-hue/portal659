@@ -157,15 +157,19 @@ jobs:
             # (ej. client_max_body_size) apliquen de verdad.
             docker compose up -d --force-recreate nginx
             # Higiene de disco (incidentes sep/dic-2026: build cache y journal
-            # llenaron el disco y voltearon Postgres). `prune -f` solo NO toca
-            # la cadena recién generada por el build de arriba: con ~100
-            # deploys/semana el cache crecía a 5,9GB. -a + until=168h conserva
-            # 7 días de caché incremental y poda lo viejo. NUNCA --volumes.
+            # llenaron el disco y voltearon Postgres). SIN `--filter until`:
+            # con varios deploys por hora TODO el cache tiene minutos de vida y
+            # el filtro matcheaba 0 B mientras el cache crecía (12,88 GB). La
+            # poda es completa tras cada build: el próximo arranca frío, a
+            # cambio de un disco acotado (~3,6 GB de cache, medido 08-dic-2026).
+            # La salida queda VISIBLE en el log de Actions (sin 2>/dev/null):
+            # un fallo silencioso acá es como llegó el cache a 14,66 GB.
+            # NUNCA --volumes (borraría db_data y uploads_data).
             docker image prune -a -f 2>/dev/null || true
-            docker builder prune -a -f --filter until=168h 2>/dev/null || true
+            docker builder prune -a -f || true
             # Si Compose usa un builder buildx (docker-container), el prune
             # anterior apunta al builder equivocado: podar también ese.
-            docker buildx prune --all -f --filter until=168h 2>/dev/null || true
+            docker buildx prune --all -f || true
 
             # Journal de systemd: no tenía tope y llegó a 2,2GB. El config solo
             # no libera lo ya acumulado, así que además se poda ahora.

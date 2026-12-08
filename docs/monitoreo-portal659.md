@@ -145,11 +145,16 @@ imprime GB decimales y el parser lo convierte, así que un mismo número puede
 mostrarse distinto que en `docker system df`.
 
 Higiene automática (en el deploy, `deploy.yml`): `docker image prune -a`,
-`docker builder prune -a --filter until=168h` (más `buildx prune` por si hay
-otro builder), tope del journal en 300 MB (`/etc/systemd/journald.conf.d/
-portal659.conf` + `journalctl --vacuum-*`), `apt-get clean` y logrotate de
-`/var/log/portal659-cron.log`, `backups/errors.log` y los forenses (30 días).
-**Nunca** `docker system prune --volumes`: borraría `db_data` y `uploads_data`.
+`docker builder prune -a -f` **SIN `--filter until`** (más `buildx prune --all`
+por si hay otro builder). Verificado en el VPS 08-dic-2026: con varios deploys
+por hora TODO el cache tiene minutos de vida y el filtro `until` matcheaba
+0 B mientras el cache crecía a 14,66 GB; sin filtro queda acotado en ~3,6 GB
+(el próximo build arranca frío). El `builder prune` va sin `2>/dev/null`: si
+falla, se ve en el log de Actions. Además, tope del journal en 300 MB
+(`/etc/systemd/journald.conf.d/portal659.conf` + `journalctl --vacuum-*`),
+`apt-get clean` y logrotate de `/var/log/portal659-cron.log`,
+`backups/errors.log` y los forenses (30 días). **Nunca**
+`docker system prune --volumes`: borraría `db_data` y `uploads_data`.
 
 Si el archivo todavía no existe (deploy anterior a esta versión), la sección
 avisa y aparece cuando corra la primera corrida.

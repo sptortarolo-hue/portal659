@@ -1,11 +1,13 @@
 import { ImageResponse } from "next/og";
 import type { ReactElement } from "react";
 import { NextResponse } from "next/server";
+import { queryMany } from "@/lib/db";
 import { getSiteUrl } from "@/lib/site-url";
 import { promoMoney } from "@/lib/promo";
 import { loadImageBuffer, toJpegDataUri } from "@/lib/share-image";
 import { KIND_SHORT, PROMO_KINDS, isPromoKind, type PromoKind } from "@/lib/promocion";
-import { loadPromocionLists, resolvePromoZone } from "@/lib/promocion-server";
+import { loadPromocionLists, homePoolDiag, resolvePromoZone } from "@/lib/promocion-server";
+import type { Plan } from "@/types/database";
 
 export const runtime = "nodejs";
 
@@ -148,12 +150,23 @@ export async function GET(request: Request) {
           };
         })
       );
+
+      // Diagnóstico del pool de Recomendados (por qué da 0 si da 0): se
+      // calcula en una línea aparte a propósito, para no anidar ternarios
+      // raros dentro del objeto.
+      let poolRecomendados: Record<string, unknown> | undefined;
+      if (kind === "recomendado") {
+        const plans = await queryMany<Plan>(`SELECT * FROM plans`).catch(() => [] as Plan[]);
+        poolRecomendados = await homePoolDiag(zone.neighborhoods, plans);
+      }
+
       return NextResponse.json({
         code: "promocion-og",
         zone: zone.slug,
         kind,
         counts: Object.fromEntries(PROMO_KINDS.map((k) => [k, (lists[k] || []).length])),
         items: detail,
+        poolRecomendados,
       });
     }
 

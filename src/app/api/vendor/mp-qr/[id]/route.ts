@@ -184,6 +184,18 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
               queryOne(`UPDATE mp_qr_orders SET status = 'expired' WHERE id = $1`, [id])
             );
             row.status = "expired";
+          } else if (row.external_reference) {
+            // Refuerzo: la orden puede tardar en reflejar el pago (o venir en
+            // otro estado intermedio) mientras el pago ya existe aprobado en
+            // MP. Buscamos por external_reference, igual que la vía preferencia.
+            const payRes = await fetch(
+              `https://api.mercadopago.com/v1/payments/search?external_reference=${encodeURIComponent(row.external_reference)}&sort=date_desc&criteria=desc&limit=5`,
+              { headers: { Authorization: `Bearer ${token}` } }
+            );
+            const payData = await payRes.json().catch(() => null);
+            const found = ((payData?.results || []) as Array<{ id?: unknown; status?: string }>).find((p) => p?.status === "approved");
+            console.log(`[mp-qr poll] orders-paysearch ext=${row.external_reference} found=${found ? String(found.id) : "none"}`);
+            if (found?.id != null) await markPaid(String(found.id));
           }
         } else if (token && row.external_reference) {
           // QR por preferencia (fallback de la Orders API): mp_order_id queda

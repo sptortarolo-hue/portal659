@@ -781,7 +781,12 @@ export async function POST(request: Request) {
         const rowStockNum = Number.isFinite(rowStock) && rowStock >= 0 ? Math.floor(rowStock) : null;
         const rowStockMin = Number((it as CleanedItem).stockMin);
         const rowStockMinNum = Number.isFinite(rowStockMin) && rowStockMin >= 0 ? Math.floor(rowStockMin) : null;
-        const rowStockControl = (it as CleanedItem).stockControl === true || rowStockNum != null;
+        // Un `false` explícito manda: si el Excel dice controlar_stock=false
+        // se respeta aunque la fila traiga un stock numérico (0, 1, ...).
+        // Antes se infería true solo por existir stock, revirtiendo el cambio.
+        const explicitStockControl =
+          typeof (it as CleanedItem).stockControl === "boolean" ? (it as CleanedItem).stockControl : undefined;
+        const rowStockControl = explicitStockControl ?? rowStockNum != null;
 
         if (existing) {
           await tx.queryVoid(
@@ -798,7 +803,7 @@ export async function POST(request: Request) {
           if (rowCostNum != null && hasProductsCostLast) {
             await tx.queryVoid(`UPDATE products SET cost_last = $1 WHERE id = $2`, [rowCostNum, existing.id]);
           }
-          if (rowStockNum != null || rowStockControl) {
+          if (rowStockNum != null || explicitStockControl != null) {
             await tx.queryVoid(
               `UPDATE products SET stock = COALESCE($1, stock), stock_control = $2 WHERE id = $3`,
               [rowStockNum, rowStockControl, existing.id]
@@ -832,7 +837,7 @@ export async function POST(request: Request) {
           if (productId && rowCostNum != null && hasProductsCostLast) {
             await tx.queryVoid(`UPDATE products SET cost_last = $1 WHERE id = $2`, [rowCostNum, productId]);
           }
-          if (productId && (rowStockNum != null || rowStockControl)) {
+          if (productId && (rowStockNum != null || explicitStockControl != null)) {
             await tx.queryVoid(
               `UPDATE products SET stock = COALESCE($1, stock), stock_control = $2 WHERE id = $3`,
               [rowStockNum, rowStockControl, productId]

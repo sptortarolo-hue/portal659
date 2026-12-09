@@ -187,13 +187,15 @@ export async function POST(request: Request) {
       category: String(col(r, "categoria", "category") || "").trim() || "otras",
       type: (() => {
         const raw = String(col(r, "tipo", "type") || "").trim().toLowerCase();
+        if (!raw) return null;
         if (raw === "comida" || raw === "food") return "food";
         if (raw === "servicio" || raw === "service") return "service";
-        return "product";
+        if (raw === "product" || raw === "producto") return "product";
+        return null;
       })(),
       promo_price: numVal(col(r, "precio_promo", "promo_price")),
       promo_only: boolOrNull(col(r, "promo_solo", "promo_only")),
-      currency: String(col(r, "moneda", "currency") || "").trim() || "ARS",
+      currency: String(col(r, "moneda", "currency") || "").trim().toUpperCase() || null,
       available: boolOrNull(col(r, "disponible", "available")),
       featured_today: boolOrNull(col(r, "destacado_hoy", "featured_today")),
       online_available: boolOrNull(col(r, "venta_online", "online_available")),
@@ -347,7 +349,10 @@ export async function POST(request: Request) {
         // explícito. Una celda vacía (null) NO pisa el valor anterior: así se
         // puede bajar el Excel, cambiar una sola columna y volver a subirlo sin
         // perder el resto de los datos (comportamiento "update parcial").
+        addField("name", name, true);
         addField("price", price, true);
+        if (d.type != null) addField("type", d.type, true);
+        if (d.currency != null) addField("currency", d.currency, true);
         addField("category", d.category, true);
         addField("description", d.description, true);
         if (d.available != null) addField("available", d.available, true);
@@ -389,8 +394,8 @@ export async function POST(request: Request) {
         // INSERT — los null se resuelven a defaults sanos (producto nuevo).
         const cols = ["vendor_id", "name", "description", "price", "currency", "category", "neighborhood", "type", "available", "featured_today"];
         const vals: unknown[] = [
-          vendor.id, name, d.description, price, d.currency, d.category,
-          fullVendor?.neighborhood || null, d.type,
+          vendor.id, name, d.description, price, d.currency ?? "ARS", d.category,
+          fullVendor?.neighborhood || null, d.type ?? "product",
           d.available ?? true,        // disponible por default
           d.featured_today ?? false,
         ];

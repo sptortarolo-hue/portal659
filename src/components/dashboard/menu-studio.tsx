@@ -315,6 +315,51 @@ export function MenuStudio({
   });
   const [showImport, setShowImport] = useState(false);
   const [showImportWa, setShowImportWa] = useState(false);
+  // Import del catálogo Portal (round-trip export → edición → import por _id).
+  const portalImportRef = useRef<HTMLInputElement>(null);
+  const [portalImporting, setPortalImporting] = useState(false);
+
+  async function handlePortalImportFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPortalImporting(true);
+    setMsg("");
+    try {
+      const fdAnalyze = new FormData();
+      fdAnalyze.append("file", file);
+      fdAnalyze.append("action", "analyze");
+      const aRes = await fetch("/api/vendor/products/import", { method: "POST", body: fdAnalyze });
+      const aData = await aRes.json().catch(() => ({}));
+      if (!aRes.ok || aData.error) {
+        setMsg(`Error al analizar el Excel: ${aData.error || `HTTP ${aRes.status}`}`);
+        return;
+      }
+      const ok = window.confirm(
+        `Se encontraron ${aData.newCount ?? 0} ${itemLabelPlural} nuevos y ${aData.updateCount ?? 0} para actualizar (${aData.errorCount ?? 0} con errores).\n\n¿Aplicar los cambios?`
+      );
+      if (!ok) {
+        setMsg("Importación cancelada; no se aplicaron cambios.");
+        return;
+      }
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("action", "import");
+      const res = await fetch("/api/vendor/products/import", { method: "POST", body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.error) {
+        setMsg(`Error al importar: ${data.error || `HTTP ${res.status}`}`);
+        return;
+      }
+      setMsg(`✅ Catálogo importado: ${data.imported ?? 0} nuevos, ${data.updated ?? 0} actualizados.`);
+      setView("productos");
+      reload();
+    } catch {
+      setMsg("Error al importar el archivo");
+    } finally {
+      setPortalImporting(false);
+      if (portalImportRef.current) portalImportRef.current.value = "";
+    }
+  }
   // Etiquetas de góndola (requiere impresora + SKU en el producto).
   const [showLabels, setShowLabels] = useState(false);
   const LABELS_TAB_KEY = "portal659-labels-tab";
@@ -1584,6 +1629,13 @@ export function MenuStudio({
 
   return (
     <div className="space-y-4">
+      <input
+        ref={portalImportRef}
+        type="file"
+        accept=".xlsx,.xls"
+        className="hidden"
+        onChange={handlePortalImportFile}
+      />
       {/* Header: título + contadores (desktop) + solapas */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-3 min-w-0">
@@ -1737,7 +1789,8 @@ export function MenuStudio({
                   {
                     label: "Importar",
                     items: [
-                      { label: "Importar Excel", icon: "📥", onClick: () => setShowImport(true) },
+                      { label: "Importar Excel (catálogo Portal)", icon: "📥", detail: portalImporting ? "Importando…" : "Actualiza por _id/SKU", disabled: portalImporting, onClick: () => portalImportRef.current?.click() },
+                      { label: "Importar Excel genérico / FUDO", icon: "📋", detail: "Plantilla clásica o FUDO", onClick: () => setShowImport(true) },
                       { label: "Importar WhatsApp", icon: "💬", onClick: () => setShowImportWa(true) },
                       { label: "Exportar (Excel)", icon: "⬇️", onClick: () => { window.location.href = "/api/vendor/products/export"; } },
                       { label: "Descargar plantilla", icon: "📄", onClick: () => { window.location.href = "/api/vendor/products/template"; } },

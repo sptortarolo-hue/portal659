@@ -204,21 +204,37 @@ export async function POST(request: Request) {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
       const order = await res.json();
-      console.log(`[mp-webhook] orders QR: id=${orderId} status=${order?.status} ext=${order?.external_reference}`);
-      if (order?.status === "processed" && order?.external_reference?.startsWith("mpqr_")) {
-        // Tolerante a migración sin aplicar: si no existe la columna
-        // booking_id, el QR sigue funcionando (solo no marca la seña).
-        let qrOrder: { id: string; vendor_id: string; order_id: string | null; booking_id?: string | null; amount: number; is_direct: boolean | null } | null = null;
-        try {
-          qrOrder = (await queryOne<{ id: string; vendor_id: string; order_id: string | null; booking_id?: string | null; amount: number; is_direct: boolean | null }>(
-            `SELECT id, vendor_id, order_id, booking_id, amount, is_direct FROM mp_qr_orders WHERE external_reference = $1 LIMIT 1`,
-            [order.external_reference]
-          )) ?? null;
-        } catch {
-          qrOrder = (await queryOne<{ id: string; vendor_id: string; order_id: string | null; amount: number; is_direct: boolean | null }>(
-            `SELECT id, vendor_id, order_id, amount, is_direct FROM mp_qr_orders WHERE external_reference = $1 LIMIT 1`,
-            [order.external_reference]
-          )) ?? null;
+      const txPayments = (order?.transactions?.payments || []) as Array<{ status?: string }>;
+      const orderPaid =
+        order?.status === "processed" ||
+        order?.status_detail === "accredited" ||
+        txPayments.some((t) => t?.status === "processed" || t?.status === "approved");
+      console.log(`[mp-webhook] orders QR: id=${orderId} status=${order?.status}/${order?.status_detail} tx=${txPayments.map((t) => t?.status).join(",")} ext=${order?.external_reference}`);
+      if (orderPaid && order?.external_reference?.startsWith("mpqr_")) {
+        // Tolerante a migración sin aplicar: SELECT base sin columnas
+        // opcionales (is_direct/booking_id — pedirlas en ambas ramas rompía
+        // los dos SELECT y la acreditación entera en prod). Cada opcional va
+        // en su try; sin ellas el QR acredita igual.
+        let qrOrder: { id: string; vendor_id: string; order_id: string | null; booking_id?: string | null; amount: number; is_direct?: boolean | null } | null = null;
+        qrOrder = (await queryOne<{ id: string; vendor_id: string; order_id: string | null; amount: number }>(
+          `SELECT id, vendor_id, order_id, amount FROM mp_qr_orders WHERE external_reference = $1 LIMIT 1`,
+          [order.external_reference]
+        )) ?? null;
+        if (qrOrder) {
+          try {
+            const extra = await queryOne<{ booking_id: string | null }>(
+              `SELECT booking_id FROM mp_qr_orders WHERE id = $1`,
+              [qrOrder.id]
+            );
+            qrOrder.booking_id = extra?.booking_id ?? null;
+          } catch { /* columna sin migrar */ }
+          try {
+            const extra = await queryOne<{ is_direct: boolean | null }>(
+              `SELECT is_direct FROM mp_qr_orders WHERE id = $1`,
+              [qrOrder.id]
+            );
+            qrOrder.is_direct = extra?.is_direct ?? null;
+          } catch { /* columna sin migrar */ }
         }
         if (qrOrder) {
           await queryOne(
@@ -336,18 +352,28 @@ export async function POST(request: Request) {
         // Rama cobro por QR MP interoperable: portal659_mpqr_{vendorId}_{ts}.
         if (externalRef?.startsWith("mpqr_")) {
           try {
-            // Tolerante a migración sin aplicar (ver nota en la rama orders).
-            let qrOrder: { id: string; vendor_id: string; order_id: string | null; booking_id?: string | null; amount: number; is_direct: boolean | null } | null = null;
-            try {
-              qrOrder = (await queryOne<{ id: string; vendor_id: string; order_id: string | null; booking_id?: string | null; amount: number; is_direct: boolean | null }>(
-                `SELECT id, vendor_id, order_id, booking_id, amount, is_direct FROM mp_qr_orders WHERE external_reference = $1 LIMIT 1`,
-                [externalRef]
-              )) ?? null;
-            } catch {
-              qrOrder = (await queryOne<{ id: string; vendor_id: string; order_id: string | null; amount: number; is_direct: boolean | null }>(
-                `SELECT id, vendor_id, order_id, amount, is_direct FROM mp_qr_orders WHERE external_reference = $1 LIMIT 1`,
-                [externalRef]
-              )) ?? null;
+            // Tolerante a migración sin aplicar (ver nota en la rama orders):
+            // SELECT base + opcionales (booking_id/is_direct) en try separados.
+            let qrOrder: { id: string; vendor_id: string; order_id: string | null; booking_id?: string | null; amount: number; is_direct?: boolean | null } | null = null;
+            qrOrder = (await queryOne<{ id: string; vendor_id: string; order_id: string | null; amount: number }>(
+              `SELECT id, vendor_id, order_id, amount FROM mp_qr_orders WHERE external_reference = $1 LIMIT 1`,
+              [externalRef]
+            )) ?? null;
+            if (qrOrder) {
+              try {
+                const extra = await queryOne<{ booking_id: string | null }>(
+                  `SELECT booking_id FROM mp_qr_orders WHERE id = $1`,
+                  [qrOrder.id]
+                );
+                qrOrder.booking_id = extra?.booking_id ?? null;
+              } catch { /* columna sin migrar */ }
+              try {
+                const extra = await queryOne<{ is_direct: boolean | null }>(
+                  `SELECT is_direct FROM mp_qr_orders WHERE id = $1`,
+                  [qrOrder.id]
+                );
+                qrOrder.is_direct = extra?.is_direct ?? null;
+              } catch { /* columna sin migrar */ }
             }
             if (qrOrder) {
               await queryOne(

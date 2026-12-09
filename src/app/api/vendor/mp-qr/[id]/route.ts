@@ -17,13 +17,18 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     }
   })();
   if (!gate?.vendor) {
+    console.log(`[mp-qr poll] hit id=${id} sin vendor (403)`);
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
   const vendorId = (gate.vendor as any).id as string;
   const isPreview = gate.previewSession === true;
 
-  // Tolerante a migración sin aplicar: sin la columna booking_id el QR sigue
-  // funcionando para pedidos, solo no marca la seña del turno.
+  // Tolerante a migración sin aplicar: SELECT base sin columnas opcionales
+  // (is_direct/booking_id pueden no existir en prod — migrate-mp-qr-direct.sql
+  // sin aplicar rompía AMBOS selects y el polling moría antes de consultar a
+  // MP: la pantalla quedaba "esperando" para siempre). Las opcionales van en
+  // try separados; sin ellas el QR acredita igual (no marca seña ni completa
+  // la directa, como ya degradaba el POST).
   let row: {
     id: string;
     status: string;
@@ -34,29 +39,34 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     mp_order_id: string | null;
     external_reference?: string | null;
     vendor_id: string;
-    is_direct: boolean | null;
+    is_direct?: boolean | null;
     booking_id?: string | null;
   } | null = null;
-  try {
-    row = (await queryOne<{
-      id: string; status: string; amount: number; paid_at: string | null; expires_at: string | null;
-      order_id: string | null; mp_order_id: string | null; external_reference: string | null; vendor_id: string; is_direct: boolean | null;
-      booking_id?: string | null;
-    }>(
-      `SELECT id, status, amount, paid_at, expires_at, order_id, mp_order_id, external_reference, vendor_id, is_direct, booking_id
-       FROM mp_qr_orders WHERE id = $1 AND vendor_id = $2 LIMIT 1`,
-      [id, vendorId]
-    )) ?? null;
-  } catch {
-    row = (await queryOne<{
-      id: string; status: string; amount: number; paid_at: string | null; expires_at: string | null;
-      order_id: string | null; mp_order_id: string | null; external_reference: string | null; vendor_id: string; is_direct: boolean | null;
-    }>(
-      `SELECT id, status, amount, paid_at, expires_at, order_id, mp_order_id, external_reference, vendor_id, is_direct
-       FROM mp_qr_orders WHERE id = $1 AND vendor_id = $2 LIMIT 1`,
-      [id, vendorId]
-    )) ?? null;
+  row = (await queryOne<{
+    id: string; status: string; amount: number; paid_at: string | null; expires_at: string | null;
+    order_id: string | null; mp_order_id: string | null; external_reference: string | null; vendor_id: string;
+  }>(
+    `SELECT id, status, amount, paid_at, expires_at, order_id, mp_order_id, external_reference, vendor_id
+     FROM mp_qr_orders WHERE id = $1 AND vendor_id = $2 LIMIT 1`,
+    [id, vendorId]
+  )) ?? null;
+  if (row) {
+    try {
+      const extra = await queryOne<{ is_direct: boolean | null }>(
+        `SELECT is_direct FROM mp_qr_orders WHERE id = $1`,
+        [row.id]
+      );
+      row.is_direct = extra?.is_direct ?? null;
+    } catch { /* columna sin migrar: se trata como no-directa */ }
+    try {
+      const extra = await queryOne<{ booking_id: string | null }>(
+        `SELECT booking_id FROM mp_qr_orders WHERE id = $1`,
+        [row.id]
+      );
+      row.booking_id = extra?.booking_id ?? null;
+    } catch { /* columna sin migrar: la seña se marca a mano */ }
   }
+  console.log(`[mp-qr poll] hit id=${id} vendor=${vendorId} row=${row?.status ?? "none"} mp_order=${row?.mp_order_id ?? "null"}`);
 
   if (!row) {
     return NextResponse.json({ error: "No encontrado" }, { status: 404 });

@@ -9,6 +9,7 @@ import { ModifierPicker } from "@/components/offers/modifier-picker";
 import { ProductPickCard } from "@/components/vendor/product-pick-card";
 import { CustomerPicker, type LookupCustomer } from "@/components/vendor/customer-picker";
 import { cashAppliesToItem, normalizeCashPct } from "@/lib/cash-discount";
+import { parseIvaRate } from "@/lib/iva";
 import { bankAccountLabel, needsAccountPicker, pickDefaultAccount } from "@/lib/bank-accounts";
 import { BankAccountPickerModal } from "@/components/vendor/bank-account-picker";
 import { tenderState } from "@/lib/cash-tender";
@@ -97,6 +98,8 @@ type Product = {
   category?: string | null;
   requires_prep?: boolean;
   cash_discount_excluded?: boolean | null;
+  /** Alícuota de IVA incluida en el precio (21 | 10.5 | 0). */
+  iva_rate?: number | null;
   /** Venta en packs (ej: 6). El precio es del paquete; la unidad se deriva. */
   pack_size?: number | null;
   /** Moda: el producto se vende por variante (color × talle). */
@@ -165,6 +168,8 @@ type LineItem = {
   _sig?: string;
   /** Línea creada leyendo una etiqueta de balanza (badge 🏷️). */
   label?: boolean;
+  /** Snapshot de la alícuota de IVA del producto (para discriminar offline). */
+  iva_rate?: number;
 };
 
 /** Firma de las piezas del choosed combo (coincide con comboMembersKey del carrito). */
@@ -856,6 +861,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
               available: p.available,
               requires_prep: p.requires_prep,
               cash_discount_excluded: p.cash_discount_excluded,
+              iva_rate: p.iva_rate ?? null,
               pack_size: p.pack_size ?? null,
               has_variants: p.has_variants,
               unit: p.unit ?? null,
@@ -993,6 +999,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         modifiers: [],
         hasPromo: p.promo_price != null,
         cashExcluded: p.cash_discount_excluded === true,
+        iva_rate: parseIvaRate(p.iva_rate) ?? undefined,
         unit: "kg",
         label: true,
         _sig: sig,
@@ -1533,6 +1540,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         requires_prep: p.requires_prep !== false, modifiers,
         hasPromo: v ? v.promo != null : p.promo_price != null,
         cashExcluded: p.cash_discount_excluded === true,
+        iva_rate: parseIvaRate(p.iva_rate) ?? undefined,
         packSize: packOf(p),
         unit: (p as any).unit === "kg" ? "kg" : undefined,
         comboMembers: sig ? comboMembers : undefined,
@@ -2355,6 +2363,8 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         const items = ((d.payload.items || []) as any[]).map((i) => ({
           qty: Number(i.qty) || 1,
           name: String(i.name || ""),
+          price: Number(i.price) || 0,
+          iva_rate: parseIvaRate(i.iva_rate) ?? undefined,
           modifiers: Array.isArray(i.modifiers) ? i.modifiers.map((m: any) => String(m)) : [],
           combo_members: Array.isArray(i.comboMembers)
             ? (i.comboMembers as ComboMemberRow[]).map((mm) => (mm.qty > 1 ? `${mm.qty}× ${mm.name}` : mm.name))

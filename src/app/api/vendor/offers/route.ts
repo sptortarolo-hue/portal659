@@ -7,6 +7,7 @@ import { isValidDateOnly, toDateOnly } from "@/lib/expiry";
 import { normalizePlu } from "@/lib/scale-barcode";
 import { attachPackagingToRows } from "@/lib/product-packaging-server";
 import { priceForProduct } from "@/lib/price-input";
+import { parseIvaRate } from "@/lib/iva";
 import { NextResponse } from "next/server";
 import type { Plan, Vendor } from "@/types/database";
 
@@ -515,6 +516,31 @@ export async function POST(request: Request) {
         extraCols.push("suggestible_position");
         extraVals.push(0);
       }
+    }
+  }
+  // IVA discriminable (migrate-product-iva.sql): alícuota incluida en el
+  // precio de venta (21 | 10.5 | 0). Tolerante a migración sin aplicar: el
+  // 21% es el default de la columna, así que elegirlo nunca rompe el alta;
+  // una alícuota distinta sin la migración avisa con el archivo (no se
+  // pierde en silencio).
+  const hasIvaRateCol = await queryOne<{ exists: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'products' AND column_name = 'iva_rate') AS exists`
+  ).catch(() => ({ exists: false }));
+  if (body?.iva_rate !== undefined && body?.iva_rate !== null && body?.iva_rate !== "") {
+    const parsed = parseIvaRate(body.iva_rate);
+    if (parsed == null) {
+      return NextResponse.json({ error: "Alícuota de IVA inválida (21%, 10,5% o 0%)" }, { status: 400 });
+    }
+    if (hasIvaRateCol?.exists !== true) {
+      if (parsed !== 21) {
+        return NextResponse.json(
+          { error: "Falta aplicar supabase/self-host/migrate-product-iva.sql para guardar la alícuota de IVA" },
+          { status: 503 }
+        );
+      }
+    } else {
+      extraCols.push("iva_rate");
+      extraVals.push(parsed);
     }
   }
   // $15 = available (false mientras no tenga precio); las columnas extra arrancan en $16.

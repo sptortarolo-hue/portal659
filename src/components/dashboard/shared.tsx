@@ -18,6 +18,7 @@ import { cameraAvailable, cameraError } from "@/lib/camera-error";
 import { getPricingStatus } from "@/lib/pricing-status";
 import { marginListRuleLabel } from "@/lib/cost-reprice";
 import { gainFromPriceCost } from "@/lib/price-rounding";
+import { IVA_RATES, normalizeIvaRate, splitIvaGross, ivaRateLabel } from "@/lib/iva";
 import { HoursEditor } from "@/components/dashboard/hours-editor";
 import { BankAccountsManager } from "@/components/dashboard/bank-accounts-manager";
 import { SupplierSelect } from "@/components/dashboard/supplier-select";
@@ -333,6 +334,9 @@ type OfferFormProps = {
   setOffRequiresPrep?: (v: boolean) => void;
   offCashExcluded?: boolean;
   setOffCashExcluded?: (v: boolean) => void;
+  /** Alícuota de IVA incluida en el precio de venta (21 | 10.5 | 0). */
+  offIvaRate?: number;
+  setOffIvaRate?: (v: number) => void;
   /** "Se vende de a N" (pack): string con el N, "" = por unidad. Visible donde el editor lo pasa (gastro y comercio). */
   offPackSize?: string;
   setOffPackSize?: (v: string) => void;
@@ -388,6 +392,59 @@ type OfferFormProps = {
   onClose?: () => void;
 };
 
+/**
+ * Alícuota de IVA del producto. El precio de venta YA incluye el IVA (como
+ * en Square/Fudo "tax inclusive"): esto solo se discrimina en el ticket
+ * (neto + IVA contenido), nunca suma nada al precio. Con precio cargado
+ * muestra la extracción en vivo. Compartido por OfferForm y el form moda.
+ */
+export function IvaRateSelect({
+  value,
+  onChange,
+  price,
+  promoPrice,
+}: {
+  value: number;
+  onChange: (v: number) => void;
+  price?: string;
+  promoPrice?: string;
+}) {
+  const rate = normalizeIvaRate(value);
+  const effective = Number(promoPrice) > 0 ? Number(promoPrice) : Number(price);
+  const split = Number.isFinite(effective) && effective > 0 ? splitIvaGross(effective, rate) : null;
+  return (
+    <div>
+      <Label>IVA sobre el precio de venta</Label>
+      <select
+        value={String(rate)}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="mt-1 flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+        aria-label="Alícuota de IVA incluida en el precio de venta"
+      >
+        {IVA_RATES.map((r) => (
+          <option key={r} value={r}>
+            {r === 21 ? "21% — general" : r === 10.5 ? "10,5% — reducida" : "0% — exento (sin IVA)"}
+          </option>
+        ))}
+      </select>
+      <p className="text-xs text-muted-foreground mt-0.5">
+        El precio ya incluye el IVA: no cambia lo que paga el cliente, solo se discrimina en el ticket.
+        {split && (
+          <>
+            {" "}Con este precio: neto <strong className="text-foreground">${split.net.toLocaleString("es-AR")}</strong>
+            {rate > 0 ? (
+              <> + IVA contenido <strong className="text-foreground">${split.iva.toLocaleString("es-AR")}</strong> ({ivaRateLabel(rate)})</>
+            ) : (
+              <> (exento: sin IVA contenido)</>
+            )}
+            .
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
 export function OfferForm({
   categories,
   editingId,
@@ -410,6 +467,7 @@ export function OfferForm({
   showPrep = false,
   offRequiresPrep = true, setOffRequiresPrep,
   offCashExcluded = false, setOffCashExcluded,
+  offIvaRate = 21, setOffIvaRate,
   offPackSize = "", setOffPackSize,
   showUnit = false,
   offUnit = "unidad", setOffUnit,
@@ -668,6 +726,9 @@ export function OfferForm({
               onCheckedChange={(v) => setOffCashExcluded(!v)}
             />
           </div>
+        )}
+        {setOffIvaRate && (
+          <IvaRateSelect value={offIvaRate} onChange={setOffIvaRate} price={offPrice} promoPrice={offPromoPrice} />
         )}
         <div><Label>Categoría</Label><select className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={offCategory} onChange={(e) => setOffCategory(e.target.value)}>{categories.length === 0 && <option value="otras">otras</option>}{categories.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}{showCurrentAsOption && <option value={offCategory}>{offCategory}</option>}</select></div>
         {setOffPackSize && (

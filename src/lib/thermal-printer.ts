@@ -1,5 +1,10 @@
 import type { Order, OrderItem } from "@/types/database";
 import { orderLineTotal } from "@/lib/order-line";
+import {
+  summarizeOrderIva,
+  ivaBreakdownRows,
+  IVA_TRANSPARENCY_LEGEND,
+} from "@/lib/iva";
 import { CASH_METHOD_LABELS } from "@/lib/cash-methods";
 import { formatDeliveryWindow } from "@/lib/delivery-schedule";
 import { code128BarWidths } from "@/lib/code128";
@@ -606,6 +611,9 @@ export type ReceiptExtra = {
     qty: number;
     modifiers?: string[];
     unit?: string;
+    pack_size?: number;
+    /** Alícuota de IVA de la línea (snapshot al vender) para discriminar. */
+    iva_rate?: number | null;
     /** Componentes de combo (sub-líneas en el ticket). */
     combo_members?: { product_id?: string; name?: string; qty?: number }[];
   }[];
@@ -879,7 +887,41 @@ async function composeReceipt(
   printer.setTextSize(0, 0);
   printer.bold(false);
 
-  printer.alignLeft();
+  // IVA incluido discriminado (Régimen de Transparencia Fiscal): el precio
+  // ya trae el IVA; este bloque solo lo extrae por alícuota desde el
+  // snapshot de cada línea (orders.items[].iva_rate). Sin snapshot (pedidos
+  // viejos o sin migrate-product-iva.sql) el ticket sale como siempre. El
+  // comprobante fiscal ARCA sigue saliendo como Factura C (ImpIVA=0 en el
+  // WSFE): acá va solo la discriminación informativa para el cliente.
+  const ivaSummary = summarizeOrderIva(receiptItems, {
+    total: receiptTotal,
+    deliveryFee: hasItemOverride ? 0 : Number((order as any)?.delivery_fee) || 0,
+  });
+  if (ivaSummary) {
+    printer.println("");
+    printer.bold(true);
+    printer.println("IVA incluido en el total:");
+    printer.bold(false);
+    for (const row of ivaBreakdownRows(ivaSummary)) {
+      if (row.bold) printer.bold(true);
+      printer.println(`${row.label} $${row.amount.toLocaleString("es-AR")}`);
+      if (row.bold) printer.bold(false);
+    }
+    printer.alignCenter();
+    let legendLine = "";
+    for (const word of IVA_TRANSPARENCY_LEGEND.split(" ")) {
+      if (legendLine && `${legendLine} ${word}`.length > width) {
+        printer.println(legendLine);
+        legendLine = word;
+      } else {
+        legendLine = legendLine ? `${legendLine} ${word}` : word;
+      }
+    }
+    if (legendLine) printer.println(legendLine);
+    printer.alignLeft();
+  } else {
+    printer.alignLeft();
+  }
   const paymentStr =
     order.payment_method === "efectivo" ? "Efectivo" :
     order.payment_method === "transferencia" ? "Transferencia" :

@@ -3,6 +3,7 @@ import { queryOne, withTransaction } from "@/lib/db";
 import { isValidDateOnly, toDateOnly } from "@/lib/expiry";
 import { normalizePlu } from "@/lib/scale-barcode";
 import { autoRepriceAll } from "@/lib/price-auto-server";
+import { parseIvaRate } from "@/lib/iva";
 import { NextResponse } from "next/server";
 
 export async function PATCH(
@@ -41,7 +42,7 @@ export async function PATCH(
     "online_available", "scale_plu", "margin_list_id",
     "count_pack", "package_price",
     "parent_id", "presentation_label", "presentation_qty", "presentation_unit",
-  "suggestible",
+  "suggestible", "iva_rate",
   ] as const;
 
   const safeUpdate: Record<string, unknown> = {};
@@ -395,6 +396,30 @@ export async function PATCH(
   }
   if ("cash_discount_excluded" in safeUpdate) {
     safeUpdate.cash_discount_excluded = safeUpdate.cash_discount_excluded === true;
+  }
+  // IVA discriminable (migrate-product-iva.sql): 21 | 10.5 | 0, incluida en
+  // el precio. Tolerante a migración sin aplicar: el 21% (default) se
+  // ignora en silencio para no romper el ABM; otra alícuota sin la columna
+  // avisa con el archivo en vez de perderse.
+  if ("iva_rate" in safeUpdate) {
+    const hasIvaRate = await queryOne<{ exists: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'products' AND column_name = 'iva_rate') AS exists`
+    ).catch(() => ({ exists: false }));
+    const parsed = parseIvaRate(safeUpdate.iva_rate);
+    if (parsed == null) {
+      return NextResponse.json({ error: "Alícuota de IVA inválida (21%, 10,5% o 0%)" }, { status: 400 });
+    }
+    if (hasIvaRate?.exists !== true) {
+      if (parsed !== 21) {
+        return NextResponse.json(
+          { error: "Falta aplicar supabase/self-host/migrate-product-iva.sql para guardar la alícuota de IVA" },
+          { status: 503 }
+        );
+      }
+      delete safeUpdate.iva_rate;
+    } else {
+      safeUpdate.iva_rate = parsed;
+    }
   }
   // Solo-promo (vidriera): tolerante a migración sin aplicar.
   if ("promo_only" in safeUpdate) {

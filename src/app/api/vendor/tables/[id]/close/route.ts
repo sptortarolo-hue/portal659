@@ -605,19 +605,25 @@ export async function POST(
         .sort((a, b) => (String((a as any).created_at) < String((b as any).created_at) ? -1 : 1))
         .slice(-1)[0]?.id ?? null,
     fiscalItems: (() => {
-      const map = new Map<string, { name: string; qty: number; price: number; modifiers?: string[] }>();
+      const map = new Map<string, { name: string; qty: number; price: number; modifiers?: string[]; pack_size?: number; unit?: string; iva_rate?: number }>();
       for (const d of perOrder.values()) {
         for (const raw of d.items as any[]) {
           const name = String(raw?.name ?? "").trim() || "Ítem";
           const qty = Number(raw?.qty) || 1;
           const price = Number(raw?.price) || 0;
+          const ivaRate = raw?.iva_rate != null && Number.isFinite(Number(raw.iva_rate)) ? Number(raw.iva_rate) : undefined;
+          const packSize = Number(raw?.pack_size) >= 2 ? Math.floor(Number(raw.pack_size)) : undefined;
+          const unit = raw?.unit === "kg" ? "kg" : undefined;
           const mods = Array.isArray(raw?.modifiers)
             ? raw.modifiers.map((m: any) => String(typeof m === "string" ? m : m?.label ?? "")).filter(Boolean).sort()
             : [];
-          const key = `${name}|${price}|${mods.join(",")}`;
+          // La alícuota/pack forman parte de la clave: dos líneas iguales en
+          // nombre y precio pero con distinto IVA no se fusionan (el bloque
+          // de IVA del ticket fiscal agruparía mal).
+          const key = `${name}|${price}|${mods.join(",")}|${ivaRate ?? ""}|${packSize ?? ""}|${unit ?? ""}`;
           const prev = map.get(key);
           if (prev) prev.qty = Math.round((prev.qty + qty) * 1000) / 1000;
-          else map.set(key, { name, qty, price, ...(mods.length > 0 ? { modifiers: mods } : {}) });
+          else map.set(key, { name, qty, price, ...(mods.length > 0 ? { modifiers: mods } : {}), ...(ivaRate != null ? { iva_rate: ivaRate } : {}), ...(packSize != null ? { pack_size: packSize } : {}), ...(unit ? { unit } : {}) });
         }
       }
       return [...map.values()].slice(0, 60);

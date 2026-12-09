@@ -31,6 +31,7 @@ import {
   normalizeClientKey,
   parseOccurredAt,
 } from "@/lib/sync-idempotency";
+import { parseIvaRate } from "@/lib/iva";
 import { NextResponse } from "next/server";
 
 const PAYMENT_METHODS = ["efectivo", "transferencia", "tarjeta", "mixto", "whatsapp", "fiado"] as const;
@@ -179,7 +180,13 @@ export async function POST(request: Request) {
   // el nombre y el precio se conservan para ticket/totales).
   const isUuid = (s: unknown): s is string =>
     typeof s === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
-  const normalizedItems: { product_id?: any; variant_id?: any; name: any; price: number; qty: number; modifiers?: any; requires_prep: boolean; pack_size?: number; unit?: string; manual?: boolean; combo_members?: any[] }[] = items.map((i: any) => ({
+  // IVA discriminable (migrate-product-iva.sql): las líneas con producto
+  // reciben el snapshot desde pricing; las manuales/passthrough conservan
+  // la alícuota que trae el snapshot local del panel (offline) y, si no
+  // trae, caen a la general 21% SOLO si la columna existe (sin migración
+  // el ticket no discrimina, como antes).
+  const hasIvaRateCol = await hasColumn(POOL_QUERIER, "products", "iva_rate");
+  const normalizedItems: { product_id?: any; variant_id?: any; name: any; price: number; qty: number; modifiers?: any; requires_prep: boolean; pack_size?: number; unit?: string; manual?: boolean; combo_members?: any[]; iva_rate?: number }[] = items.map((i: any) => ({
     product_id: isUuid(i.product_id) ? i.product_id : undefined,
     variant_id: isUuid(i.variant_id) ? i.variant_id : undefined,
     name: i.name,
@@ -189,6 +196,9 @@ export async function POST(request: Request) {
     requires_prep: i.requires_prep !== false,
     unit: i.unit === "kg" ? "kg" : undefined,
     manual: i.manual === true ? true : undefined,
+    iva_rate: hasIvaRateCol
+      ? (parseIvaRate(i.iva_rate) ?? (i.manual === true ? 21 : undefined))
+      : undefined,
     // Armado por unidad de combos: el server lo valida (pricing).
     combo_members: Array.isArray(i.combo_members) ? i.combo_members.slice(0, 60) : undefined,
   }));

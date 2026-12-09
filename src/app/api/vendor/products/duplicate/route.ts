@@ -176,6 +176,7 @@ export async function POST(request: Request) {
     { col: "scale_plu", val: null }, // PLU no se copia (debe ser único)
     { col: "size_guide", val: shareDesc ? source.size_guide : null },
     { col: "online_available", val: source.online_available },
+    { col: "iva_rate", val: source.iva_rate },
   ];
   for (const { col, val } of optionalCols) {
     const hasCol = await queryOne<{ exists: boolean }>(

@@ -1,5 +1,7 @@
 "use client";
 
+import { summarizeOrderIva, ivaBreakdownRows, IVA_TRANSPARENCY_LEGEND } from "./iva";
+
 /**
  * Ticket de contingencia offline (Track Impresión F1).
  *
@@ -24,6 +26,8 @@ export type ContingencyItem = {
   modifiers?: string[] | string | null;
   /** Componentes del combo ya como "1× Remera Lisa (Blanca · M)". */
   combo_members?: string[] | null;
+  /** Snapshot de la alícuota de IVA (discrimina en el TICKET offline). */
+  iva_rate?: number | null;
 };
 
 export type ContingencyDoc = {
@@ -236,6 +240,30 @@ export function buildContingencyBytes(doc: ContingencyDoc): Uint8Array {
   }
   p.text(`TOTAL: ${money(doc.total)}`);
   p.doubleSize(false).bold(false);
+  // IVA incluido discriminado: solo en el TICKET (la comanda/precuenta no
+  // es venta). Mismo criterio que el ticket del servidor: sin snapshot de
+  // alícuota en las líneas no se imprime nada. Los descuentos ya vienen
+  // netos en doc.total y el resumen los distribuye proporcionalmente.
+  if (doc.kind === "TICKET") {
+    const ivaSummary = summarizeOrderIva(doc.items as any[], {
+      total: doc.total,
+      lineGrossOf: (i) => (Number((i as any).price) || 0) * (Number((i as any).qty) || 0),
+    });
+    if (ivaSummary) {
+      p.text("");
+      p.bold(true).text("IVA incluido en el total:").bold(false);
+      for (const row of ivaBreakdownRows(ivaSummary)) {
+        const amt = money(row.amount);
+        const line = `${row.label} ${amt}`;
+        if (row.bold) p.bold(true);
+        p.text(line.length <= width ? padRight(row.label, width - amt.length) + amt : line);
+        if (row.bold) p.bold(false);
+      }
+      p.align(1);
+      for (const line of wrap(IVA_TRANSPARENCY_LEGEND, width)) p.text(line);
+      p.align(0);
+    }
+  }
   if (doc.paymentLabel) p.text(`Pago: ${doc.paymentLabel}`);
   if ((doc.cashPct ?? 0) > 0 && (doc.cashTotal ?? 0) > 0) {
     p.text(`Efectivo (-${doc.cashPct}%): ${money(doc.cashTotal as number)}`);

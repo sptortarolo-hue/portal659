@@ -67,6 +67,7 @@ export function slimProductsForSnapshot(mapped: any[]): any[] {
     available: p.available,
     requires_prep: p.requires_prep,
     cash_discount_excluded: p.cash_discount_excluded,
+    iva_rate: p.iva_rate ?? null,
     pack_size: p.pack_size ?? null,
     has_variants: p.has_variants,
     unit: p.unit ?? null,

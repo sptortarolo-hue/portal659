@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { ORDER_STATUS_LABELS, CONDITION_META } from "@/lib/order-utils";
 import type { Order } from "@/types/database";
+import { summarizeOrderIva, ivaBreakdownRows, IVA_TRANSPARENCY_LEGEND } from "@/lib/iva";
 
 type MeResponse = {
   vendor: {
@@ -37,6 +38,9 @@ function leftRight(left: string, right: string, width: number): string {
 type PrintItem = {
   name: string;
   price: number;
+  qty?: number;
+  pack_size?: number;
+  iva_rate?: number | null;
   quantity?: number;
   variants?: Record<string, unknown>;
   modifiers?: { name: string }[] | string[];
@@ -156,6 +160,28 @@ export default function ImprimirPedidoPage() {
   const totals: string[] = [];
   if (deliveryCost > 0) totals.push(leftRight("Envío:", dollar(deliveryCost), width));
   totals.push(leftRight("TOTAL:", dollar(order.total ?? 0), width));
+  // IVA incluido discriminado (snapshot por línea, igual que el ticket
+  // térmico). Pedidos sin snapshot: sin bloque, como siempre.
+  const ivaSummary = summarizeOrderIva(
+    rawItems.map((it: any) => ({
+      price: Number(it.price) || 0,
+      qty: Number(it.qty ?? it.quantity) || 1,
+      pack_size: it.pack_size,
+      iva_rate: it.iva_rate,
+    })),
+    {
+      total: Number(order.total) || 0,
+      deliveryFee: Number((order as any).delivery_fee) || 0,
+    }
+  );
+  if (ivaSummary) {
+    totals.push("");
+    totals.push("IVA incluido en el total:");
+    for (const row of ivaBreakdownRows(ivaSummary)) {
+      totals.push(leftRight(row.label, dollar(row.amount), width));
+    }
+    totals.push(IVA_TRANSPARENCY_LEGEND);
+  }
 
   const footer: string[] = [];
   if (order.notes) {

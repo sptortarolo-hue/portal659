@@ -10,7 +10,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { Badge } from "@/components/ui/badge";
-import { OfferForm, OfferList, CategoryManager, apiJson, useFormDraft } from "@/components/dashboard/shared";
+import { OfferForm, IvaRateSelect, OfferList, CategoryManager, apiJson, useFormDraft } from "@/components/dashboard/shared";
+import { normalizeIvaRate } from "@/lib/iva";
 import { MoreActionsMenu } from "@/components/dashboard/more-actions-menu";
 import { VolumeEditor } from "@/components/dashboard/volume-editor";
 import { MarginListsManager, type MarginList } from "@/components/dashboard/margin-lists-manager";
@@ -58,6 +59,8 @@ type OfferRow = {
   promo_price: number | null;
   requires_prep?: boolean;
   cash_discount_excluded?: boolean;
+  /** Alícuota de IVA incluida en el precio (21 | 10.5 | 0). */
+  iva_rate?: number | null;
   has_variants?: boolean;
   /** Código interno (SKU): escáner de mostrador + etiquetas. */
   sku?: string | null;
@@ -214,6 +217,7 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
   // aunque el switch no se muestre (así no entran al flow de cocina del POS).
   const [offRequiresPrep, setOffRequiresPrep] = useState(showPrep);
   const [offCashExcluded, setOffCashExcluded] = useState(false);
+  const [offIvaRate, setOffIvaRate] = useState(21);
   const [offSku, setOffSku] = useState("");
   // Proveedor habitual y vencimiento (inventario).
   const [offSupplierId, setOffSupplierId] = useState("");
@@ -296,6 +300,7 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
     setOffStockLowThreshold(5);
     setOffRequiresPrep(showPrep);
     setOffCashExcluded(false);
+    setOffIvaRate(21);
     setOffSku("");
     setOffSupplierId("");
     setOffMarginListId("");
@@ -329,6 +334,7 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
     // Sin switch visible (retail): al guardar queda en false, nunca cocina.
     setOffRequiresPrep(showPrep ? offer.requires_prep !== false : false);
     setOffCashExcluded(!!offer.cash_discount_excluded);
+    setOffIvaRate(normalizeIvaRate(offer.iva_rate));
     setOffSku((offer as { sku?: string | null }).sku ?? "");
     setOffSupplierId(offer.supplier_id ? String(offer.supplier_id) : "");
     setOffExpiresAt(toDateOnly(offer.expires_at) || "");
@@ -361,7 +367,7 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
     editingId: string | null; offName: string; offDesc: string; offPrice: string;
     offCategory: string; offPreview: string | null; offStock: number;
     offStockControl: boolean; offPromoPrice: string; offCost: string;
-    offStockLowThreshold: number; offRequiresPrep: boolean; offCashExcluded: boolean;
+    offStockLowThreshold: number; offRequiresPrep: boolean; offCashExcluded: boolean; offIvaRate: number;
     offHasVariants: boolean; offSizeGuide: string; offSku: string;
     offSupplierId: string; offExpiresAt: string; offPackSize: string; variantRows: VariantRow[];
     hadFile: boolean;
@@ -372,14 +378,14 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
   const productDraft = useFormDraft<ProductDraft>({
     vendorId,
     key: "product-manager",
-    watch: [showForm, editingId, offName, offDesc, offPrice, offCategory, offPreview, offStock, offStockControl, offPromoPrice, offCost, offStockLowThreshold, offRequiresPrep, offCashExcluded, offHasVariants, offSizeGuide, offSku, offSupplierId, offExpiresAt, offPackSize, variantRows],
+    watch: [showForm, editingId, offName, offDesc, offPrice, offCategory, offPreview, offStock, offStockControl, offPromoPrice, offCost, offStockLowThreshold, offRequiresPrep, offCashExcluded, offIvaRate, offHasVariants, offSizeGuide, offSku, offSupplierId, offExpiresAt, offPackSize, variantRows],
     snapshot: () => {
       if (!showForm) return null;
       if (!editingId && !offName.trim() && !offPrice && !offDesc.trim()) return null;
       return {
         editingId, offName, offDesc, offPrice, offCategory, offPreview, offStock,
         offStockControl, offPromoPrice, offCost, offStockLowThreshold, offRequiresPrep,
-        offCashExcluded, offHasVariants, offSizeGuide, offSku, offSupplierId, offExpiresAt, offPackSize, variantRows,
+        offCashExcluded, offIvaRate, offHasVariants, offSizeGuide, offSku, offSupplierId, offExpiresAt, offPackSize, variantRows,
         hadFile: offFile != null,
       };
     },
@@ -399,6 +405,7 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
       setOffStockLowThreshold(typeof d.offStockLowThreshold === "number" ? d.offStockLowThreshold : 5);
       setOffRequiresPrep(showPrep ? d.offRequiresPrep !== false : false);
       setOffCashExcluded(d.offCashExcluded === true);
+      setOffIvaRate(normalizeIvaRate((d as { offIvaRate?: unknown }).offIvaRate));
       setOffHasVariants(d.offHasVariants === true);
       setOffSizeGuide(d.offSizeGuide || "");
       setOffSku(typeof d.offSku === "string" ? d.offSku : "");
@@ -586,6 +593,7 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
           stock_low_threshold: offStockLowThreshold,
           requires_prep: offRequiresPrep,
           cash_discount_excluded: offCashExcluded,
+          iva_rate: offIvaRate,
           has_variants: offHasVariants,
           size_guide: offSizeGuide.trim() || null,
           sku: offSku.trim() || null,
@@ -612,6 +620,7 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
           stock_low_threshold: offStockControl ? offStockLowThreshold : null,
           requires_prep: offRequiresPrep,
           cash_discount_excluded: offCashExcluded,
+          iva_rate: offIvaRate,
           sku: offSku.trim() || null,
           cost_last: canEditCost && offCost.trim() !== "" && Number.isFinite(Number(offCost)) ? Math.round(Number(offCost) * 100) / 100 : undefined,
           supplier_id: canEditCost ? offSupplierId || null : undefined,
@@ -796,6 +805,7 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
           <div><Label>Precio ($)</Label><Input type="number" step="0.01" value={offPrice} onChange={(e) => setOffPrice(e.target.value)} required /></div>
         </div>
         <div><Label>Precio promo ($)</Label><Input type="number" step="0.01" value={offPromoPrice} onChange={(e) => setOffPromoPrice(e.target.value)} placeholder="Vacío si no está en oferta" /></div>
+        <IvaRateSelect value={offIvaRate} onChange={setOffIvaRate} price={offPrice} promoPrice={offPromoPrice} />
         {!offHasVariants && (
           <div>
             <Label>Se vende de a… (pack)</Label>
@@ -985,6 +995,7 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
         showPrep={showPrep}
         offRequiresPrep={offRequiresPrep} setOffRequiresPrep={setOffRequiresPrep}
         offCashExcluded={offCashExcluded} setOffCashExcluded={setOffCashExcluded}
+        offIvaRate={offIvaRate} setOffIvaRate={setOffIvaRate}
         showCost={canEditCost}
         offCost={offCost} setOffCost={setOffCost}
         costLabel={showCosts ? "Costo compra ($)" : "Costo ($)"}

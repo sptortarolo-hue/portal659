@@ -9,6 +9,7 @@ import { ModifierPicker } from "@/components/offers/modifier-picker";
 import { ProductImage } from "@/components/product-image";
 import { ProductPickCard } from "@/components/vendor/product-pick-card";
 import { cashAppliesToItem, normalizeCashPct } from "@/lib/cash-discount";
+import { parseIvaRate } from "@/lib/iva";
 import { tenderState } from "@/lib/cash-tender";
 import { mirrorVolume } from "@/lib/volume-mirror";
 import { cartLineTotal } from "@/lib/order-line";
@@ -74,6 +75,8 @@ type Product = {
   category?: string | null;
   requires_prep?: boolean;
   cash_discount_excluded?: boolean | null;
+  /** Alícuota de IVA incluida en el precio (21 | 10.5 | 0). */
+  iva_rate?: number | null;
   /** Venta en packs (ej: 6). El precio es del paquete; la unidad se deriva. */
   pack_size?: number | null;
   /** SKU (búsqueda por lector). */
@@ -90,11 +93,12 @@ type Product = {
 const CATALOG_PAGE = 60;
 
 /** Items al formato del ticket de contingencia (modificadores como labels). */
-function toContingencyItems(list: any[]): { qty: number; name: string; price?: number; modifiers: string[] }[] {
+function toContingencyItems(list: any[]): { qty: number; name: string; price?: number; modifiers: string[]; iva_rate?: number }[] {
   return (list || []).map((i) => ({
     qty: Number(i?.qty) || 1,
     name: String(i?.name || ""),
     price: Number(i?.price ?? i?.unit_price ?? 0) || 0,
+    iva_rate: parseIvaRate(i?.iva_rate) ?? undefined,
     modifiers: Array.isArray(i?.modifiers)
       ? i.modifiers.map((m: any) => (typeof m === "string" ? m : String(m?.label || ""))).filter(Boolean)
       : [],
@@ -1279,7 +1283,7 @@ export function Mesas({ vendorId, liveOrders }: { vendorId?: string | null; live
       const key = `${p.id}|${(modifiers || []).map((m) => m.label).sort().join(",")}`;
       const found = prev.find((i) => `${i.product_id}|${(i.modifiers || []).map((m) => m.label).sort().join(",")}` === key);
       if (found) return prev.map((i) => (i === found ? { ...i, qty: i.qty + pk } : i));
-      return [{ product_id: p.id, name: p.name, price: unitPrice, qty: pk, requires_prep: p.requires_prep !== false, modifiers, packSize: pk > 1 ? pk : undefined }, ...prev];
+      return [{ product_id: p.id, name: p.name, price: unitPrice, qty: pk, requires_prep: p.requires_prep !== false, modifiers, packSize: pk > 1 ? pk : undefined, iva_rate: parseIvaRate(p.iva_rate) ?? undefined }, ...prev];
     });
   }
 

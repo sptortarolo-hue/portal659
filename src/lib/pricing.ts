@@ -16,6 +16,7 @@ import {
 } from "@/lib/volume-pricing";
 import { resolveComboMembers, type ComboDefRow, type ComboVariantRow } from "@/lib/combo-server";
 import { readWeightRules, weightError, type WeightRules } from "@/lib/weight-rules";
+import { normalizeIvaRate } from "@/lib/iva";
 import type { ComboMemberRow } from "@/lib/combo";
 
 /** Interfaz mínima: sirve la Tx de withTransaction o un wrapper de queryMany. */
@@ -64,6 +65,8 @@ type ProductRow = {
   cost_last?: number | null;
   /** Empaque por producto (migrate-product-packaging.sql), se SUMA al costo. */
   packaging_cost?: number | null;
+  /** Alícuota de IVA incluida en el precio (migrate-product-iva.sql). */
+  iva_rate?: number | null;
 };
 
 type VariantRow = {
@@ -202,6 +205,7 @@ export async function resolveOrderPricing(opts: {
   // transacción y el reintento muere con 25P02 ("current transaction is
   // aborted…"), tumbando la venta.
   let products: ProductRow[] = [];
+  let hasIvaRateCol = false;
   if (productIds.size) {
     const hasPackagePrice = await hasColumn(tx, "products", "package_price");
     // Snapshot de margen real (Fase D): el costo viaja con la venta. Tolerante
@@ -212,8 +216,13 @@ export async function resolveOrderPricing(opts: {
     // sólo si existen. Sin la columna, el producto se comporta como unidad.
     const hasPackSize = await hasColumn(tx, "products", "pack_size");
     const hasUnit = await hasColumn(tx, "products", "unit");
+    // IVA por producto (migrate-product-iva.sql): sin la columna no hay
+    // snapshot y el ticket sale sin discriminar, como siempre.
+    const hasIvaRate = await hasColumn(tx, "products", "iva_rate");
+    hasIvaRateCol = hasIvaRate;
     const prodCols = [
       "id", "name", "price", "promo_price", "available", "cash_discount_excluded",
+      ...(hasIvaRate ? ["iva_rate"] : []),
       ...(hasPackSize ? ["pack_size"] : []),
       ...(hasUnit ? ["unit"] : []),
       ...(hasPackagePrice ? ["package_price"] : []),
@@ -658,6 +667,10 @@ export async function resolveOrderPricing(opts: {
       package: isPackage ? true : undefined,
       // Fase D (margen real): snapshot del costo unitario al vender.
       cost: itemCost,
+      // IVA discriminable: snapshot de la alícuota del producto al vender
+      // (la variante/combo hereda la del producto). El precio ya la incluye;
+      // solo se usa para el bloque de IVA del ticket. Sin columna = ausente.
+      iva_rate: hasIvaRateCol ? normalizeIvaRate(product.iva_rate) : undefined,
     });
   }
 

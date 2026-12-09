@@ -10,6 +10,7 @@ import { upsertCustomerFromOrder } from "@/lib/customers";
 import { toE164 } from "@/lib/phone";
 import { resolveVendorPlan } from "@/lib/plans";
 import { orderNeedsKitchen } from "@/lib/order-utils";
+import { normalizeIvaRate } from "@/lib/iva";
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 
@@ -1065,6 +1066,37 @@ export async function POST(request: Request) {
           }
         } catch {
           /* margen parcial para esta vía: no bloquea el pedido */
+        }
+        // IVA discriminable (migrate-product-iva.sql): snapshot de la
+        // alícuota por producto desde la DB (mismo criterio que el costo de
+        // arriba; nunca desde el cliente). Las variantes heredan la del
+        // producto. Best-effort: sin la columna el pedido sale sin bloque
+        // de IVA en el ticket, como antes.
+        try {
+          const ivaCol = await queryOne<{ exists: boolean }>(
+            `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'products' AND column_name = 'iva_rate') AS exists`
+          );
+          if (ivaCol?.exists === true) {
+            const stockRawIva = (metadata as Record<string, unknown>).stock_items;
+            const stockParsedIva = typeof stockRawIva === "string" ? JSON.parse(stockRawIva) : null;
+            if (Array.isArray(stockParsedIva) && stockParsedIva.length === items.length) {
+              const pIdsIva = [...new Set(stockParsedIva.map((s: any) => (typeof s?.product_id === "string" ? s.product_id : null)).filter(Boolean))] as string[];
+              if (pIdsIva.length > 0) {
+                const rowsIva = await queryMany<{ id: string; iva_rate: number | null }>(
+                  `SELECT id, iva_rate FROM products WHERE id = ANY($1) AND vendor_id = $2`,
+                  [pIdsIva, vendorId]
+                );
+                const ivaByProduct = new Map(rowsIva.map((r) => [String(r.id), normalizeIvaRate(r.iva_rate)]));
+                stockParsedIva.forEach((s: any, idx: number) => {
+                  if (!orderItems[idx] || typeof s?.product_id !== "string") return;
+                  const rate = ivaByProduct.get(String(s.product_id));
+                  if (rate != null) (orderItems[idx] as any).iva_rate = rate;
+                });
+              }
+            }
+          }
+        } catch {
+          /* sin migración: el pedido sale sin snapshot de IVA */
         }
         // Zona de envío (metadata del checkout): se valida contra el comercio.
         // Zona inexistente/inactiva → fuera de zona (entra a convenir).

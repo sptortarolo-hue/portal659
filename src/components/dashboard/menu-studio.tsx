@@ -34,6 +34,7 @@ import {
 import { CategoryPackagingManager } from "@/components/dashboard/category-packaging-manager";
 import { categoryKey } from "@/lib/product-packaging";
 import { priceForProduct } from "@/lib/price-input";
+import { normalizeIvaRate } from "@/lib/iva";
 import {
   applyRounding,
   describeRounding,
@@ -71,6 +72,8 @@ type Offer = {
   promo_price: number | null;
   requires_prep?: boolean;
   cash_discount_excluded?: boolean;
+  /** Alícuota de IVA incluida en el precio (21 | 10.5 | 0). */
+  iva_rate?: number | null;
   /** Venta en packs (ej: 6). El precio es del paquete. */
   pack_size?: number | null;
   /** Solo sale en la sección Promo (no figura en el menú). */
@@ -369,6 +372,7 @@ export function MenuStudio({
   const [offStockLowThreshold, setOffStockLowThreshold] = useState<number>(5);
   const [offRequiresPrep, setOffRequiresPrep] = useState<boolean>(!isComercio);
   const [offCashExcluded, setOffCashExcluded] = useState(false);
+  const [offIvaRate, setOffIvaRate] = useState(21);
   // "Se vende de a N" (pack). Vacío = se vende por unidad.
   const [offPackSize, setOffPackSize] = useState("");
   // Unidad de venta (balanza): "unidad" o "kg" (precio por kilo).
@@ -614,6 +618,7 @@ export function MenuStudio({
     setOffStockLowThreshold(5);
     setOffRequiresPrep(!isComercio);
     setOffCashExcluded(false);
+    setOffIvaRate(21);
     setOffPackSize("");
     setOffUnit("unidad");
     setOffSku("");
@@ -713,6 +718,7 @@ export function MenuStudio({
     setOffStockLowThreshold(offer.stock_low_threshold ?? 5);
     setOffRequiresPrep(isComercio ? false : offer.requires_prep !== false);
     setOffCashExcluded(!!offer.cash_discount_excluded);
+    setOffIvaRate(normalizeIvaRate(offer.iva_rate));
     setOffPackSize(offer.pack_size ? String(offer.pack_size) : "");
     setOffUnit((offer as any).unit === "kg" ? "kg" : "unidad");
     setOffSku((offer as any).sku ? String((offer as any).sku) : "");
@@ -754,7 +760,7 @@ export function MenuStudio({
     editingId: string | null; offName: string; offDesc: string; offPrice: string;
     offCategory: string; offPreview: string | null; offStock: number;
     offStockControl: boolean; offPromoPrice: string; offStockLowThreshold: number;
-    offRequiresPrep: boolean; offCashExcluded: boolean; offPackSize: string;
+    offRequiresPrep: boolean; offCashExcluded: boolean; offIvaRate: number; offPackSize: string;
     offUnit: string; offSku: string; offScalePlu: string; offCost: string;
     offCountPack: boolean; offPackagePrice: string;
     offPackagingEnabled: boolean; offPackagingMode: string; offPackagingLines: PackagingDraftLine[];
@@ -766,14 +772,14 @@ export function MenuStudio({
   const menuDraft = useFormDraft<MenuDraft>({
     vendorId,
     key: "menu-studio",
-    watch: [showForm, editingId, offName, offDesc, offPrice, offCategory, offPreview, offStock, offStockControl, offPromoPrice, offStockLowThreshold, offRequiresPrep, offCashExcluded, offPackSize, offUnit, offSku, offScalePlu, offCost, offSupplierId, offExpiresAt, offRemotePhoto, galleryUrls, offCountPack, offPackagePrice, offPackagingEnabled, offPackagingMode, offPackagingLines],
+    watch: [showForm, editingId, offName, offDesc, offPrice, offCategory, offPreview, offStock, offStockControl, offPromoPrice, offStockLowThreshold, offRequiresPrep, offCashExcluded, offIvaRate, offPackSize, offUnit, offSku, offScalePlu, offCost, offSupplierId, offExpiresAt, offRemotePhoto, galleryUrls, offCountPack, offPackagePrice, offPackagingEnabled, offPackagingMode, offPackagingLines],
     snapshot: () => {
       if (!showForm) return null;
       if (!editingId && !offName.trim() && !offPrice && !offDesc.trim() && galleryUrls.length === 0) return null;
       return {
         editingId, offName, offDesc, offPrice, offCategory, offPreview, offStock,
         offStockControl, offPromoPrice, offStockLowThreshold, offRequiresPrep,
-        offCashExcluded, offPackSize, offUnit, offSku, offScalePlu, offCost, offSupplierId, offExpiresAt, offRemotePhoto,
+        offCashExcluded, offIvaRate, offPackSize, offUnit, offSku, offScalePlu, offCost, offSupplierId, offExpiresAt, offRemotePhoto,
         galleryUrls,
         hadFile: offFile != null,
         offCountPack,
@@ -798,6 +804,7 @@ export function MenuStudio({
       setOffStockLowThreshold(typeof d.offStockLowThreshold === "number" ? d.offStockLowThreshold : 5);
       setOffRequiresPrep(isComercio ? false : d.offRequiresPrep !== false);
       setOffCashExcluded(d.offCashExcluded === true);
+      setOffIvaRate(normalizeIvaRate((d as { offIvaRate?: unknown }).offIvaRate));
       setOffPackSize(d.offPackSize || "");
       setOffUnit(d.offUnit === "kg" ? "kg" : "unidad");
       setOffSku(d.offSku || "");
@@ -882,6 +889,7 @@ export function MenuStudio({
       stock_low_threshold: offStockControl ? offStockLowThreshold : null,
       requires_prep: isComercio ? false : offRequiresPrep,
       cash_discount_excluded: offCashExcluded,
+      iva_rate: offIvaRate,
       pack_size: offPackSize ? Math.floor(Number(offPackSize)) : null,
       unit: offUnit,
       sku: isComercio && offSku.trim() ? offSku.trim() : null,
@@ -1385,6 +1393,8 @@ export function MenuStudio({
       setOffRequiresPrep={setOffRequiresPrep}
       offCashExcluded={offCashExcluded}
       setOffCashExcluded={setOffCashExcluded}
+      offIvaRate={offIvaRate}
+      setOffIvaRate={setOffIvaRate}
       offPackSize={offPackSize}
       setOffPackSize={setOffPackSize}
       showUnit={true}

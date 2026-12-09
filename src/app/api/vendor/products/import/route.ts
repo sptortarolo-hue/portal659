@@ -1,6 +1,7 @@
 import { getVendorByRequest } from "@/lib/vendor-utils";
 import { queryMany, queryOne, withTransaction, hasColumn, hasTable, type Tx } from "@/lib/db";
 import { resolveVendorPlan } from "@/lib/plans";
+import { parseIvaRate } from "@/lib/iva";
 import { NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 
@@ -165,6 +166,11 @@ export async function POST(request: Request) {
     if (!name) { errors.push("Falta el nombre"); parsed.push({ row: r, idx: i + 2, data: {}, existing: null, errors, idRaw: "", skuRaw: "" }); continue; }
     const price = numVal(col(r, "precio", "price"));
     if (price == null || price < 0) { errors.push("Precio inválido"); parsed.push({ row: r, idx: i + 2, data: {}, existing: null, errors, idRaw: "", skuRaw: "" }); continue; }
+    // IVA discriminable (columna "iva": 21, 10.5 o 0, incluida en el precio).
+    // Vacía = no se toca (update parcial) / default 21 (alta). Inválida = error de fila.
+    const rawIva = col(r, "iva", "iva_rate");
+    const ivaRate = parseIvaRate(rawIva);
+    if (rawIva != null && String(rawIva).trim() !== "" && ivaRate == null) errors.push("IVA inválido (usá 21, 10.5 o 0)");
 
     const idRaw = String(col(r, "_id", "id") || "").trim();
     const skuRaw = String(col(r, "sku") || "").trim();
@@ -193,6 +199,7 @@ export async function POST(request: Request) {
       online_available: boolOrNull(col(r, "venta_online", "online_available")),
       requires_prep: boolOrNull(col(r, "requiere_preparacion", "requires_prep")),
       cash_discount_excluded: boolOrNull(col(r, "excluido_descuento_efectivo", "cash_discount_excluded")),
+      iva_rate: ivaRate,
       stock_control: boolOrNull(col(r, "controlar_stock", "stock_control")),
       stock: numVal(col(r, "stock")),
       stock_low_threshold: numVal(col(r, "umbral_bajo_stock", "stock_low_threshold")),
@@ -275,6 +282,7 @@ export async function POST(request: Request) {
     const hasFeatured = await hasColumn(tx, "products", "featured_today");
     const hasComboItems = await hasColumn(tx, "products", "combo_items");
     const hasImage = await hasColumn(tx, "products", "image_url");
+    const hasIvaRate = await hasColumn(tx, "products", "iva_rate");
 
     // Categorías existentes
     const existingCats = await tx.query<{ name: string }>(`SELECT name FROM vendor_categories WHERE vendor_id = $1`, [vendor.id]);
@@ -347,6 +355,7 @@ export async function POST(request: Request) {
         if (d.online_available != null) addField("online_available", d.online_available, hasOnlineAvail);
         if (d.requires_prep != null) addField("requires_prep", d.requires_prep, hasRequiresPrep);
         if (d.cash_discount_excluded != null) addField("cash_discount_excluded", d.cash_discount_excluded, hasCashExcl);
+        if (d.iva_rate != null) addField("iva_rate", d.iva_rate, hasIvaRate);
         if (d.stock_control != null) addField("stock_control", d.stock_control, hasStockControl);
         if (d.stock != null) addField("stock", d.stock, hasStockControl);
         if (d.stock_low_threshold != null) addField("stock_low_threshold", d.stock_low_threshold, hasStockLow);
@@ -408,6 +417,7 @@ export async function POST(request: Request) {
           ["online_available", d.online_available ?? true, hasOnlineAvail],
           ["requires_prep", d.requires_prep ?? false, hasRequiresPrep],
           ["cash_discount_excluded", d.cash_discount_excluded ?? false, hasCashExcl],
+          ["iva_rate", d.iva_rate ?? 21, hasIvaRate],
           ["promo_only", d.promo_only ?? false, hasPromoOnly],
           ["promo_price", d.promo_price, true],
         ];

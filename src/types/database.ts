@@ -431,6 +431,9 @@ export type Product = {
   has_variants?: boolean;
   /** true = la promo de este producto NO recibe el descuento en efectivo. */
   cash_discount_excluded?: boolean;
+  /** Alícuota de IVA incluida en el precio de venta (21 | 10.5 | 0 exento);
+   *  solo discrimina en el ticket. undefined = migración sin aplicar. */
+  iva_rate?: number | null;
   /** Se vende de a N unidades (ej: 6). El precio es del paquete. NULL = por unidad. */
   pack_size?: number | null;
   /** Código interno del producto (SKU/código de barras). Etiquetas + escáner de mostrador. */
@@ -942,6 +945,12 @@ export type OrderItem = {
   unit?: string;
   /** Línea manual de mostrador ("Varios"): sin producto, sin stock, fuera de estadísticas. */
   manual?: boolean;
+  /**
+   * Alícuota de IVA al vender (snapshot de products.iva_rate: 21 | 10.5 | 0).
+   * El precio YA incluye el IVA; esto solo permite discriminar neto/IVA en
+   * el ticket. Ausente = pedido anterior a la función (sin bloque de IVA).
+   */
+  iva_rate?: number | null;
   /** Línea de PAQUETE online (envasado): precio fijo package_price; stock cuenta 1 paquete. */
   package?: boolean;
   /**

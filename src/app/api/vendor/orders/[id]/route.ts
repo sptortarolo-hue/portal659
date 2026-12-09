@@ -173,8 +173,8 @@ export async function PATCH(
     return NextResponse.json({ error: "Estado de pago inválido" }, { status: 400 });
   }
 
-  const currentOrder = await queryOne<{ status: string; payment_status: string; payment_method: string; channel: string; method: string; items: OrderItem[] | null; customer_name: string | null; customer_phone: string | null; total: number; is_preview: boolean | null; kitchen_done: boolean[] | null; cash_amount: number | null; weight_confirmed_at: string | null; weight_estimated_total: number | null }>(
-    `SELECT status, payment_status, payment_method, channel, method, items, customer_name, customer_phone, total, is_preview,
+  const currentOrder = await queryOne<{ status: string; payment_status: string; payment_method: string; channel: string; method: string; items: OrderItem[] | null; customer_name: string | null; customer_phone: string | null; total: number; is_preview: boolean | null; paid_at: string | null; kitchen_done: boolean[] | null; cash_amount: number | null; weight_confirmed_at: string | null; weight_estimated_total: number | null }>(
+    `SELECT status, payment_status, payment_method, channel, method, items, customer_name, customer_phone, total, is_preview, paid_at,
       -- Tolerante a migración de progreso de cocina sin aplicar.
       CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'kitchen_done')
         THEN kitchen_done ELSE '[]'::jsonb END AS kitchen_done,
@@ -614,6 +614,22 @@ export async function PATCH(
           }
         }
         updateData.kitchen_done = JSON.stringify(normalized);
+      }
+
+      // Registro de COBRO del efectivo online: los pedidos app pagados en
+      // efectivo/"coordinar" nacen con payment_status='paid' pero sin
+      // `paid_at` (solo se sellaba al marcar pagado, que en la UI es
+      // exclusivo de transferencias) → la Caja no los veía NUNCA. Al
+      // completar el pedido (entregado/retirado: la plata ya está junta) se
+      // sella la fecha, así la venta entra a la Caja y al puente
+      // vendido/cobrado. Los ya pagados por MP/transferencia no se tocan.
+      if (
+        status === "completed" &&
+        currentOrder.paid_at == null &&
+        currentOrder.payment_status === "paid" &&
+        currentOrder.is_preview !== true
+      ) {
+        updateData.paid_at = new Date().toISOString();
       }
 
       const setClauses: string[] = [];

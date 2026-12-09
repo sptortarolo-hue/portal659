@@ -276,6 +276,13 @@ function VendorDashboardInner() {
   const [ownerStores, setOwnerStores] = useState<OwnerStore[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  // Resumen del día desde el servidor (ventas vendidas vs. cobradas). null =
+  // sin dato (offline o respuesta vieja): el panel cae al cálculo local.
+  const [salesToday, setSalesToday] = useState<{
+    vendido: { count: number; net: number };
+    cobrado: { net: number };
+    pendiente: number;
+  } | null>(null);
   const [categories, setCategories] = useState<MenuCategory[]>([]);
   const [modifiers, setModifiers] = useState<ProductModifier[]>([]);
   const [gallery, setGallery] = useState<VendorGallery[]>([]);
@@ -600,6 +607,7 @@ function VendorDashboardInner() {
       const res = await fetch("/api/vendor/orders");
       const data = await res.json();
       if (data.orders) setOrders(data.orders);
+      if (data.today) setSalesToday(data.today);
     } catch { /* noop */ }
     finally {
       setOrdersLoading(false);
@@ -725,6 +733,7 @@ function VendorDashboardInner() {
       if (off.offers) setOffers(off.offers);
       if (off.comboItemsByProduct) setComboItemsByProduct(off.comboItemsByProduct);
       if (ord.orders) setOrders(ord.orders);
+      if (ord.today) setSalesToday(ord.today);
       if (cats.categories) setCategories(cats.categories);
       if (mods.modifiers) setModifiers(mods.modifiers);
       if (gal.gallery) setGallery(gal.gallery);
@@ -2561,6 +2570,7 @@ function VendorDashboardInner() {
                     isComercio={isComercio}
                     isService={isService}
                     orders={orders}
+                    salesToday={salesToday}
                     bookings={bookings}
                     offerCount={offers.length}
                     can={canFeature}

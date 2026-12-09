@@ -57,45 +57,48 @@ async function fetchReportOrders(vendorId: string, sinceISO: string): Promise<Or
 }
 
 /**
- * Cobros de servicio (turnos y órdenes) del período, normalizados con la
- * misma forma de un pedido: entran a los reportes como canal "servicio".
- * Tolerante a migración sin aplicar (sin columnas de pago en bookings, []).
+ * Servicios VENDIDOS: por fecha del turno (`booking_date`), no cancelados.
+ * El monto es el precio comprometido (snapshot del servicio), NO lo cobrado:
+ * el cobro vive en la Caja. Entran a los reportes como canal "servicio".
+ * Tolerante a migración sin aplicar (sin booking_date: []).
  */
-async function fetchServiceSales(vendorId: string, sinceISO: string): Promise<OrderRow[]> {
+async function fetchServiceSales(vendorId: string, sinceISO: string, untilISO: string): Promise<OrderRow[]> {
   const rows = await queryMany<OrderRow>(
     `SELECT id, service_name, customer_name, customer_phone, service_price, amount_paid,
-            payment_status, payment_method, paid_at::text AS paid_at
+            payment_status, payment_method, booking_date::text AS booking_date
        FROM bookings
-      WHERE vendor_id = $1 AND is_preview = false AND payment_status = 'paid'
-        AND paid_at IS NOT NULL AND paid_at >= $2`,
-    [vendorId, sinceISO]
+      WHERE vendor_id = $1 AND booking_date >= $2::date AND booking_date <= $3::date
+        AND COALESCE(status, '') <> 'cancelled' AND is_preview = false`,
+    [vendorId, sinceISO.slice(0, 10), untilISO.slice(0, 10)]
   ).catch(() => []);
   return (rows || []).map((b: any) => ({
     id: b.id,
     items: [],
-    total: Number(b.amount_paid) || Number(b.service_price) || 0,
+    total: Number(b.service_price) || Number(b.amount_paid) || 0,
     status: "completed",
     channel: "servicio",
     method: "servicio",
     payment_method: b.payment_method || "efectivo",
     customer_name: b.customer_name || null,
     customer_phone: b.customer_phone || null,
-    created_at: b.paid_at,
+    created_at: b.booking_date,
   }));
 }
 
+/** VENDIDO del período: no cancelados, por fecha de venta (misma definición
+ *  que Estadísticas y la Caja vía `sales-totals.ts`). */
 function summarize(orders: OrderRow[]) {
-  const completed = orders.filter((o) => o.status === "completed");
-  const revenue = completed.reduce((s, o) => s + Number(o.total), 0);
-  const cash = completed.reduce((s, o) => s + (Number(o.cash_discount) || 0), 0);
-  const volume = completed.reduce((s, o) => s + (Number(o.volume_discount) || 0), 0);
-  const giftcard = completed.reduce((s, o) => s + (Number((o as any).giftcard_discount) || 0), 0);
-  const manual = completed.reduce((s, o) => s + (Number((o as any).manual_discount) || 0), 0);
+  const sold = orders.filter((o) => o.status !== "cancelled");
+  const revenue = sold.reduce((s, o) => s + Number(o.total), 0);
+  const cash = sold.reduce((s, o) => s + (Number(o.cash_discount) || 0), 0);
+  const volume = sold.reduce((s, o) => s + (Number(o.volume_discount) || 0), 0);
+  const giftcard = sold.reduce((s, o) => s + (Number((o as any).giftcard_discount) || 0), 0);
+  const manual = sold.reduce((s, o) => s + (Number((o as any).manual_discount) || 0), 0);
   return {
-    completed,
+    completed: sold,
     revenue: r0(revenue),
-    orders: completed.length,
-    ticket: completed.length > 0 ? Math.round(revenue / completed.length) : 0,
+    orders: sold.length,
+    ticket: sold.length > 0 ? Math.round(revenue / sold.length) : 0,
     cancelled: orders.filter((o) => o.status === "cancelled").length,
     cash: r0(cash),
     volume: r0(volume),
@@ -140,7 +143,7 @@ export async function GET(request: Request) {
   const since = new Date(now.getTime() - lookback * 24 * 60 * 60 * 1000);
   const prevSince = new Date(now.getTime() - 2 * lookback * 24 * 60 * 60 * 1000);
 
-  const serviceSales = await fetchServiceSales(vendor.id, prevSince.toISOString());
+  const serviceSales = await fetchServiceSales(vendor.id, prevSince.toISOString(), now.toISOString());
   // Una sola lista: los servicios entran como pedidos canal "servicio".
   const orders = [...(await fetchReportOrders(vendor.id, prevSince.toISOString())), ...serviceSales];
   const current = orders.filter((o) => new Date(o.created_at) >= since);
@@ -366,7 +369,7 @@ export async function GET(request: Request) {
     const push = (k: string, v: number | string) => sumRows.push({ k, v });
     const s = (payload.summary || {}) as Record<string, any>;
     if (tipo === "ventas") {
-      push("Facturación", s.revenue);
+      push("Vendido", s.revenue);
       push("Pedidos", s.orders);
       push("Ticket promedio", s.ticket);
       push("Cancelados", s.cancelled);
@@ -379,32 +382,32 @@ export async function GET(request: Request) {
       table("Por día", [
         { header: "Fecha", key: "label", width: 12 },
         { header: "Pedidos", key: "count", width: 12 },
-        { header: "Facturación", key: "revenue", numFmt: moneyFmt },
+        { header: "Vendido", key: "revenue", numFmt: moneyFmt },
       ], payload.byDay);
       table("Por canal", [
         { header: "Canal", key: "label", width: 24 },
         { header: "Pedidos", key: "count", width: 12 },
-        { header: "Facturación", key: "revenue", numFmt: moneyFmt },
+        { header: "Vendido", key: "revenue", numFmt: moneyFmt },
       ], payload.byChannel);
       table("Retiro/Domicilio", [
         { header: "Método", key: "label", width: 24 },
         { header: "Pedidos", key: "count", width: 12 },
-        { header: "Facturación", key: "revenue", numFmt: moneyFmt },
+        { header: "Vendido", key: "revenue", numFmt: moneyFmt },
       ], payload.byMethod);
       table("Medios de cobro", [
         { header: "Medio", key: "label", width: 24 },
         { header: "Cobros", key: "count", width: 12 },
-        { header: "Facturación", key: "revenue", numFmt: moneyFmt },
+        { header: "Vendido", key: "revenue", numFmt: moneyFmt },
       ], payload.byPay);
       table("Top productos", [
         { header: "Producto", key: "name", width: 34 },
         { header: "Unidades", key: "qty", width: 12 },
-        { header: "Facturación", key: "revenue", numFmt: moneyFmt },
+        { header: "Vendido", key: "revenue", numFmt: moneyFmt },
         { header: "%", key: "share", width: 10 },
       ], payload.topProducts);
     }
     if (tipo === "productos") {
-      push("Facturación", s.revenue);
+      push("Vendido", s.revenue);
       push("Unidades", s.units);
       push("Productos con venta", s.products);
       table("Resumen números", [{ header: "Concepto", key: "k" }, { header: "Valor", key: "v", numFmt: moneyFmt }], sumRows);
@@ -412,13 +415,13 @@ export async function GET(request: Request) {
         { header: "Producto", key: "name", width: 34 },
         { header: "Categoría", key: "category", width: 22 },
         { header: "Unidades", key: "qty", width: 12 },
-        { header: "Facturación", key: "revenue", numFmt: moneyFmt },
+        { header: "Vendido", key: "revenue", numFmt: moneyFmt },
         { header: "%", key: "share", width: 10 },
       ], payload.rows);
       table("Por categoría", [
         { header: "Categoría", key: "category", width: 28 },
         { header: "Unidades", key: "qty", width: 12 },
-        { header: "Facturación", key: "revenue", numFmt: moneyFmt },
+        { header: "Vendido", key: "revenue", numFmt: moneyFmt },
       ], payload.byCategory);
       if ((payload.dead || []).length > 0) {
         table("Sin ventas", [
@@ -428,7 +431,7 @@ export async function GET(request: Request) {
       }
     }
     if (tipo === "cobros") {
-      push("Facturación", s.revenue);
+      push("Vendido", s.revenue);
       push("Cobros", s.orders);
       push("Ticket promedio", s.ticket);
       push("Desc. efectivo", s.cashDiscount);
@@ -440,11 +443,11 @@ export async function GET(request: Request) {
       table("Medios de cobro", [
         { header: "Medio", key: "label", width: 24 },
         { header: "Cobros", key: "count", width: 12 },
-        { header: "Facturación", key: "revenue", numFmt: moneyFmt },
+        { header: "Vendido", key: "revenue", numFmt: moneyFmt },
       ], payload.byPay);
       table("Por día", [
         { header: "Fecha", key: "label", width: 12 },
-        { header: "Facturación", key: "revenue", numFmt: moneyFmt },
+        { header: "Vendido", key: "revenue", numFmt: moneyFmt },
         { header: "Desc. efectivo", key: "cash", numFmt: moneyFmt },
         { header: "Desc. volumen", key: "volume", numFmt: moneyFmt },
         { header: "Desc. manual", key: "manual", numFmt: moneyFmt },
@@ -455,13 +458,13 @@ export async function GET(request: Request) {
       push("Clientes", s.customers);
       push("Recurrentes", s.recurring);
       push("De una compra", s.single);
-      push("Facturación", s.revenue);
+      push("Vendido", s.revenue);
       table("Resumen números", [{ header: "Concepto", key: "k" }, { header: "Valor", key: "v", numFmt: moneyFmt }], sumRows);
       table("Clientes", [
         { header: "Cliente", key: "name", width: 30 },
         { header: "Teléfono", key: "phone", width: 20 },
         { header: "Pedidos", key: "orders", width: 12 },
-        { header: "Facturación", key: "revenue", numFmt: moneyFmt },
+        { header: "Vendido", key: "revenue", numFmt: moneyFmt },
         { header: "Última compra", key: "last", width: 16 },
       ], payload.rows);
     }
@@ -495,43 +498,43 @@ export async function GET(request: Request) {
   if (tipo === "ventas") {
     const s = payload.summary;
     csvTable(["Concepto", "Valor"], [
-      { k: "Facturación", v: s.revenue }, { k: "Pedidos", v: s.orders }, { k: "Ticket promedio", v: s.ticket },
+      { k: "Vendido", v: s.revenue }, { k: "Pedidos", v: s.orders }, { k: "Ticket promedio", v: s.ticket },
       { k: "Cancelados", v: s.cancelled }, { k: "Desc. efectivo", v: s.cashDiscount }, { k: "Desc. volumen", v: s.volumeDiscount }, { k: "Desc. manual", v: s.manualDiscount },
       ...(Number(s.giftcardDiscount) > 0 ? [{ k: "🎁 Giftcards", v: s.giftcardDiscount }] : []),
       ...(Number(s.giftcardSold) > 0 ? [{ k: "🎁 Tarjetas vendidas", v: s.giftcardSold }] : []),
     ], ["k", "v"]);
-    csvTable(["Fecha", "Pedidos", "Facturación"], payload.byDay, ["label", "count", "revenue"]);
-    csvTable(["Canal", "Pedidos", "Facturación"], payload.byChannel, ["label", "count", "revenue"]);
-    csvTable(["Método", "Pedidos", "Facturación"], payload.byMethod, ["label", "count", "revenue"]);
-    csvTable(["Medio de cobro", "Cobros", "Facturación"], payload.byPay, ["label", "count", "revenue"]);
-    csvTable(["Producto", "Unidades", "Facturación", "%"], payload.topProducts, ["name", "qty", "revenue", "share"]);
+    csvTable(["Fecha", "Pedidos", "Vendido"], payload.byDay, ["label", "count", "revenue"]);
+    csvTable(["Canal", "Pedidos", "Vendido"], payload.byChannel, ["label", "count", "revenue"]);
+    csvTable(["Método", "Pedidos", "Vendido"], payload.byMethod, ["label", "count", "revenue"]);
+    csvTable(["Medio de cobro", "Cobros", "Vendido"], payload.byPay, ["label", "count", "revenue"]);
+    csvTable(["Producto", "Unidades", "Vendido", "%"], payload.topProducts, ["name", "qty", "revenue", "share"]);
   }
   if (tipo === "productos") {
     const s = payload.summary;
     csvTable(["Concepto", "Valor"], [
-      { k: "Facturación", v: s.revenue }, { k: "Unidades", v: s.units }, { k: "Productos con venta", v: s.products },
+      { k: "Vendido", v: s.revenue }, { k: "Unidades", v: s.units }, { k: "Productos con venta", v: s.products },
     ], ["k", "v"]);
-    csvTable(["Producto", "Categoría", "Unidades", "Facturación", "%"], payload.rows, ["name", "category", "qty", "revenue", "share"]);
-    csvTable(["Categoría", "Unidades", "Facturación"], payload.byCategory, ["category", "qty", "revenue"]);
+    csvTable(["Producto", "Categoría", "Unidades", "Vendido", "%"], payload.rows, ["name", "category", "qty", "revenue", "share"]);
+    csvTable(["Categoría", "Unidades", "Vendido"], payload.byCategory, ["category", "qty", "revenue"]);
     if ((payload.dead || []).length > 0) csvTable(["Sin ventas", "Categoría"], payload.dead, ["name", "category"]);
   }
   if (tipo === "cobros") {
     const s = payload.summary;
     csvTable(["Concepto", "Valor"], [
-      { k: "Facturación", v: s.revenue }, { k: "Cobros", v: s.orders }, { k: "Ticket promedio", v: s.ticket },
+      { k: "Vendido", v: s.revenue }, { k: "Cobros", v: s.orders }, { k: "Ticket promedio", v: s.ticket },
       { k: "Desc. efectivo", v: s.cashDiscount }, { k: "Desc. volumen", v: s.volumeDiscount }, { k: "Desc. manual", v: s.manualDiscount },
       ...(Number(s.giftcardDiscount) > 0 ? [{ k: "🎁 Giftcards", v: s.giftcardDiscount }] : []),
       ...(Number(s.giftcardSold) > 0 ? [{ k: "🎁 Tarjetas vendidas", v: s.giftcardSold }] : []),
     ], ["k", "v"]);
-    csvTable(["Medio de cobro", "Cobros", "Facturación"], payload.byPay, ["label", "count", "revenue"]);
-    csvTable(["Fecha", "Facturación", "Desc. efectivo", "Desc. volumen", "Desc. manual", "🎁 Giftcards"], payload.daily, ["label", "revenue", "cash", "volume", "manual", "giftcard"]);
+    csvTable(["Medio de cobro", "Cobros", "Vendido"], payload.byPay, ["label", "count", "revenue"]);
+    csvTable(["Fecha", "Vendido", "Desc. efectivo", "Desc. volumen", "Desc. manual", "🎁 Giftcards"], payload.daily, ["label", "revenue", "cash", "volume", "manual", "giftcard"]);
   }
   if (tipo === "clientes") {
     const s = payload.summary;
     csvTable(["Concepto", "Valor"], [
-      { k: "Clientes", v: s.customers }, { k: "Recurrentes", v: s.recurring }, { k: "De una compra", v: s.single }, { k: "Facturación", v: s.revenue },
+      { k: "Clientes", v: s.customers }, { k: "Recurrentes", v: s.recurring }, { k: "De una compra", v: s.single }, { k: "Vendido", v: s.revenue },
     ], ["k", "v"]);
-    csvTable(["Cliente", "Teléfono", "Pedidos", "Facturación", "Última compra"], payload.rows, ["name", "phone", "orders", "revenue", "last"]);
+    csvTable(["Cliente", "Teléfono", "Pedidos", "Vendido", "Última compra"], payload.rows, ["name", "phone", "orders", "revenue", "last"]);
   }
   return new NextResponse("\uFEFF" + lines.join("\r\n"), {
     headers: {

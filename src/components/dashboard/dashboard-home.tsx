@@ -60,6 +60,13 @@ type Props = {
   isComercio: boolean;
   isService: boolean;
   orders: Order[];
+  /** Resumen del día desde el servidor (fuente única): vendido vs. cobrado.
+   *  null = sin dato (offline/respuesta vieja) → cálculo local. */
+  salesToday?: {
+    vendido: { count: number; net: number };
+    cobrado: { net: number };
+    pendiente: number;
+  } | null;
   bookings: Booking[];
   offerCount: number;
   can: (feature: FeatureKey) => boolean;
@@ -171,6 +178,7 @@ export function DashboardHome({
   isComercio,
   isService,
   orders,
+  salesToday,
   bookings,
   offerCount,
   can,
@@ -217,13 +225,21 @@ export function DashboardHome({
       ? "/manuales/comercio"
       : "/manuales";
 
-  // KPIs de venta (gastro + moda)
+  // KPIs de venta (gastro + moda).
+  // "Ventas de hoy" = VENDIDO de hoy (no cancelados, sin preview, por fecha
+  // de venta) desde el servidor: mismo número que Estadísticas y la Caja
+  // (fuente única `sales-totals.ts`). Sin dato (offline o respuesta vieja),
+  // cae al cálculo local de siempre.
   const notCancelled = orders.filter((o) => o.status !== "cancelled");
   const todayOrders = notCancelled.filter((o) => isToday(o.created_at));
-  const ventasHoy = todayOrders.reduce((s, o) => s + Number(o.total || 0), 0);
+  const ventasHoyLocal = todayOrders.reduce((s, o) => s + Number(o.total || 0), 0);
+  const ventasHoy = salesToday ? Number(salesToday.vendido.net) || 0 : ventasHoyLocal;
+  const pedidosHoy = salesToday ? Number(salesToday.vendido.count) || 0 : todayOrders.length;
+  const cobradoHoy = salesToday ? Number(salesToday.cobrado.net) || 0 : null;
+  const pendienteHoy = salesToday ? Number(salesToday.pendiente) || 0 : null;
   const activos = orders.filter((o) => o.status !== "completed" && o.status !== "cancelled");
   const nuevos = orders.filter((o) => o.status === "new").length;
-  const ticketProm = todayOrders.length ? ventasHoy / todayOrders.length : 0;
+  const ticketProm = pedidosHoy ? ventasHoy / pedidosHoy : 0;
 
   const openResolved = isStoreOpen({
     hours: vendor.hours,
@@ -310,7 +326,11 @@ export function DashboardHome({
             <KpiCardUi
               label="Ventas de hoy"
               value={`$${ventasHoy.toLocaleString("es-AR")}`}
-              sub={`${todayOrders.length} pedido${todayOrders.length === 1 ? "" : "s"} hoy`}
+              sub={`${pedidosHoy} pedido${pedidosHoy === 1 ? "" : "s"} hoy${
+                cobradoHoy != null && Math.abs(cobradoHoy - ventasHoy) >= 1
+                  ? ` · cobrado $${Math.round(cobradoHoy).toLocaleString("es-AR")}`
+                  : ""
+              }`}
               icon={DollarSign}
               accent="success"
             />

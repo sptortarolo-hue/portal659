@@ -41,6 +41,41 @@ async function autoFiscalForPaidOrder(params: {
 }
 
 /**
+ * Registro de caja de un cobro online que NO genera pedido (giftcard y pack
+ * comprados en el micrositio con Mercado Pago): la plata cae en la cuenta MP
+ * del comercio y debe entrar a los totales (Caja, cierre Z, consolidado,
+ * "Tarjetas vendidas"). Se guarda como `manual_income` — el mismo registro
+ * que usan las ventas manuales del panel — con el id del pago de MP en la
+ * nota para la idempotencia (MP re-notifica). Best-effort: si falla, la
+ * emisión/crédito ya quedó hecha.
+ */
+async function registerOnlineIncome(
+  vendorId: string,
+  kind: "giftcard" | "pack",
+  amount: number,
+  refId: string | null,
+  mpPaymentId: string,
+  label: string
+) {
+  if (!vendorId || !(amount > 0)) return;
+  try {
+    const note = `${label} (MP ${mpPaymentId || "s/id"})`;
+    const dup = await queryOne<{ id: string }>(
+      `SELECT id FROM manual_income WHERE vendor_id = $1 AND note = $2 LIMIT 1`,
+      [vendorId, note]
+    );
+    if (dup) return;
+    await query(
+      `INSERT INTO manual_income (vendor_id, kind, ref_id, amount, payment_method, note, created_by)
+       VALUES ($1, $2, $3, $4, 'mercadopago', $5, NULL)`,
+      [vendorId, kind, refId, Math.round(amount * 100) / 100, note]
+    );
+  } catch {
+    /* best-effort: no rompe el webhook (MP reintenta si hay 500) */
+  }
+}
+
+/**
  * Verificación de firma de webhooks de Mercado Pago (esquema v1).
  * Header: `x-signature: ts=<ts>,v1=<sha256hex>`.
  * MP NO firma el body: firma el manifiesto
@@ -628,6 +663,18 @@ export async function POST(request: Request) {
                    ON CONFLICT (pack_id, customer_phone) DO UPDATE SET remaining = service_pack_credits.remaining + EXCLUDED.remaining`,
                   [packId, pVendorId, phone, Math.max(1, Number(pack.sessions_total) || 1)]
                 ).catch(() => undefined);
+                // Registro de caja del cobro online: la plata cae en la cuenta
+                // MP del comercio, así que entra a los totales (Caja, cierre Z,
+                // consolidado) como ingreso manual de tipo pack. Antes no
+                // quedaba registro en ningún lado. Idempotente por pago de MP.
+                await registerOnlineIncome(
+                  pVendorId,
+                  "pack",
+                  Math.round(Number(payment.transaction_amount) || 0),
+                  packId,
+                  String(payment.id ?? ""),
+                  `Pack ${pack.name}`
+                );
                 const vrow = await queryOne<{ user_id: string }>(
                   `SELECT user_id FROM vendors WHERE id = $1 LIMIT 1`,
                   [pVendorId]
@@ -712,6 +759,18 @@ export async function POST(request: Request) {
                 }
               }
               if (card) {
+                // Registro de caja del cobro online: la plata cae en la cuenta
+                // MP del comercio, así que entra a los totales (Caja, cierre Z,
+                // consolidado) como ingreso manual de tipo giftcard. Antes no
+                // quedaba registro en ningún lado. Idempotente por pago de MP.
+                await registerOnlineIncome(
+                  gVendorId,
+                  "giftcard",
+                  gAmount,
+                  (card as { id?: string }).id ?? null,
+                  String(payment.id ?? ""),
+                  `Giftcard ${card.code}`
+                );
                 const vrow = await queryOne<{ user_id: string }>(
                   `SELECT user_id FROM vendors WHERE id = $1 LIMIT 1`,
                   [gVendorId]

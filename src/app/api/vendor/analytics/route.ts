@@ -2,6 +2,7 @@ import { getAuthUser } from "@/lib/auth";
 import { queryMany, queryOne } from "@/lib/db";
 import { getVendorByRequest } from "@/lib/vendor-utils";
 import { resolveVendorPlan } from "@/lib/plans";
+import { salesTotals } from "@/lib/sales-totals";
 import { NextResponse } from "next/server";
 import type { Plan, Vendor } from "@/types/database";
 
@@ -55,6 +56,11 @@ export async function GET(request: Request) {
     ? Math.min(Math.max(rangeParam, 7), 366)
     : Math.min(Math.max(analyticsDays, 30), 366); // 7-366 días
   const since = new Date(Date.now() - lookback * 24 * 60 * 60 * 1000).toISOString();
+  // Días civiles AR del rango (para servicios, que se cuentan por fecha del
+  // turno y no por fecha de cobro).
+  const nowForRange = new Date();
+  const sinceDay = dayKey(since);
+  const untilDay = dayKey(nowForRange);
 
   // Columnas de cobro/descuentos (tolerante a migraciones sin aplicar: sin
   // ellas, byPay/discounts quedan vacíos en vez de romper el reporte).
@@ -82,42 +88,52 @@ export async function GET(request: Request) {
     ),
   ]);
 
-  // Cobros de servicio (turnos y órdenes de servicio): venden igual que un
-  // pedido, así que entran a las estadísticas como ventas de canal
-  // "servicio". Tolerante a migraciones sin aplicar (sin las columnas de
-  // pago en bookings, el vertical de servicios queda fuera como antes).
+  // Servicios VENDIDOS: por fecha del turno (`booking_date`), no cancelados.
+  // El monto es el precio comprometido (snapshot del servicio), NO lo cobrado:
+  // el cobro vive en la punta "cobrado" (`cobrado` / `bridge` al final).
+  // Tolerante a migraciones sin aplicar (sin booking_date: fuera, como antes).
   const serviceSales = await queryMany<Record<string, any>>(
-    `SELECT id, kind, service_name, product_name, service_price, amount_paid,
-            payment_status, payment_method, paid_at::text AS paid_at, booking_date::text AS booking_date
+    `SELECT id, service_price, amount_paid, payment_status, payment_method,
+            booking_date::text AS booking_date
        FROM bookings
-      WHERE vendor_id = $1 AND is_preview = false AND payment_status = 'paid'
-        AND paid_at IS NOT NULL AND paid_at >= $2
-      ORDER BY paid_at DESC`,
-    [vendorId, since]
+      WHERE vendor_id = $1 AND booking_date >= $2::date AND booking_date <= $3::date
+        AND COALESCE(status, '') <> 'cancelled' AND is_preview = false
+      ORDER BY booking_date DESC`,
+    [vendorId, sinceDay, untilDay]
   )
     .catch(() => [])
     .then((rows) =>
       (rows || []).map((b: any): Record<string, any> => ({
         id: b.id,
         items: [],
-        total: Number(b.amount_paid) || Number(b.service_price) || 0,
+        total: Number(b.service_price) || Number(b.amount_paid) || 0,
         status: "completed",
         channel: "servicio",
         method: "servicio",
         payment_method: b.payment_method || "efectivo",
-        created_at: b.paid_at,
+        created_at: b.booking_date,
       }))
     );
 
-  // Mezcla para todos los cálculos: los servicios (turnos y órdenes cobrados)
-  // cuentan como pedidos de canal "servicio".
+  // Mezcla para todos los cálculos: los servicios (turnos y órdenes) cuentan
+  // como pedidos de canal "servicio", por fecha del turno.
   const ordersAll = [...orders, ...serviceSales];
+  // VENDIDO: no cancelados (incluye los que todavía están en curso). Es la
+  // única definición de "vendido" del sistema (compartida con la Caja vía
+  // `sales-totals.ts`).
+  const soldOrders = [
+    ...orders.filter((o) => o.status !== "cancelled"),
+    ...serviceSales,
+  ];
+  // Completados: se conserva para el margen real (costo ya snapshotado al
+  // vender, pero la ganancia se mide sobre ventas efectivamente realizadas) y
+  // para los conteos de conversión.
   const completedOrders = [
     ...orders.filter((o) => o.status === "completed"),
     ...serviceSales,
   ];
-  const totalRevenue = completedOrders.reduce((s, o) => s + Number(o.total), 0);
-  const avgOrderValue = completedOrders.length > 0 ? Math.round(totalRevenue / completedOrders.length) : 0;
+  const totalRevenue = soldOrders.reduce((s, o) => s + Number(o.total), 0);
+  const avgOrderValue = soldOrders.length > 0 ? Math.round(totalRevenue / soldOrders.length) : 0;
   const avgRating = reviews.length > 0 ? reviews.reduce((s, r) => s + r.rating, 0) / reviews.length : 0;
 
   // ==== Fase D: margen REAL del período (snapshot de costo en la venta) ====
@@ -163,23 +179,23 @@ export async function GET(request: Request) {
     coverage: realRevenue > 0 ? Math.round((revenueWithCost / realRevenue) * 100) : 0,
   };
 
-  // Panel "Hoy"
+  // Panel "Hoy": VENDIDO de hoy (no cancelados, por fecha de venta).
   const now = new Date();
   const todayKey = dayKey(now);
-  const todayOrders = ordersAll.filter((o) => dayKey(o.created_at) === todayKey);
-  const todayCompleted = todayOrders.filter((o) => o.status === "completed");
-  const todayRevenue = todayCompleted.reduce((s, o) => s + Number(o.total), 0);
+  const todayOrders = ordersAll.filter((o) => dayKey(o.created_at) === todayKey && o.status !== "cancelled");
+  const todayRevenue = todayOrders.reduce((s, o) => s + Number(o.total), 0);
   const today = {
     orders: todayOrders.length,
     revenue: todayRevenue,
-    avgOrderValue: todayCompleted.length > 0 ? Math.round(todayRevenue / todayCompleted.length) : 0,
+    avgOrderValue: todayOrders.length > 0 ? Math.round(todayRevenue / todayOrders.length) : 0,
+    completed: todayOrders.filter((o) => o.status === "completed").length,
   };
 
   // Comparativo vs semana anterior (solo si hay plan pago)
   const weekAgoStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
   const weekAgoEnd = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
-  const thisWeek = completedOrders.filter((o) => new Date(o.created_at) >= weekAgoStart);
-  const prevWeek = completedOrders.filter((o) => new Date(o.created_at) >= weekAgoEnd && new Date(o.created_at) < weekAgoStart);
+  const thisWeek = soldOrders.filter((o) => new Date(o.created_at) >= weekAgoStart);
+  const prevWeek = soldOrders.filter((o) => new Date(o.created_at) >= weekAgoEnd && new Date(o.created_at) < weekAgoStart);
   const thisWeekRevenue = thisWeek.reduce((s, o) => s + Number(o.total), 0);
   const prevWeekRevenue = prevWeek.reduce((s, o) => s + Number(o.total), 0);
   const revenueDelta = prevWeekRevenue > 0 ? Math.round(((thisWeekRevenue - prevWeekRevenue) / prevWeekRevenue) * 100) : null;
@@ -188,8 +204,8 @@ export async function GET(request: Request) {
   // Comparativo mensual: últimos 30 días vs los 30 anteriores (plan pago).
   const monthAgoStart = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
   const monthAgoEnd = new Date(now.getTime() - 60 * 24 * 60 * 60 * 1000);
-  const thisMonth = completedOrders.filter((o) => new Date(o.created_at) >= monthAgoStart);
-  const prevMonth = completedOrders.filter((o) => new Date(o.created_at) >= monthAgoEnd && new Date(o.created_at) < monthAgoStart);
+  const thisMonth = soldOrders.filter((o) => new Date(o.created_at) >= monthAgoStart);
+  const prevMonth = soldOrders.filter((o) => new Date(o.created_at) >= monthAgoEnd && new Date(o.created_at) < monthAgoStart);
   const thisMonthRevenue = thisMonth.reduce((s, o) => s + Number(o.total), 0);
   const prevMonthRevenue = prevMonth.reduce((s, o) => s + Number(o.total), 0);
   const monthRevenueDelta = prevMonthRevenue > 0 ? Math.round(((thisMonthRevenue - prevMonthRevenue) / prevMonthRevenue) * 100) : null;
@@ -225,7 +241,7 @@ export async function GET(request: Request) {
     productToRoot[String(p.id)] = root ? String(root.name) : String(p.name);
   }
   const familySales: Record<string, { name: string; count: number; revenue: number; presentations: Record<string, { count: number; revenue: number }> }> = {};
-  for (const order of completedOrders) {
+  for (const order of soldOrders) {
     for (const item of order.items || []) {
       // Líneas manuales de mostrador ("Varios"): fuera de estadísticas.
       if ((item as any)?.manual) continue;
@@ -297,7 +313,7 @@ export async function GET(request: Request) {
     const key = dayKey(d);
     ordersByDay[key] = { count: 0, revenue: 0 };
   }
-  for (const order of completedOrders) {
+  for (const order of soldOrders) {
     const key = dayKey(order.created_at);
     if (ordersByDay[key]) {
       ordersByDay[key].count++;
@@ -306,29 +322,31 @@ export async function GET(request: Request) {
   }
 
   const byChannel: Record<string, { count: number; revenue: number }> = {};
-  for (const o of orders) {
+  for (const o of ordersAll) {
     const c = o.channel || "app";
     if (!byChannel[c]) byChannel[c] = { count: 0, revenue: 0 };
+    if (o.status === "cancelled") continue;
     byChannel[c].count++;
-    if (o.status === "completed") byChannel[c].revenue += Number(o.total);
+    byChannel[c].revenue += Number(o.total);
   }
 
   const byMethod: Record<string, { count: number; revenue: number }> = {};
-  for (const o of completedOrders) {
+  for (const o of soldOrders) {
     const m = o.method || "delivery";
     if (!byMethod[m]) byMethod[m] = { count: 0, revenue: 0 };
     byMethod[m].count++;
     byMethod[m].revenue += Number(o.total);
   }
 
-  // Ventas por medio de cobro (solo completados: es lo que efectivamente se
-  // cobró) + descuentos otorgados en el período (efectivo y volumen).
+  // Ventas por medio de cobro elegido + descuentos otorgados en el período.
+  // OJO: el medio de COBRO real (plata que entró) es `cobrado.byMethod` de la
+  // fuente única; este desglose es el medio declarado en la venta.
   const byPay: Record<string, { count: number; revenue: number }> = {};
   let cashDiscountTotal = 0;
   let volumeDiscountTotal = 0;
   let giftcardDiscountTotal = 0;
   let manualDiscountTotal = 0;
-  for (const o of completedOrders) {
+  for (const o of soldOrders) {
     const m = (o as any).payment_method || "whatsapp";
     if (!byPay[m]) byPay[m] = { count: 0, revenue: 0 };
     byPay[m].count++;
@@ -487,7 +505,7 @@ export async function GET(request: Request) {
     for (let h = 0; h < 24; h++) {
       ordersByHour[String(h).padStart(2, "0")] = { count: 0, revenue: 0 };
     }
-    for (const o of completedOrders) {
+    for (const o of soldOrders) {
       const hour = hourKey(o.created_at);
       if (!ordersByHour[hour]) ordersByHour[hour] = { count: 0, revenue: 0 };
       ordersByHour[hour].count++;
@@ -504,7 +522,7 @@ export async function GET(request: Request) {
 
     // Ventas por día de la semana (todo el rango, con revenue).
     const dowRevenue: Record<number, { count: number; revenue: number }> = {};
-    for (const o of completedOrders) {
+    for (const o of soldOrders) {
       const dow = new Date(o.created_at).getDay();
       if (!dowRevenue[dow]) dowRevenue[dow] = { count: 0, revenue: 0 };
       dowRevenue[dow].count++;
@@ -539,7 +557,7 @@ export async function GET(request: Request) {
     const productCategory: Record<string, string> = {};
     for (const p of products) productCategory[p.name] = p.category || "Sin categoría";
     const byCategory: Record<string, { count: number; revenue: number }> = {};
-    for (const order of completedOrders) {
+    for (const order of soldOrders) {
       for (const item of order.items || []) {
         const cat = productCategory[item.name] || "Sin categoría";
         if (!byCategory[cat]) byCategory[cat] = { count: 0, revenue: 0 };
@@ -552,8 +570,24 @@ export async function GET(request: Request) {
       .sort((a, b) => b.revenue - a.revenue);
   }
 
+  // Punta COBRADO + puente (fuente única compartida con la Caja): la plata que
+  // efectivamente entró en el rango y la diferencia contra lo vendido.
+  const totals = await salesTotals(vendorId, since);
+
   return NextResponse.json({
     ...responseBase,
+    cobrado: {
+      net: totals.collected.net,
+      count: totals.collected.count,
+      cash: totals.collected.cash,
+      byMethod: totals.collected.byMethod,
+      byAccount: totals.collected.byAccount,
+      fromOrders: totals.collected.fromOrders,
+      fromBookings: totals.collected.fromBookings,
+      fromDeposits: totals.collected.fromDeposits,
+      fromManualIncome: totals.collected.fromManualIncome,
+    },
+    bridge: totals.bridge,
     summary: {
       totalOrders: orders.length,
       activeOrders: activeOrders.length,

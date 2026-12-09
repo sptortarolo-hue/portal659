@@ -138,7 +138,7 @@ export default function ReportePage() {
             {tipo === "ventas" && (
               <div className="space-y-6">
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  <Stat label="Facturación" value={fmtARS(data.summary.revenue)} />
+                  <Stat label="Vendido" value={fmtARS(data.summary.revenue)} />
                   <Stat label="Pedidos" value={String(data.summary.orders)} />
                   <Stat label="Ticket promedio" value={fmtARS(data.summary.ticket)} />
                   <Stat label="Cancelados" value={String(data.summary.cancelled)} />
@@ -161,14 +161,14 @@ export default function ReportePage() {
                 <div>
                   <h3 className="font-bold text-sm mb-2">Detalle por día</h3>
                   <DataTable
-                    head={["Fecha", "Pedidos", "Facturación"]}
+                    head={["Fecha", "Pedidos", "Vendido"]}
                     rows={(data.byDay || []).map((d: any) => [d.label, d.count, fmtARS(d.revenue)])}
                   />
                 </div>
                 <div>
                   <h3 className="font-bold text-sm mb-2">Top productos</h3>
                   <DataTable
-                    head={["Producto", "Unidades", "Facturación", "%"]}
+                    head={["Producto", "Unidades", "Vendido", "%"]}
                     rows={(data.topProducts || []).map((p: any) => [p.name, p.qty, fmtARS(p.revenue), `${p.share}%`])}
                   />
                 </div>
@@ -178,21 +178,21 @@ export default function ReportePage() {
             {tipo === "productos" && (
               <div className="space-y-6">
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  <Stat label="Facturación" value={fmtARS(data.summary.revenue)} />
+                  <Stat label="Vendido" value={fmtARS(data.summary.revenue)} />
                   <Stat label="Unidades" value={String(data.summary.units)} />
                   <Stat label="Productos con venta" value={String(data.summary.products)} />
                 </div>
                 <div>
                   <h3 className="font-bold text-sm mb-2">Productos</h3>
                   <DataTable
-                    head={["Producto", "Categoría", "Unidades", "Facturación", "%"]}
+                    head={["Producto", "Categoría", "Unidades", "Vendido", "%"]}
                     rows={(data.rows || []).map((p: any) => [p.name, p.category, p.qty, fmtARS(p.revenue), `${p.share}%`])}
                   />
                 </div>
                 <div>
                   <h3 className="font-bold text-sm mb-2">Por categoría</h3>
                   <DataTable
-                    head={["Categoría", "Unidades", "Facturación"]}
+                    head={["Categoría", "Unidades", "Vendido"]}
                     rows={(data.byCategory || []).map((c: any) => [c.category, c.qty, fmtARS(c.revenue)])}
                   />
                 </div>
@@ -211,7 +211,7 @@ export default function ReportePage() {
             {tipo === "cobros" && (
               <div className="space-y-6">
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  <Stat label="Facturación" value={fmtARS(data.summary.revenue)} />
+                  <Stat label="Vendido" value={fmtARS(data.summary.revenue)} />
                   <Stat label="Cobros" value={String(data.summary.orders)} />
                   <Stat label="Ticket promedio" value={fmtARS(data.summary.ticket)} />
                   <Stat label="Desc. efectivo" value={fmtARS(data.summary.cashDiscount)} />
@@ -228,7 +228,7 @@ export default function ReportePage() {
                 <div>
                   <h3 className="font-bold text-sm mb-2">Detalle por día</h3>
                   <DataTable
-                    head={["Fecha", "Facturación", "Desc. efectivo", "Desc. volumen", "Desc. manual", "🎁 Giftcards"]}
+                    head={["Fecha", "Vendido", "Desc. efectivo", "Desc. volumen", "Desc. manual", "🎁 Giftcards"]}
                     rows={(data.daily || []).map((d: any) => [d.label, fmtARS(d.revenue), fmtARS(d.cash), fmtARS(d.volume), fmtARS(d.manual), fmtARS(d.giftcard || 0)])}
                   />
                 </div>
@@ -241,12 +241,12 @@ export default function ReportePage() {
                   <Stat label="Clientes" value={String(data.summary.customers)} />
                   <Stat label="Recurrentes" value={String(data.summary.recurring)} />
                   <Stat label="De una compra" value={String(data.summary.single)} />
-                  <Stat label="Facturación" value={fmtARS(data.summary.revenue)} />
+                  <Stat label="Vendido" value={fmtARS(data.summary.revenue)} />
                 </div>
                 <div>
                   <h3 className="font-bold text-sm mb-2">Clientes</h3>
                   <DataTable
-                    head={["Cliente", "Teléfono", "Pedidos", "Facturación", "Última compra"]}
+                    head={["Cliente", "Teléfono", "Pedidos", "Vendido", "Última compra"]}
                     rows={(data.rows || []).map((c: any) => [c.name, c.phone || "—", c.orders, fmtARS(c.revenue), c.last])}
                   />
                 </div>

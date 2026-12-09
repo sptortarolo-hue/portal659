@@ -43,7 +43,22 @@ type OrdersByDay = { date: string; count: number; revenue: number };
 
 type AnalyticsData = {
   plan: { slug: string; analyticsDays: number; range?: number; eligibleForPaid?: boolean };
-  today: { orders: number; revenue: number; avgOrderValue: number };
+  /** VENDIDO de hoy (no cancelados, por fecha de venta) — misma definición
+   *  que el KPI de Hoy y la Caja (fuente única). */
+  today: { orders: number; revenue: number; avgOrderValue: number; completed?: number };
+  /** COBRADO del rango (plata que entró) + puente vendido/cobrado. */
+  cobrado?: {
+    net: number;
+    count: number;
+    cash: number;
+    byMethod: Record<string, { count: number; total: number }>;
+    byAccount?: { accountId: string; label: string; count: number; total: number }[];
+    fromOrders: number;
+    fromBookings: number;
+    fromDeposits: number;
+    fromManualIncome: number;
+  };
+  bridge?: { soldNet: number; collectedNet: number; pendingToCollect: number };
   comparison?: { revenueDelta: number | null; ordersDelta: number | null };
   monthly?: { revenueDelta: number | null; ordersDelta: number | null; ticketDelta: number | null };
   insights?: string[];
@@ -118,7 +133,7 @@ function TodayPanel({ today }: { today: AnalyticsData["today"] }) {
       <h3 className="font-medium text-sm text-muted-foreground mb-2">Hoy</h3>
       <div className="grid grid-cols-3 gap-3">
         <StatCard label="Pedidos" value={today.orders || 0} />
-        <StatCard label="Ventas" value={`$${Number(today.revenue).toLocaleString("es-AR")}`} />
+        <StatCard label="Vendido" value={`$${Number(today.revenue).toLocaleString("es-AR")}`} />
         <StatCard label="Ticket prom." value={`$${Number(today.avgOrderValue).toLocaleString("es-AR")}`} />
       </div>
     </div>
@@ -257,7 +272,7 @@ export function VendorAnalytics() {
             <StatCard label="Preparando" value={summary.preparingOrders || 0} color="text-orange-600" />
             <StatCard label="Listos" value={summary.readyOrders || 0} color="text-green-600" />
             <StatCard label="Enviados" value={summary.sentOrders || 0} color="text-purple-600" />
-            <StatCard label="Facturación" value={`$${(summary.totalRevenue || 0).toLocaleString("es-AR")}`} color="text-primary" />
+            <StatCard label="Vendido" value={`$${(summary.totalRevenue || 0).toLocaleString("es-AR")}`} color="text-primary" />
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">

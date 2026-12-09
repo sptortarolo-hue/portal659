@@ -161,7 +161,7 @@ export function HourlyChart({ hourly }: { hourly: { hour: string; count: number;
   const max = Math.max(...hourly.map((h) => h.revenue), 1);
   const rows = hourly.map((h) => ({ ...h, short: `${h.hour}h` }));
   return (
-    <ChartCard title="Ventas por hora" sub="Facturación por hora del día en el período">
+    <ChartCard title="Ventas por hora" sub="Vendido por hora del día en el período">
       <div style={{ height: 220 }}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={rows} margin={{ top: 8, right: 4, left: 0, bottom: 0 }}>

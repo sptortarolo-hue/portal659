@@ -1,4 +1,5 @@
 import { queryMany, queryOne } from "@/lib/db";
+import { salesTotals } from "@/lib/sales-totals";
 
 const TZ_AR = "America/Argentina/Buenos_Aires";
 
@@ -372,9 +373,10 @@ export function applyClosingAdjustments<
 }
 
 /**
- * Cobros del rango (paid_at no nulo, no cancelados) agrupados por medio de
- * pago. Con descuento en efectivo, `orders.total` es neto y `cash_discount`
- * el desagregado: bruto = total + descuento, neto = total.
+ * Cobros del rango. El cálculo de ventas (neto, descuentos, medios, cuentas)
+ * vive en `sales-totals.ts` (fuente única, compartida con Estadísticas y
+ * Reportes); acá solo se agregan los egresos del turno y las señas de
+ * apartado, que son exclusivas de la Caja.
  */
 async function hasColumn(table: string, column: string): Promise<boolean> {
   const row = await queryOne<{ exists: boolean }>(
@@ -414,415 +416,18 @@ async function fetchPeriodGastos(
   }
 }
 
-/** Ingresos manuales (packs de sesiones y giftcards) creados en el
- *  período, agrupados por medio de pago. Tolerante a migración sin aplicar. */
-async function fetchPeriodManualIncome(
-  vendorId: string,
-  since: string
-): Promise<{ total: number; count: number; byMethod: Record<string, ClosingMethodTotals> }> {
-  const byMethod: Record<string, ClosingMethodTotals> = {};
-  let total = 0;
-  let count = 0;
-  try {
-    const rows = await queryMany<{ amount: number; payment_method: string | null }>(
-      `SELECT amount, payment_method
-       FROM manual_income
-       WHERE vendor_id = $1 AND created_at >= $2`,
-      [vendorId, since]
-    );
-    for (const r of rows || []) {
-      const a = Number(r.amount) || 0;
-      if (!(a > 0)) continue;
-      const m = r.payment_method || "efectivo";
-      if (!byMethod[m]) byMethod[m] = { count: 0, total: 0 };
-      byMethod[m].count++;
-      byMethod[m].total += a;
-      count++;
-      total += a;
-    }
-    for (const d of Object.values(byMethod)) d.total = round2(d.total);
-  } catch {
-    // tabla inexistente: sin ingresos manuales
-  }
-  return { total: round2(total), count, byMethod };
-}
-
-/**
- * ¿Existe la tabla del desglose de pagos? Tolerante a migración sin aplicar.
- */
-async function hasPaymentsTable(): Promise<boolean> {
-  const row = await queryOne<{ ok: boolean }>(
-    `SELECT to_regclass('public.order_payments') IS NOT NULL AS ok`
-  ).catch(() => null);
-  return row?.ok === true;
-}
-
-/**
- * Filtro SQL para que las ventas nacidas de un ajuste post-cierre no vuelvan a
- * contar en ningún Z. El ajuste ya representa ese dinero en el cierre
- * congelado; si además entrara la venta, el próximo cierre la contaría dos
- * veces. Devuelve "" si la tabla o la columna todavía no existen (migración
- * sin aplicar: comportamiento anterior intacto).
- */
-async function adjustmentSalesFilter(alias = "o"): Promise<string> {
-  try {
-    const t = await queryOne<{ ok: boolean }>(
-      `SELECT to_regclass('public.cash_closing_adjustments') IS NOT NULL AS ok`
-    );
-    if (!t?.ok) return "";
-    if (!(await hasColumn("cash_closing_adjustments", "order_id"))) return "";
-    return `AND NOT EXISTS (SELECT 1 FROM cash_closing_adjustments aca WHERE aca.order_id = ${alias}.id)`;
-  } catch {
-    return "";
-  }
-}
-
-/**
- * Desglose de cobros del período agrupado por medio (migrate-order-payments).
- * Dos bloques:
- *  - `kind='cobro'`: la venta/pago de un pedido, anclado al `paid_at`.
- *  - `kind='parcial'`: plata que entró por un cobro parcial de mesa, anclado
- *    a su propia fecha (la mesa puede cerrar mucho después).
- * Devuelve {} si la tabla no existe (la Caja cae al medio único de siempre).
- */
-async function fetchPaymentsByMethod(
-  vendorId: string,
-  since: string
-): Promise<Record<string, { count: number; total: number }>> {
-  const byMethod: Record<string, { count: number; total: number }> = {};
-  try {
-    const notAdjustment = await adjustmentSalesFilter("o");
-    const cobro = await queryMany<{ method: string; total: number | string; cnt: number | string }>(
-      `SELECT p.method, SUM(p.amount) AS total, COUNT(*)::int AS cnt
-       FROM order_payments p
-       JOIN orders o ON o.id = p.order_id
-       WHERE p.vendor_id = $1 AND p.kind = 'cobro'
-         AND o.paid_at IS NOT NULL AND o.paid_at >= $2 AND o.status != 'cancelled'
-         ${notAdjustment}
-       GROUP BY p.method`,
-      [vendorId, since]
-    );
-    for (const r of cobro || []) {
-      byMethod[r.method] = {
-        count: Number(r.cnt) || 0,
-        total: Math.round((Number(r.total) || 0) * 100) / 100,
-      };
-    }
-    const parcial = await queryMany<{ method: string; total: number | string; cnt: number | string }>(
-      `SELECT method, SUM(amount) AS total, COUNT(*)::int AS cnt
-       FROM order_payments
-       WHERE vendor_id = $1 AND kind = 'parcial' AND created_at >= $2
-       GROUP BY method`,
-      [vendorId, since]
-    );
-    for (const r of parcial || []) {
-      if (!byMethod[r.method]) byMethod[r.method] = { count: 0, total: 0 };
-      byMethod[r.method].count += Number(r.cnt) || 0;
-      byMethod[r.method].total =
-        Math.round((byMethod[r.method].total + (Number(r.total) || 0)) * 100) / 100;
-    }
-  } catch {
-    return {};
-  }
-  return byMethod;
-}
-
-async function fetchTransferByAccount(
-  vendorId: string,
-  since: string
-): Promise<import("@/lib/bank-accounts").TransferByAccountRow[]> {
-  const map = new Map<string, { label: string; count: number; total: number }>();
-  const hasBankCol = await (async () => {
-    try {
-      const r = await queryOne<{ exists: boolean }>(
-        `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'order_payments' AND column_name = 'bank_account_id') AS exists`
-      );
-      return r?.exists === true;
-    } catch {
-      return false;
-    }
-  })();
-  if (!hasBankCol) return [];
-
-  const notAdjustment = await adjustmentSalesFilter("o");
-
-  const hasOrdersBankCol = await (async () => {
-    try {
-      const r = await queryOne<{ exists: boolean }>(
-        `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'bank_account_id') AS exists`
-      );
-      return r?.exists === true;
-    } catch {
-      return false;
-    }
-  })();
-  const hasBookingsBankCol = await (async () => {
-    try {
-      const r = await queryOne<{ exists: boolean }>(
-        `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'bookings' AND column_name = 'bank_account_id') AS exists`
-      );
-      return r?.exists === true;
-    } catch {
-      return false;
-    }
-  })();
-
-  try {
-    const cobro = await queryMany<{ bank_account_id: string; label: string | null; total: number | string; cnt: number | string }>(
-      `SELECT p.bank_account_id, a.label, SUM(p.amount) AS total, COUNT(*)::int AS cnt
-       FROM order_payments p
-       JOIN orders o ON o.id = p.order_id
-       LEFT JOIN vendor_bank_accounts a ON a.id = p.bank_account_id
-       WHERE p.vendor_id = $1 AND p.method = 'transferencia' AND p.kind = 'cobro'
-         AND p.bank_account_id IS NOT NULL
-         AND o.paid_at IS NOT NULL AND o.paid_at >= $2 AND o.status != 'cancelled'
-         ${notAdjustment}
-       GROUP BY p.bank_account_id, a.label`,
-      [vendorId, since]
-    );
-    for (const r of cobro || []) {
-      const cur = map.get(String(r.bank_account_id)) || { label: r.label || "Cuenta", count: 0, total: 0 };
-      cur.count += Number(r.cnt) || 0;
-      cur.total += Number(r.total) || 0;
-      if (r.label) cur.label = r.label;
-      map.set(String(r.bank_account_id), cur);
-    }
-    const parcial = await queryMany<{ bank_account_id: string; label: string | null; total: number | string; cnt: number | string }>(
-      `SELECT p.bank_account_id, a.label, SUM(p.amount) AS total, COUNT(*)::int AS cnt
-       FROM order_payments p
-       LEFT JOIN vendor_bank_accounts a ON a.id = p.bank_account_id
-       WHERE p.vendor_id = $1 AND p.method = 'transferencia' AND p.kind = 'parcial'
-         AND p.bank_account_id IS NOT NULL AND p.created_at >= $2
-       GROUP BY p.bank_account_id, a.label`,
-      [vendorId, since]
-    );
-    for (const r of parcial || []) {
-      const cur = map.get(String(r.bank_account_id)) || { label: r.label || "Cuenta", count: 0, total: 0 };
-      cur.count += Number(r.cnt) || 0;
-      cur.total += Number(r.total) || 0;
-      if (r.label) cur.label = r.label;
-      map.set(String(r.bank_account_id), cur);
-    }
-  } catch {
-    /* sin migración: sin desglose */
-  }
-
-  if (hasOrdersBankCol) {
-    try {
-      const rows = await queryMany<{ bank_account_id: string; label: string | null; total: number; cnt: number }>(
-        `SELECT o.bank_account_id, a.label, SUM(o.total) AS total, COUNT(*)::int AS cnt
-         FROM orders o
-         LEFT JOIN vendor_bank_accounts a ON a.id = o.bank_account_id
-         WHERE o.vendor_id = $1 AND o.payment_method = 'transferencia'
-           AND o.bank_account_id IS NOT NULL
-           AND o.paid_at IS NOT NULL AND o.paid_at >= $2 AND o.status != 'cancelled'
-           AND COALESCE(o.paid_via_payments, false) = false
-           ${notAdjustment}
-         GROUP BY o.bank_account_id, a.label`,
-        [vendorId, since]
-      );
-      for (const r of rows || []) {
-        const cur = map.get(String(r.bank_account_id)) || { label: r.label || "Cuenta", count: 0, total: 0 };
-        cur.count += Number(r.cnt) || 0;
-        cur.total += Number(r.total) || 0;
-        if (r.label) cur.label = r.label;
-        map.set(String(r.bank_account_id), cur);
-      }
-    } catch {
-      /* sin migración */
-    }
-  }
-
-  if (hasBookingsBankCol) {
-    try {
-      const rows = await queryMany<{ bank_account_id: string; label: string | null; amount: number }>(
-        `SELECT b.bank_account_id, a.label, b.amount_paid AS amount
-         FROM bookings b
-         LEFT JOIN vendor_bank_accounts a ON a.id = b.bank_account_id
-         WHERE b.vendor_id = $1 AND b.payment_method = 'transferencia'
-           AND b.bank_account_id IS NOT NULL
-           AND b.paid_at IS NOT NULL AND b.paid_at >= $2
-           AND COALESCE(b.payment_status, '') = 'paid'
-           AND COALESCE(b.amount_paid, 0) > 0
-           AND COALESCE(b.status, '') <> 'cancelled'`,
-        [vendorId, since]
-      );
-      for (const r of rows || []) {
-        const cur = map.get(String(r.bank_account_id)) || { label: r.label || "Cuenta", count: 0, total: 0 };
-        cur.count += 1;
-        cur.total += Number(r.amount) || 0;
-        if (r.label) cur.label = r.label;
-        map.set(String(r.bank_account_id), cur);
-      }
-    } catch {
-      /* sin migración */
-    }
-  }
-
-  const out = Array.from(map.entries()).map(([accountId, v]) => ({
-    accountId,
-    label: v.label,
-    count: v.count,
-    total: Math.round(v.total * 100) / 100,
-  }));
-  return out.sort((a, b) => b.total - a.total);
-}
-
 export async function computeCashClosing(
   vendorId: string,
   since: string
 ): Promise<CashClosingSummary> {
-  // Pedidos SIN desglose (online y anteriores a la migración): el medio
-  // único de siempre. Los que tienen filas en order_payments quedan
-  // marcados con paid_via_payments y no se cuentan dos veces.
-  const paymentsTable = await hasPaymentsTable();
-  const viaFlag = paymentsTable
-    ? `AND COALESCE(o.paid_via_payments, false) = false`
-    : "";
-  const notAdjustment = await adjustmentSalesFilter("o");
-  const rows = await queryMany<{
-    payment_method: string | null;
-    total: number;
-    cash_discount: number | null;
-  }>(
-    `SELECT o.payment_method, o.total, o.cash_discount
-     FROM orders o
-     WHERE o.vendor_id = $1 AND o.paid_at IS NOT NULL AND o.paid_at >= $2 AND o.status != 'cancelled' ${viaFlag} ${notAdjustment}`,
-    [vendorId, since]
-  );
+  // Las ventas del período (neto, descuentos, medios, cuentas, señas MP,
+  // ingresos manuales) salen de la fuente única compartida con Estadísticas y
+  // Reportes: mismo número en todas las vistas.
+  const t = await salesTotals(vendorId, since);
 
-  // Cobros de turnos (servicios / estética / oficios): no viven en `orders`,
-  // pero son ingresos del período y deben aparecer en el cierre por medio de
-  // pago, igual que gastronomía. Tolerante a migración sin aplicar.
-  const bookingRows: Array<{ payment_method: string | null; amount_paid: number }> = [];
-  if (await hasColumn("bookings", "paid_at")) {
-    const brows = await queryMany<{ payment_method: string | null; amount_paid: number }>(
-      `SELECT payment_method, amount_paid
-       FROM bookings
-       WHERE vendor_id = $1 AND paid_at IS NOT NULL AND paid_at >= $2
-         AND COALESCE(payment_status, '') = 'paid'
-         AND COALESCE(amount_paid, 0) > 0
-         AND COALESCE(status, '') <> 'cancelled'
-         AND COALESCE(payment_method, 'efectivo') <> 'fiado'`,
-      [vendorId, since]
-    ).catch(() => []);
-    for (const b of brows || []) bookingRows.push(b);
-  }
-
-  // Señas cobradas por MP/Stripe en turnos y consultas: se suman al total
-  // del período en el momento en que se acreditaron (deposit_paid_at).
-  // Tolerante a migración sin aplicar (deposit_paid_at puede no existir).
-  const depositRows: Array<{ deposit_method: string | null; deposit_amount: number }> = [];
-  if (await hasColumn("bookings", "deposit_paid_at")) {
-    const drows = await queryMany<{ deposit_method: string | null; deposit_amount: number }>(
-      `SELECT deposit_method, deposit_amount
-       FROM bookings
-       WHERE vendor_id = $1 AND deposit_status = 'paid'
-         AND deposit_paid_at IS NOT NULL AND deposit_paid_at >= $2
-         AND COALESCE(deposit_amount, 0) > 0
-         AND COALESCE(status, '') <> 'cancelled'`,
-      [vendorId, since]
-    ).catch(() => []);
-    for (const d of drows || []) depositRows.push(d);
-  }
-  if (await hasColumn("quotes", "deposit_paid_at")) {
-    const qrows = await queryMany<{ deposit_method: string | null; deposit_amount: number }>(
-      `SELECT deposit_method, deposit_amount
-       FROM quotes
-       WHERE vendor_id = $1 AND deposit_status = 'paid'
-         AND deposit_paid_at IS NOT NULL AND deposit_paid_at >= $2
-         AND COALESCE(deposit_amount, 0) > 0`,
-      [vendorId, since]
-    ).catch(() => []);
-    for (const d of qrows || []) depositRows.push(d);
-  }
-
-  const byMethod: Record<string, ClosingMethodTotals> = {};
-  let gross = 0;
-  let discounts = 0;
-  let net = 0;
-
-  for (const o of rows) {
-    const total = Number(o.total) || 0;
-    const disc = Number(o.cash_discount) || 0;
-    const m = o.payment_method || "efectivo";
-    if (!byMethod[m]) byMethod[m] = { count: 0, total: 0 };
-    byMethod[m].count++;
-    byMethod[m].total += total;
-    gross += total + disc;
-    discounts += disc;
-    net += total;
-  }
-  for (const b of bookingRows) {
-    const amount = Number(b.amount_paid) || 0;
-    if (!(amount > 0)) continue;
-    const m = b.payment_method || "efectivo";
-    if (!byMethod[m]) byMethod[m] = { count: 0, total: 0 };
-    byMethod[m].count++;
-    byMethod[m].total += amount;
-    gross += amount;
-    net += amount;
-  }
-
-  // Señas (MP/Stripe) del período: se suman al total como ingreso aparte,
-  // agrupadas por medio, y se exponen como subtotal informativo.
-  const depositsByMethod: Record<string, ClosingMethodTotals> = {};
-  let depositsTotal = 0;
-  let depositsCount = 0;
-  for (const d of depositRows) {
-    const amount = Number(d.deposit_amount) || 0;
-    if (!(amount > 0)) continue;
-    const m = d.deposit_method || "mercadopago";
-    if (!depositsByMethod[m]) depositsByMethod[m] = { count: 0, total: 0 };
-    depositsByMethod[m].count++;
-    depositsByMethod[m].total += amount;
-    depositsCount++;
-    depositsTotal += amount;
-    if (!byMethod[m]) byMethod[m] = { count: 0, total: 0 };
-    byMethod[m].count++;
-    byMethod[m].total += amount;
-    gross += amount;
-    net += amount;
-  }
-  for (const d of Object.values(depositsByMethod)) d.total = round2(d.total);
-
-  // Egresos del libro de Gastos (manual + compras) del período.
-  const gastosPeriodo = await fetchPeriodGastos(vendorId, since);
-
-  // Ingresos manuales (packs/giftcards) del período.
-  const manualIncomePeriodo = await fetchPeriodManualIncome(vendorId, since);
-
-  // Ingresos manuales: suman al total del período por medio de pago.
-  for (const [m, d] of Object.entries(manualIncomePeriodo.byMethod)) {
-    if (!byMethod[m]) byMethod[m] = { count: 0, total: 0 };
-    byMethod[m].count += d.count;
-    byMethod[m].total += d.total;
-    gross += d.total;
-    net += d.total;
-  }
-
-  // Desglose de cobros (pago combinado / medio real del cierre de mesa y
-  // cobros parciales): suma al bucket de cada medio. El bruto y el neto
-  // siguen saliendo de los pedidos (valor de la venta); esto es cómo se
-  // cobró, que es lo que el arqueo necesita.
-  const transferByAccount = await fetchTransferByAccount(vendorId, since);
-  if (paymentsTable) {
-    const paymentsByMethod = await fetchPaymentsByMethod(vendorId, since);
-    for (const [m, d] of Object.entries(paymentsByMethod)) {
-      if (!byMethod[m]) byMethod[m] = { count: 0, total: 0 };
-      byMethod[m].count += d.count;
-      byMethod[m].total += d.total;
-    }
-  }
-
-  const rounded: Record<string, ClosingMethodTotals> = {};
-  for (const [m, d] of Object.entries(byMethod)) {
-    rounded[m] = { count: d.count, total: round2(d.total) };
-  }
-
-  // Señas de apartados cobradas en el rango con saldo aún pendiente: la
-  // plata está en el cajón pero el pedido no tiene paid_at todavía.
-  // Tolerante a migración sin aplicar (el cierre existente no se rompe).
+  // Señas de apartados cobradas en el rango con saldo aún pendiente: la plata
+  // está en el cajón pero el pedido no tiene paid_at todavía. Van aparte para
+  // no duplicar cuando se cobra el saldo. Sin preview.
   let senasTotal = 0;
   let senasCount = 0;
   const senasByMethod: Record<string, ClosingMethodTotals> = {};
@@ -835,6 +440,7 @@ export async function computeCashClosing(
        FROM orders
        WHERE vendor_id = $1 AND is_apartado = true AND deposit_status = 'paid'
          AND remainder_paid_at IS NULL AND status != 'cancelled'
+         AND COALESCE(is_preview, false) = false
          AND deposit_paid_at IS NOT NULL AND deposit_paid_at >= $2`,
       [vendorId, since]
     );
@@ -853,27 +459,31 @@ export async function computeCashClosing(
     // Sin columnas de apartado: sin señas para sumar.
   }
 
+  // Egresos del libro de Gastos (manual + compras) del período.
+  const gastosPeriodo = await fetchPeriodGastos(vendorId, since);
+
+  const collected = t.collected;
   return {
     since,
-    ordersCount: rows.length + bookingRows.length,
-    grossTotal: round2(gross),
-    discountsTotal: round2(discounts),
-    netTotal: round2(net),
-    byMethod: rounded,
-    transferByAccount,
-    cashTotal: rounded["efectivo"]?.total ?? 0,
-    avgTicket: (rows.length + bookingRows.length) > 0 ? round2(net / (rows.length + bookingRows.length)) : 0,
+    ordersCount: collected.count,
+    grossTotal: round2(collected.net + collected.cashDiscounts),
+    discountsTotal: collected.cashDiscounts,
+    netTotal: collected.net,
+    byMethod: collected.byMethod,
+    transferByAccount: collected.byAccount,
+    cashTotal: collected.cash,
+    avgTicket: collected.count > 0 ? round2(collected.net / collected.count) : 0,
     senasTotal: round2(senasTotal),
     senasCount,
     senasByMethod,
-    depositsTotal: round2(depositsTotal),
-    depositsCount,
-    depositsByMethod,
+    depositsTotal: collected.fromDeposits,
+    depositsCount: collected.depositsCount,
+    depositsByMethod: collected.depositsByMethod,
     egresosGastos: gastosPeriodo.total,
     egresosGastosCount: gastosPeriodo.count,
     gastosEfectivo: gastosPeriodo.efectivo,
-    manualIncomeTotal: manualIncomePeriodo.total,
-    manualIncomeCount: manualIncomePeriodo.count,
-    manualIncomeByMethod: manualIncomePeriodo.byMethod,
+    manualIncomeTotal: collected.fromManualIncome,
+    manualIncomeCount: collected.manualIncomeCount,
+    manualIncomeByMethod: collected.manualIncomeByMethod,
   };
 }

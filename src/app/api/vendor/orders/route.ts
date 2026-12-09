@@ -1,6 +1,7 @@
 import { getVendorByRequest } from "@/lib/vendor-utils";
 import { queryMany } from "@/lib/db";
 import { attachShipments } from "@/lib/shipping-server";
+import { salesTotals, startOfDayAr } from "@/lib/sales-totals";
 import { NextResponse } from "next/server";
 
 export async function GET(request: Request) {
@@ -56,5 +57,23 @@ export async function GET(request: Request) {
   // Envío extendido embebido (bloque violeta del detalle disponible al abrir).
   await attachShipments(withFlags, vendor.id).catch(() => undefined);
 
-  return NextResponse.json({ orders: withFlags });
+  // Resumen del día (fuente única): VENDIDO de hoy (no cancelados, sin
+  // preview, por fecha de venta) y COBRADO de hoy, para que el KPI de
+  // "Ventas de hoy" del panel no se calcule en el navegador (antes: sobre los
+  // últimos 200 pedidos y con la zona horaria del browser) y cuadre con la
+  // Caja. Tolerante: si falla, el panel cae a su cálculo local.
+  let today: Record<string, unknown> | null = null;
+  try {
+    const t = await salesTotals(vendor.id, startOfDayAr());
+    today = {
+      vendido: { count: t.sold.count, net: t.sold.net },
+      cobrado: { net: t.collected.net },
+      pendiente: t.bridge.pendingToCollect,
+      generatedAt: new Date().toISOString(),
+    };
+  } catch {
+    /* sin resumen: el panel usa el cálculo local de siempre */
+  }
+
+  return NextResponse.json({ orders: withFlags, today });
 }

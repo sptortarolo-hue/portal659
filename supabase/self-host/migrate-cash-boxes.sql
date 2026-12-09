@@ -64,12 +64,22 @@ ALTER TABLE public.cash_closings
   ADD COLUMN IF NOT EXISTS cash_box_id uuid REFERENCES public.vendor_cash_boxes(id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS cash_box_name text,
   ADD COLUMN IF NOT EXISTS declared_by_method jsonb;
+-- (CON CTE: la tabla destino no se puede referenciar en el JOIN ON del FROM.)
+WITH resolved AS (
+  SELECT c.id,
+         COALESCE(s.cash_box_id, b.id) AS box_id,
+         COALESCE(sb.name, b.name) AS box_name
+    FROM public.cash_closings c
+    LEFT JOIN public.cash_shifts s ON s.id = c.shift_id
+    LEFT JOIN public.vendor_cash_boxes sb ON sb.id = s.cash_box_id
+    JOIN public.vendor_cash_boxes b ON b.vendor_id = c.vendor_id AND b.is_default
+   WHERE c.cash_box_id IS NULL
+)
 UPDATE public.cash_closings c
-   SET cash_box_id = COALESCE(s.cash_box_id, b.id),
-       cash_box_name = COALESCE(c.cash_box_name, b.name)
-  FROM public.vendor_cash_boxes b
-  LEFT JOIN public.cash_shifts s ON s.id = c.shift_id
- WHERE b.vendor_id = c.vendor_id AND b.is_default AND c.cash_box_id IS NULL;
+   SET cash_box_id = r.box_id,
+       cash_box_name = COALESCE(r.box_name, 'Principal')
+  FROM resolved r
+ WHERE r.id = c.id;
 
 -- Sello de caja física en los hechos de cobro.
 ALTER TABLE public.orders
@@ -94,13 +104,20 @@ UPDATE public.orders o
    AND o.channel IN ('mostrador', 'mesa')
    AND o.paid_at >= s.opened_at AND o.paid_at < COALESCE(s.closed_at, now());
 
+-- (CON CTE: misma salvedad que en cash_closings.)
+WITH resolved AS (
+  SELECT p.id, COALESCE(o.cash_box_id, s.cash_box_id) AS box_id
+    FROM public.order_payments p
+    JOIN public.orders o ON o.id = p.order_id
+    LEFT JOIN public.cash_shifts s
+      ON s.vendor_id = p.vendor_id AND p.created_at >= s.opened_at
+     AND p.created_at < COALESCE(s.closed_at, now())
+   WHERE p.cash_box_id IS NULL
+)
 UPDATE public.order_payments p
-   SET cash_box_id = COALESCE(o.cash_box_id, s.cash_box_id)
-  FROM public.orders o
-  LEFT JOIN public.cash_shifts s
-    ON s.vendor_id = p.vendor_id AND p.created_at >= s.opened_at
-   AND p.created_at < COALESCE(s.closed_at, now())
- WHERE o.id = p.order_id AND p.cash_box_id IS NULL;
+   SET cash_box_id = r.box_id
+  FROM resolved r
+ WHERE r.id = p.id AND r.box_id IS NOT NULL;
 
 UPDATE public.bookings b
    SET cash_box_id = s.cash_box_id

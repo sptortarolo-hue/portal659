@@ -1,7 +1,14 @@
 import { gateRequest, gateError } from "@/lib/subscription-gate";
-import { queryOne } from "@/lib/db";
+import { queryOne, withTransaction } from "@/lib/db";
 import { getOpenShift } from "@/lib/cash-closing";
 import { resolveRequestedCashBox } from "@/lib/cash-boxes-server";
+import {
+  claimSyncKey,
+  getOfflineSyncCaps,
+  normalizeClientKey,
+  releaseSyncKey,
+  storeSyncResult,
+} from "@/lib/sync-idempotency";
 import { NextResponse } from "next/server";
 
 /**
@@ -31,8 +38,36 @@ export async function POST(request: Request) {
     gate.vendor.id,
     typeof body?.cashBoxId === "string" ? body.cashBoxId : typeof body?.cash_box_id === "string" ? body.cash_box_id : null
   );
+  // Idempotencia del sync offline: reintentar la misma apertura devuelve
+  // el turno ya creado (dedup), no un 409 ni un segundo turno.
+  const caps = await getOfflineSyncCaps();
+  const clientKey = caps.syncTable ? normalizeClientKey(body?.client_key) : null;
+  if (clientKey) {
+    const claimed = await withTransaction(async (tx) =>
+      claimSyncKey(tx, gate.vendor.id, clientKey, "cash_open")
+    );
+    if (!claimed.fresh) {
+      if (claimed.inProgress || !claimed.result) {
+        return NextResponse.json(
+          { error: "Sincronización en curso, reintentá en unos segundos", code: "sync_in_progress" },
+          { status: 409 }
+        );
+      }
+      return NextResponse.json({ ...(claimed.result as Record<string, unknown>), dedup: true });
+    }
+  }
+  const abortClaim = async () => {
+    if (!clientKey) return;
+    try {
+      await withTransaction(async (tx) => releaseSyncKey(tx, gate.vendor.id, clientKey));
+    } catch {
+      /* best-effort */
+    }
+  };
+
   const existing = await getOpenShift(gate.vendor.id, box.id);
   if (existing) {
+    await abortClaim();
     return NextResponse.json(
       { error: `La caja ${box.name} ya está abierta: cerrala antes de abrir otra`, code: "shift_open" },
       { status: 409 }
@@ -89,14 +124,32 @@ export async function POST(request: Request) {
       if (e?.code !== "42703" && !String(e?.message || "").includes("previous_shift_id")) throw e;
       shift = await tryInsert(false);
     }
-  } catch {
+  } catch (e: any) {
+    await abortClaim();
+    // Carrera con otra apertura de la misma caja (índice único de turno).
+    if (e?.code === "23505") {
+      return NextResponse.json(
+        { error: `La caja ${box.name} ya está abierta: cerrala antes de abrir otra`, code: "shift_open" },
+        { status: 409 }
+      );
+    }
     return NextResponse.json(
       { error: "Falta aplicar la migración de turnos de caja en la base de datos", code: "migration_missing" },
       { status: 503 }
     );
   }
   if (!shift) {
+    await abortClaim();
     return NextResponse.json({ error: "No se pudo abrir la caja" }, { status: 500 });
+  }
+  if (clientKey) {
+    try {
+      await withTransaction(async (tx) =>
+        storeSyncResult(tx, gate.vendor.id, clientKey, null, { ok: true, shift })
+      );
+    } catch {
+      /* best-effort: la apertura ya quedó creada */
+    }
   }
   return NextResponse.json({ ok: true, shift });
 }

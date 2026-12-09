@@ -442,7 +442,7 @@ export function Mesas({ vendorId, liveOrders }: { vendorId?: string | null; live
   }
   // Switch "exigir caja abierta": sin turno no se cobra la mesa (cargar
   // consumiciones sigue permitido; el servidor lo valida igual: 409).
-  const { shift: cashShift, requireOpenShift, loading: cashShiftLoading, cashBoxId, selectedCashBoxId, boxes: cashBoxes } = useCashShift(true);
+  const { shift: cashShift, requireOpenShift, loading: cashShiftLoading, cashBoxId, selectedCashBoxId, boxes: cashBoxes } = useCashShift(true, 30000, vendorId);
   const activeCashBoxName = cashShift?.cash_box_name || cashBoxes.find((b) => b.id === (cashBoxId ?? selectedCashBoxId))?.name || null;
   const shiftBlocked = requireOpenShift && !cashShiftLoading && !cashShift;
   const [cart, setCart] = useState<{ product_id: string; name: string; price: number; qty: number; requires_prep: boolean; modifiers?: CartModifier[]; packSize?: number; manual?: boolean }[]>([]);

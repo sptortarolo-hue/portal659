@@ -48,6 +48,12 @@ const CACHEABLE_API_PREFIXES = [
   "/api/vendor/gallery",
   "/api/vendor/product-images",
   "/api/vendor/quotes",
+  // Caja: el GET alimenta el snapshot offline de la pestaña Caja/pill.
+  // OJO: para estas rutas el fallback es EXACTO en la query (ver abajo):
+  // el resumen es por caja (?cashBoxId=) y el match tolerante serviría
+  // los números de otra caja.
+  "/api/vendor/cash-closing",
+  "/api/vendor/cash-boxes",
   "/api/subscriptions/me",
   "/api/subscriptions/plans",
 ];
@@ -240,7 +246,15 @@ self.addEventListener("fetch", (event) => {
         } catch {
           // ignoreSearch: el panel pide las mismas APIs con filtros distintos
           // (?status=…, ?limit=…); offline tiene que servir la última buena.
-          const cached = await matchCached(request);
+          // Excepción caja: match EXACTO en la query — ?cashBoxId=A y
+          // ?cashBoxId=B son cuentas distintas y no se pueden cruzar.
+          let isCashApi = false;
+          try {
+            isCashApi = new URL(request.url).pathname.startsWith("/api/vendor/cash-closing");
+          } catch {}
+          const cached = isCashApi
+            ? await caches.match(request)
+            : await matchCached(request);
           if (cached) return cached;
           return new Response(JSON.stringify({ error: "Sin conexión" }), {
             status: 503,

@@ -21,7 +21,10 @@ export type OfflineActionType =
   | "table_close"
   | "order_status"
   | "order_cancel"
-  | "mark_paid";
+  | "mark_paid"
+  | "cash_open"
+  | "cash_movement"
+  | "cash_close";
 
 export function newClientKey(): string {
   try {

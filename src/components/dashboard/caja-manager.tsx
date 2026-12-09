@@ -9,6 +9,15 @@ import { activeDiscountConcepts } from "@/lib/order-discounts";
 import { CashAdjustmentModal } from "@/components/dashboard/cash-adjustment-modal";
 import { OpeningBalanceSection } from "@/components/dashboard/opening-balance";
 import { getActiveCashBoxId, setActiveCashBoxId } from "@/lib/cash-boxes";
+import {
+  applyPendingCashActions,
+  cashBoxKeyFor,
+  pendingCashSalesDelta,
+  resolveCashVendorId,
+} from "@/lib/cash-offline";
+import { enqueueOfflineAction, isNetworkError } from "@/lib/offline-actions";
+import { outboxList, type CashSnapshotPayload } from "@/lib/offline-db";
+import { loadCashSnapshotFor, saveCashFromResponse } from "@/lib/offline-snapshot";
 
 type MethodTotals = { count: number; total: number };
 
@@ -150,10 +159,13 @@ function sortedMethods(byMethod: Record<string, MethodTotals>): [string, MethodT
 export function CajaManager({
   closeRequest = 0,
   canEditMoney = true,
+  vendorId,
 }: {
   closeRequest?: number;
   /** Dueño / Encargado pueden cargar o corregir el saldo de inicio. */
   canEditMoney?: boolean;
+  /** Para snapshot/outbox offline (la caja activa es por dispositivo). */
+  vendorId?: string | null;
 }) {
   const [summary, setSummary] = useState<ClosingSummary | null>(null);
   const [shift, setShift] = useState<CashShift | null>(null);
@@ -204,6 +216,12 @@ export function CajaManager({
   const [openingNext, setOpeningNext] = useState(false);
   // Ajuste post-cierre: cierre elegido en el historial (modal).
   const [adjClosing, setAdjClosing] = useState<Closing | null>(null);
+  // Offline: hora del snapshot mostrado (null = dato fresco del servidor)
+  // y lo que este equipo tiene encolado sin sincronizar.
+  const [staleAt, setStaleAt] = useState<number | null>(null);
+  const [pendingCashCount, setPendingCashCount] = useState(0);
+  const [pendingSales, setPendingSales] = useState<{ total: number; count: number }>({ total: 0, count: 0 });
+  const baseRef = useRef<CashSnapshotPayload | null>(null);
 
   async function loadReceivers() {
     try {
@@ -297,6 +315,95 @@ export function CajaManager({
     }
   }
 
+  /**
+   * Overlay offline: aplica las acciones de caja pendientes de ESTA caja
+   * (outbox scope caja) sobre la foto base del servidor/snapshot, y suma
+   * el efectivo de ventas ya cobradas offline en este equipo como estimado.
+   */
+  const applyOverlay = useCallback(
+    async (base: CashSnapshotPayload | null) => {
+      const vid = resolveCashVendorId(vendorId);
+      if (!vid || !base) {
+        setPendingCashCount(0);
+        setPendingSales({ total: 0, count: 0 });
+        return;
+      }
+      try {
+        const rows = await outboxList(vid);
+        const key = viewAll ? "__all__" : cashBoxKeyFor(selectedBox);
+        const derived = applyPendingCashActions(base, rows, key);
+        const sd = pendingCashSalesDelta(rows, key, base);
+        setPendingCashCount(derived.pendingCashCount);
+        setPendingSales(sd);
+        if (derived.pendingCashCount > 0) {
+          setShift(derived.shift as CashShift | null);
+          setMovements(derived.movements as CashMovement[]);
+          setDisponible(derived.disponible);
+        }
+      } catch {
+        /* sin IDB: queda la foto base */
+      }
+    },
+    [vendorId, selectedBox, viewAll]
+  );
+
+  // El outbox cambió en otra pantalla (Mostrador/pill) o el sync drenó:
+  // re-aplicar el overlay sobre la misma foto base.
+  useEffect(() => {
+    const h = () => void applyOverlay(baseRef.current);
+    window.addEventListener("portal:outbox-changed", h);
+    return () => window.removeEventListener("portal:outbox-changed", h);
+  }, [applyOverlay]);
+
+  /**
+   * POST de caja con fallback offline: intenta online; ante error de RED
+   * encola la acción (scope caja, client_key de syncBase) para el sync
+   * FIFO. Los errores de negocio del servidor NO se encolan.
+   */
+  async function sendCashAction(
+    type: "cash_open" | "cash_movement" | "cash_close",
+    path: string,
+    body: Record<string, any>
+  ): Promise<
+    | { ok: true; queued?: boolean; data: any }
+    | { ok: false; error: string; code?: string; data?: any }
+  > {
+    const vid = resolveCashVendorId(vendorId);
+    const doEnqueue = async () => {
+      if (!vid) throw new Error("sin vendor");
+      await enqueueOfflineAction({ vendorId: vid, scope: "caja", type, payload: body });
+      await applyOverlay(baseRef.current);
+    };
+    if (typeof navigator !== "undefined" && !navigator.onLine && vid) {
+      try {
+        await doEnqueue();
+        return { ok: true, queued: true, data: null };
+      } catch {
+        return { ok: false, error: "No se pudo guardar sin conexión." };
+      }
+    }
+    try {
+      const res = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const d = await res.json().catch(() => null);
+      if (res.ok && d?.ok) return { ok: true, data: d };
+      return { ok: false, error: d?.error || "No se pudo completar la operación.", code: d?.code, data: d };
+    } catch (e) {
+      if (vid && isNetworkError(e)) {
+        try {
+          await doEnqueue();
+          return { ok: true, queued: true, data: null };
+        } catch {
+          /* cae al error de conexión */
+        }
+      }
+      return { ok: false, error: "No se pudo completar. Revisá tu conexión." };
+    }
+  }
+
   const load = useCallback(async () => {
     try {
       const boxQs = viewAll ? "?cashBoxId=all" : selectedBox ? `?cashBoxId=${encodeURIComponent(selectedBox)}` : "";
@@ -328,12 +435,49 @@ export function CajaManager({
       if (Array.isArray(live.boxes)) setBoxes(live.boxes);
       setClosings(hist.closings || []);
       setError(false);
+      setStaleAt(null);
+      baseRef.current = live as unknown as CashSnapshotPayload;
+      // Foto offline de ESTA caja (la pill guarda la activa de su dispositivo).
+      const vid = resolveCashVendorId(vendorId);
+      const isOfflineNow = typeof navigator !== "undefined" && !navigator.onLine;
+      if (vid && !isOfflineNow) {
+        saveCashFromResponse(vid, viewAll ? "__all__" : cashBoxKeyFor(selectedBox), baseRef.current);
+      }
+      await applyOverlay(baseRef.current);
     } catch {
-      setError(true);
+      // Sin red: snapshot guardado de esta caja + pendientes del outbox.
+      const vid = resolveCashVendorId(vendorId);
+      let recovered = false;
+      if (vid) {
+        try {
+          const snap = await loadCashSnapshotFor(
+            vid,
+            viewAll ? "__all__" : cashBoxKeyFor(selectedBox)
+          );
+          if (snap?.summary) {
+            const { cachedAt, ...payload } = snap;
+            baseRef.current = payload;
+            setSummary(payload.summary as unknown as ClosingSummary);
+            setShift((payload.shift as CashShift | null) || null);
+            setMovements((payload.movements as CashMovement[]) || []);
+            setDisponible(payload.disponible ?? null);
+            setRequireShift(payload.requireOpenShift === true);
+            if (Array.isArray(payload.boxes)) setBoxes(payload.boxes as unknown as CashBoxView[]);
+            setClosings([]);
+            setStaleAt(cachedAt);
+            setError(false);
+            recovered = true;
+            await applyOverlay(payload);
+          }
+        } catch {
+          /* sin snapshot utilizable */
+        }
+      }
+      if (!recovered) setError(true);
     } finally {
       setLoading(false);
     }
-  }, [selectedBox, viewAll]);
+  }, [selectedBox, viewAll, vendorId, applyOverlay]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -344,9 +488,14 @@ export function CajaManager({
   }
 
   const declared = cashDeclared === "" ? null : Number(cashDeclared);
-  // En el pre-cierre con turno, la diferencia es contra el esperado
-  // (apertura + ventas + movimientos); sin turno, contra el efectivo.
-  const expectedBase = shift && disponible != null ? disponible : summary?.cashTotal ?? 0;
+  // Estimado con lo ya cobrado en este equipo sin sincronizar: el arqueo
+  // se hace contra la plata que está en el cajón, no contra la foto del
+  // servidor. En el pre-cierre con turno, la diferencia es contra el
+  // esperado (apertura + ventas + movimientos); sin turno, contra el efectivo.
+  const estimatedDisponible = disponible != null ? Math.round((disponible + pendingSales.total) * 100) / 100 : null;
+  const expectedBase = shift
+    ? estimatedDisponible ?? disponible ?? 0
+    : (summary?.cashTotal ?? 0) + pendingSales.total;
   const difference =
     declared != null && summary ? Math.round((declared - expectedBase) * 100) / 100 : null;
 
@@ -381,25 +530,23 @@ export function CajaManager({
     }
     setOpening(true);
     setMsg("");
-    try {
-      const res = await fetch("/api/vendor/cash-closing/open", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ opening_amount: amount, cashBoxId: selectedBox || undefined }),
-      });
-      const d = await res.json().catch(() => null);
-      if (res.ok && d?.ok) {
-        setMsg(`Caja abierta con ${money(amount)} de fondo inicial.`);
-        setOpeningAmount("");
-        await load();
-      } else {
-        setMsg(d?.error || "No se pudo abrir la caja.");
-      }
-    } catch {
-      setMsg("No se pudo abrir la caja. Revisá tu conexión.");
-    } finally {
-      setOpening(false);
+    const r = await sendCashAction("cash_open", "/api/vendor/cash-closing/open", {
+      opening_amount: amount,
+      cashBoxId: selectedBox || undefined,
+    });
+    if (r.ok) {
+      setMsg(
+        r.queued
+          ? `Apertura encolada: la caja se abre al reconectar, con ${money(amount)} de fondo inicial.`
+          : `Caja abierta con ${money(amount)} de fondo inicial.`
+      );
+      setOpeningAmount("");
+      await load();
+    } else {
+      if (r.code === "shift_open") await load();
+      setMsg(r.error || "No se pudo abrir la caja.");
     }
+    setOpening(false);
   }
 
   // Switch "exigir caja abierta": persiste en vendors.require_open_shift.
@@ -450,42 +597,41 @@ export function CajaManager({
       setMsg("Indicá el motivo del movimiento.");
       return;
     }
+    // Espejo local del guard del servidor, contra el estimado (incluye
+    // ventas offline ya cobradas en este equipo).
+    if (movKind === "retiro" && estimatedDisponible != null && amount > estimatedDisponible) {
+      setMsg(`No hay suficiente: disponible ${money(estimatedDisponible)}.`);
+      return;
+    }
     setMovSaving(true);
     setMsg("");
-    try {
-      const res = await fetch("/api/vendor/cash-closing/movement", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          kind: movKind,
-          amount,
-          reason: movReason.trim(),
-          shiftId: shift?.id,
-          cashBoxId: selectedBox || undefined,
-          // Solo retiros categorizados alimentan Gastos.
-          ...(movKind === "retiro" && movCategory ? { category: movCategory } : {}),
-        }),
-      });
-      const d = await res.json().catch(() => null);
-      if (res.ok && d?.ok) {
-        setMsg(
-          movKind === "ingreso"
+    const r = await sendCashAction("cash_movement", "/api/vendor/cash-closing/movement", {
+      kind: movKind,
+      amount,
+      reason: movReason.trim(),
+      // Turno provisorio (local-): el servidor resuelve por caja al sincronizar.
+      shiftId: shift?.id && !shift.id.startsWith("local-") ? shift.id : undefined,
+      cashBoxId: selectedBox || undefined,
+      // Solo retiros categorizados alimentan Gastos.
+      ...(movKind === "retiro" && movCategory ? { category: movCategory } : {}),
+    });
+    if (r.ok) {
+      setMsg(
+        r.queued
+          ? `${movKind === "ingreso" ? "Ingreso" : "Retiro"} de ${money(amount)} encolado: se registra al reconectar.`
+          : movKind === "ingreso"
             ? `Ingreso de ${money(amount)} registrado.`
             : `Retiro de ${money(amount)} registrado${movCategory ? " (va a Gastos)." : "."}`
-        );
-        setMovKind(null);
-        setMovAmount("");
-        setMovReason("");
-        setMovCategory("");
-        await load();
-      } else {
-        setMsg(d?.error || "No se pudo registrar el movimiento.");
-      }
-    } catch {
-      setMsg("No se pudo registrar el movimiento. Revisá tu conexión.");
-    } finally {
-      setMovSaving(false);
+      );
+      setMovKind(null);
+      setMovAmount("");
+      setMovReason("");
+      setMovCategory("");
+      await load();
+    } else {
+      setMsg(r.error || "No se pudo registrar el movimiento.");
     }
+    setMovSaving(false);
   }
 
   async function handleTransfer() {
@@ -604,81 +750,71 @@ export function CajaManager({
         : freeName || null;
     setClosing(true);
     setMsg("");
-    try {
-      const res = await fetch("/api/vendor/cash-closing", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          cashDeclared: declared,
-          cashBoxId: selectedBox || undefined,
-          declaredByMethod: {
-            efectivo: declared,
-            ...(declaredTransfer.trim() !== "" && Number(declaredTransfer) >= 0 ? { transferencia: Number(declaredTransfer) } : {}),
-            ...(declaredCard.trim() !== "" && Number(declaredCard) >= 0 ? { tarjeta: Number(declaredCard) } : {}),
-          },
-          notes,
-          ...(handoverTo && handoverTo !== "__free"
-            ? { handed_to_profile: handoverTo }
-            : freeName
-              ? { handed_to_name: freeName }
-              : {}),
-        }),
-      });
-      const d = await res.json().catch(() => null);
-      if (res.ok && d?.ok) {
-        // El contado de este cierre prellena la próxima apertura.
-        if (cashDeclared !== "") setOpeningAmount(cashDeclared);
-        setCashDeclared("");
-        setDeclaredTransfer("");
-        setDeclaredCard("");
-        setNotes("");
-        setShowPreClose(false);
-        setPreStep(1);
-        if (receiverName) {
-          // Pase registrado: ofrecer abrir el turno del receptor con lo contado.
-          setHandoverDone({ name: receiverName, amount: declared });
-        } else {
-          setMsg("Caja cerrada. Los próximos cobros arrancan desde ahora.");
-        }
-        setHandoverTo("");
-        setHandoverName("");
-        setShowHistory(true);
-        await load();
-        if (d.closing?.id) await handlePrint(d.closing.id);
+    const r = await sendCashAction("cash_close", "/api/vendor/cash-closing", {
+      cashDeclared: declared,
+      cashBoxId: selectedBox || undefined,
+      declaredByMethod: {
+        efectivo: declared,
+        ...(declaredTransfer.trim() !== "" && Number(declaredTransfer) >= 0 ? { transferencia: Number(declaredTransfer) } : {}),
+        ...(declaredCard.trim() !== "" && Number(declaredCard) >= 0 ? { tarjeta: Number(declaredCard) } : {}),
+      },
+      notes,
+      ...(handoverTo && handoverTo !== "__free"
+        ? { handed_to_profile: handoverTo }
+        : freeName
+          ? { handed_to_name: freeName }
+          : {}),
+    });
+    if (r.ok) {
+      const d = r.data;
+      // El contado de este cierre prellena la próxima apertura.
+      if (cashDeclared !== "") setOpeningAmount(cashDeclared);
+      setCashDeclared("");
+      setDeclaredTransfer("");
+      setDeclaredCard("");
+      setNotes("");
+      setShowPreClose(false);
+      setPreStep(1);
+      if (receiverName) {
+        // Pase registrado: ofrecer abrir el turno del receptor con lo contado.
+        setHandoverDone({ name: receiverName, amount: declared });
+      } else if (r.queued) {
+        setMsg("Cierre encolado: el Z se liquida al reconectar, con el conteo que cargaste. El ticket se imprime al sincronizar.");
       } else {
-        setMsg(d?.error || "No se pudo cerrar la caja.");
+        setMsg("Caja cerrada. Los próximos cobros arrancan desde ahora.");
       }
-    } catch {
-      setMsg("No se pudo cerrar la caja. Revisá tu conexión.");
-    } finally {
-      setClosing(false);
+      setHandoverTo("");
+      setHandoverName("");
+      setShowHistory(true);
+      await load();
+      if (!r.queued && d?.closing?.id) await handlePrint(d.closing.id);
+    } else {
+      setMsg(r.error || "No se pudo cerrar la caja.");
     }
+    setClosing(false);
   }
 
   // Abrir el turno del receptor tras el pase (mismo endpoint de apertura).
   async function handleOpenNext() {
     if (!handoverDone) return;
     setOpeningNext(true);
-    try {
-      const res = await fetch("/api/vendor/cash-closing/open", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ opening_amount: handoverDone.amount, cashBoxId: selectedBox || undefined }),
-      });
-      const d = await res.json().catch(() => null);
-      if (res.ok && d?.ok) {
-        setMsg(`Turno de ${handoverDone.name} abierto con ${money(handoverDone.amount)}.`);
-        setHandoverDone(null);
-        setOpeningAmount("");
-        await load();
-      } else {
-        setMsg(d?.error || "No se pudo abrir el turno.");
-      }
-    } catch {
-      setMsg("No se pudo abrir el turno. Revisá tu conexión.");
-    } finally {
-      setOpeningNext(false);
+    const r = await sendCashAction("cash_open", "/api/vendor/cash-closing/open", {
+      opening_amount: handoverDone.amount,
+      cashBoxId: selectedBox || undefined,
+    });
+    if (r.ok) {
+      setMsg(
+        r.queued
+          ? `Apertura encolada: el turno de ${handoverDone.name} se abre al reconectar, con ${money(handoverDone.amount)}.`
+          : `Turno de ${handoverDone.name} abierto con ${money(handoverDone.amount)}.`
+      );
+      setHandoverDone(null);
+      setOpeningAmount("");
+      await load();
+    } else {
+      setMsg(r.error || "No se pudo abrir el turno.");
     }
+    setOpeningNext(false);
   }
 
   if (loading) return <p className="text-muted-foreground text-sm">Cargando caja...</p>;
@@ -686,7 +822,9 @@ export function CajaManager({
   if (error || !summary) {
     return (
       <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
-        <p className="text-sm text-muted-foreground">No se pudo cargar la caja. Revisá tu conexión.</p>
+        <p className="text-sm text-muted-foreground">
+          No se pudo cargar la caja. Revisá tu conexión — o abrí la Caja con conexión una vez en este equipo para guardar el último estado y poder seguir sin red.
+        </p>
         <button onClick={load} className="text-sm font-medium text-primary underline">Reintentar</button>
       </div>
     );
@@ -739,8 +877,21 @@ export function CajaManager({
       </div>
 
       {msg && (
-        <p className={`text-sm rounded-lg px-3 py-2 ${msg.includes("Caja cerrada") || msg.includes("abierta") || msg.includes("abierto") || msg.includes("registrado") || msg.includes("impresora") || msg.includes("encolada") ? "text-green-600 bg-green-50" : "text-red-600 bg-red-50"}`}>
+        <p className={`text-sm rounded-lg px-3 py-2 ${msg.includes("Caja cerrada") || msg.includes("abierta") || msg.includes("abierto") || msg.includes("registrado") || msg.includes("impresora") || msg.includes("encolada") || msg.includes("encolado") ? "text-green-600 bg-green-50" : "text-red-600 bg-red-50"}`}>
           {msg}
+        </p>
+      )}
+
+      {(staleAt != null || pendingCashCount > 0 || pendingSales.count > 0) && (
+        <p className="text-xs rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-800">
+          📴{" "}
+          {staleAt != null
+            ? `Sin conexión: mostraba los datos guardados de las ${new Date(staleAt).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" })} en este equipo.`
+            : "Cambios de caja pendientes de sincronizar en este equipo."}{" "}
+          {pendingCashCount > 0 &&
+            `${pendingCashCount} acción${pendingCashCount === 1 ? "" : "es"} de caja encolada${pendingCashCount === 1 ? "" : "s"}: se aplica${pendingCashCount === 1 ? "" : "n"} al reconectar. `}
+          {pendingSales.count > 0 &&
+            `Efectivo ya cobrado offline: +${money(pendingSales.total)} en ${pendingSales.count} venta${pendingSales.count === 1 ? "" : "s"} (incluido en el estimado).`}
         </p>
       )}
 
@@ -797,6 +948,11 @@ export function CajaManager({
             <p className="text-[11px] text-muted-foreground uppercase tracking-wide">Efectivo esperado en cajón</p>
             <p className="font-display text-3xl font-bold tabular-nums">{money(disponible)}</p>
             <p className="text-[10px] text-muted-foreground mt-0.5">sólo efectivo · incluye fondo, ventas y movimientos</p>
+            {pendingSales.total > 0 && (
+              <p className="text-[11px] font-medium text-amber-700 mt-1">
+                Estimado con ventas offline pendientes: {money(estimatedDisponible)}
+              </p>
+            )}
           </div>
           <div className="grid grid-cols-3 gap-2">
             <Button type="button" variant="outline" onClick={() => { setMovKind("ingreso"); setMovAmount(""); setMovReason(""); setMovCategory(""); }}>
@@ -1136,6 +1292,7 @@ export function CajaManager({
                   <p className="text-[11px] text-muted-foreground">
                     {fmtDateTime(m.created_at)}
                     {m.created_by_name ? ` · ${m.created_by_name}` : ""}
+                    {(m as any).pending ? " · 📴 encolado" : ""}
                   </p>
                 </div>
                 <span className={`font-bold tabular-nums flex-shrink-0 ${m.kind === "ingreso" ? "text-green-600" : "text-red-600"}`}>

@@ -8,6 +8,13 @@ import {
 } from "@/lib/cash-closing";
 import { listCashBoxes, resolveRequestedCashBox } from "@/lib/cash-boxes-server";
 import { CASH_METHOD_LABELS } from "@/lib/cash-methods";
+import {
+  claimSyncKey,
+  getOfflineSyncCaps,
+  normalizeClientKey,
+  releaseSyncKey,
+  storeSyncResult,
+} from "@/lib/sync-idempotency";
 import { NextResponse } from "next/server";
 
 export async function GET(request: Request) {
@@ -162,6 +169,36 @@ export async function POST(request: Request) {
   // el cierre queda sin created_by en vez de romper el FK.
   const userId = gate.previewSession ? null : gate.user.id;
 
+  // Idempotencia del sync offline: reintentar el mismo cierre encolado
+  // devuelve el Z ya emitido (dedup), nunca un segundo cierre. El claim va
+  // antes de emitir; el resultado se guarda en la misma tx del INSERT.
+  // Semántica: el cierre offline se liquida AL SINCRONIZAR (FIFO tras las
+  // ventas previas del outbox), con los números del servidor a ese momento.
+  const caps = await getOfflineSyncCaps();
+  const clientKey = caps.syncTable ? normalizeClientKey(body?.client_key) : null;
+  if (clientKey) {
+    const claimed = await withTransaction(async (tx) =>
+      claimSyncKey(tx, gate.vendor.id, clientKey, "cash_close")
+    );
+    if (!claimed.fresh) {
+      if (claimed.inProgress || !claimed.result) {
+        return NextResponse.json(
+          { error: "Sincronización en curso, reintentá en unos segundos", code: "sync_in_progress" },
+          { status: 409 }
+        );
+      }
+      return NextResponse.json({ ...(claimed.result as Record<string, unknown>), dedup: true });
+    }
+  }
+  const abortClaim = async () => {
+    if (!clientKey) return;
+    try {
+      await withTransaction(async (tx) => releaseSyncKey(tx, gate.vendor.id, clientKey));
+    } catch {
+      /* best-effort */
+    }
+  };
+
   // Columnas opcionales según migraciones aplicadas (turnos, multi-caja,
   // declarado por medio): se arma el INSERT dinámicamente y sin migración
   // el cierre sale legacy igual que siempre.
@@ -172,7 +209,9 @@ export async function POST(request: Request) {
   ).catch(() => []);
   const closingColSet = new Set((closingCols || []).map((r) => r.column_name));
 
-  const closing = await withTransaction(async (tx) => {
+  let closing;
+  try {
+  closing = await withTransaction(async (tx) => {
     const entries: Array<[string, unknown]> = [
       ["closed_at", new Date().toISOString()],
       ["vendor_id", gate.vendor.id],
@@ -225,8 +264,23 @@ export async function POST(request: Request) {
         );
       }
     }
+    if (clientKey && row) {
+      await storeSyncResult(tx, gate.vendor.id, clientKey, null, {
+        ok: true,
+        closing: row,
+        cashBox: selectedBox,
+        declaredByMethod,
+        handed_to: handedToProfile || handedToName ? true : false,
+        summary: { ...summary, cashDeclared, cashDifference, expectedCash, declaredByMethod },
+      });
+    }
     return row;
   });
+  } catch (e) {
+    await abortClaim();
+    console.error("[cash-closing] POST tx failed:", e);
+    return NextResponse.json({ error: "No se pudo cerrar la caja" }, { status: 500 });
+  }
 
   return NextResponse.json({
     ok: true,

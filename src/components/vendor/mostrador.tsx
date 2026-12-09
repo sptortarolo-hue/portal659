@@ -336,7 +336,7 @@ export function Mostrador({
   const [saving, setSaving] = useState(false);
   // Switch "exigir caja abierta": sin turno no se cobra (el servidor lo
   // valida igual: 409). Banner + botones deshabilitados.
-  const { shift: cashShift, requireOpenShift, loading: cashShiftLoading, disponible: cashDisponible, cashBoxId, selectedCashBoxId, boxes: cashBoxes } = useCashShift(true);
+  const { shift: cashShift, requireOpenShift, loading: cashShiftLoading, disponible: cashDisponible, cashBoxId, selectedCashBoxId, boxes: cashBoxes } = useCashShift(true, 30000, vendorId);
   const activeCashBoxName = cashShift?.cash_box_name || cashBoxes.find((b) => b.id === (cashBoxId ?? selectedCashBoxId))?.name || null;
   const shiftBlocked = requireOpenShift && !cashShiftLoading && !cashShift;
   const [msg, setMsg] = useState("");

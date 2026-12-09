@@ -41,7 +41,9 @@ console.log("check-offline-sw");
 // ── 1. Match tolerante: la query y la barra final no pueden perder el doc ──
 check("el SW declara el match tolerante (ignoreSearch)", /ignoreSearch:\s*true/.test(sw));
 check("el documento del panel se busca con matchCached", /const cachedResponse = await matchCached\(request\);/.test(sw));
-check("las APIs cacheadas se buscan con matchCached", /const cached = await matchCached\(request\);/.test(sw));
+// Excepción caja (check-caja-offline): cash-closing usa match exacto por
+// query porque el resumen es por caja; el resto sigue tolerante.
+check("las APIs cacheadas se buscan con matchCached (salvo caja exacta)", /await matchCached\(request\)/.test(sw) && /isCashApi[\s\S]*?await caches\.match\(request\)/.test(sw));
 check("existe el helper matchCached con ignoreSearch", /async function matchCached\(request\)[\s\S]*?caches\.match\(request, \{ ignoreSearch: true \}\)/.test(sw));
 check("/vendor sin subpath cae al documento del dashboard", /if \(p === "\/vendor"\) return "\/vendor\/dashboard";/.test(sw));
 check("la barra final se normaliza", sw.includes('p = p.replace(/\\/+$/, "");'));

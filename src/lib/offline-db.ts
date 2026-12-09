@@ -57,7 +57,7 @@ export type OutboxAction = {
   id?: number;
   vendorId: string;
   /** Ámbito para badges/UI: de qué pestaña es la acción pendiente. */
-  scope: "pos" | "mesas" | "orders" | "print";
+  scope: "pos" | "mesas" | "orders" | "print" | "caja";
   type: string;
   payload: Record<string, any>;
   /** Id local (ej. "local-...") para mapear contra el id real del servidor. */
@@ -153,8 +153,44 @@ async function kvSet(key: string, value: unknown): Promise<void> {
   }
 }
 
+/**
+ * Respuesta de GET /api/vendor/cash-closing guardada para operar la Caja
+ * sin red. La clave incluye la caja pedida (`__default__`, id de caja o
+ * `__all__`): el resumen de una caja NO sirve para otra.
+ */
+export type CashSnapshotPayload = {
+  summary: Record<string, any>;
+  shift: Record<string, any> | null;
+  movements: Record<string, any>[];
+  disponible: number | null;
+  requireOpenShift?: boolean;
+  boxes?: Record<string, any>[];
+  selectedCashBoxId?: string | null;
+  consolidated?: boolean;
+};
+
+export type CashSnapshot = CashSnapshotPayload & { cachedAt: number };
+
 const snapKey = (vendorId: string, what: "snapshot" | "catalog" | "tables") =>
   `vendor:${vendorId}:${what}`;
+
+const cashSnapKey = (vendorId: string, boxKey: string) =>
+  `vendor:${vendorId}:cash:${boxKey}`;
+
+export function saveCashSnapshot(
+  vendorId: string,
+  boxKey: string,
+  payload: CashSnapshotPayload
+): Promise<void> {
+  return kvSet(cashSnapKey(vendorId, boxKey), { ...payload, cachedAt: Date.now() });
+}
+
+export function getCashSnapshot(
+  vendorId: string,
+  boxKey: string
+): Promise<CashSnapshot | null> {
+  return kvGet<CashSnapshot>(cashSnapKey(vendorId, boxKey));
+}
 
 export function saveVendorSnapshot(vendorId: string, snap: Omit<VendorSnapshot, "cachedAt">): Promise<void> {
   return kvSet(snapKey(vendorId, "snapshot"), { ...snap, cachedAt: Date.now() });
@@ -189,6 +225,9 @@ export const SNAP_TTL = {
   vendor: 24 * 60 * 60 * 1000,
   catalog: 60 * 60 * 1000,
   tables: 5 * 60 * 1000,
+  // Caja: sin vencimiento duro (stale-while-revalidate con aviso de hora);
+  // el banner muestra de cuándo es el dato.
+  cash: Number.POSITIVE_INFINITY,
 };
 
 /** Tope de intentos antes de marcar una acción como terminal (la usa F3). */

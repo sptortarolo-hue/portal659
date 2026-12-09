@@ -18,6 +18,9 @@ const TYPE_LABELS: Record<string, string> = {
   order_status: "Cambio de estado",
   order_cancel: "Cancelación",
   mark_paid: "Marcar pagado",
+  cash_open: "Apertura de caja",
+  cash_movement: "Movimiento de caja",
+  cash_close: "Cierre de caja (Z)",
 };
 
 function labelFor(a: OutboxAction): string {
@@ -55,7 +58,7 @@ export function OfflineConflicts({ vendorId }: { vendorId: string | null | undef
   const discard = async (a: OutboxAction) => {
     if (a.id == null) return;
     const ok = window.confirm(
-      `¿Descartar "${labelFor(a)}"? La venta ya se cobró: va a faltar en el sistema y hay que ajustar la caja manualmente.`
+      `¿Descartar "${labelFor(a)}"? El movimiento ya se hizo: va a faltar en el sistema y hay que conciliar la caja manualmente.`
     );
     if (!ok) return;
     setBusyId(a.id);

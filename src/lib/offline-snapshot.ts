@@ -20,7 +20,15 @@
  */
 
 import { normalizeCashPct } from "./cash-discount";
-import { saveCatalogSnapshot, saveTablesSnapshot } from "./offline-db";
+import { payloadBoxKey } from "./cash-offline";
+import {
+  getCashSnapshot,
+  saveCashSnapshot,
+  saveCatalogSnapshot,
+  saveTablesSnapshot,
+  type CashSnapshot,
+  type CashSnapshotPayload,
+} from "./offline-db";
 
 /** Productos raíz con sus modificadores y presentaciones (forma de Mostrador). */
 export function mapCatalogForOffline(
@@ -121,6 +129,32 @@ export function saveTablesFromDashboardLoad(
     orders: d.orders || [],
     cashPct: d.cashPct,
   }).catch(() => {});
+}
+
+/**
+ * Guarda la respuesta de GET /api/vendor/cash-closing para operar la Caja
+ * sin red. Se guarda bajo la caja PEDIDA por este dispositivo y bajo la
+ * que resolvió el servidor (default del comercio): cada equipo conserva
+ * el snapshot de SU caja activa y nunca se cruza con la de otro puesto.
+ */
+export function saveCashFromResponse(
+  vendorId: string,
+  requestedBoxKey: string,
+  payload: CashSnapshotPayload | null | undefined
+): void {
+  if (!vendorId || !payload?.summary) return;
+  const keys = new Set([requestedBoxKey, payloadBoxKey(payload)]);
+  for (const key of keys) {
+    saveCashSnapshot(vendorId, key, payload).catch(() => {});
+  }
+}
+
+/** Snapshot de ESTA caja (sin fallback a otra: el resumen no es intercambiable). */
+export function loadCashSnapshotFor(
+  vendorId: string,
+  requestedBoxKey: string
+): Promise<CashSnapshot | null> {
+  return getCashSnapshot(vendorId, requestedBoxKey);
 }
 
 /** % de descuento en efectivo normalizado, desde la fila del comercio. */

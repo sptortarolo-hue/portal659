@@ -28,7 +28,7 @@ export function useOnlineStatus(): boolean {
  */
 export function usePendingSyncCount(
   vendorId: string | null | undefined,
-  scope?: "pos" | "mesas" | "orders" | "print"
+  scope?: "pos" | "mesas" | "orders" | "print" | "caja"
 ): number {
   const [count, setCount] = useState(0);
   const refresh = useCallback(() => {

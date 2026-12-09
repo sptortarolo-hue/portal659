@@ -62,6 +62,24 @@ export async function POST(request: Request) {
     typeof body?.cashBoxId === "string" ? body.cashBoxId : typeof body?.cash_box_id === "string" ? body.cash_box_id : null
   );
 
+  const caps = await getOfflineSyncCaps();
+  const clientKey = caps.ordersClientKey ? normalizeClientKey((body as any)?.client_key) : null;
+  const occurredAt = caps.ordersOccurredAt
+    ? parseOccurredAt((body as any)?.occurred_at) ?? new Date().toISOString()
+    : null;
+  // Dedup ANTES del gate de turno: reintentar una venta ya creada (sync
+  // offline reintentado tras cerrar la caja) devuelve la venta existente,
+  // no un 409 shift_required que el sync marcaría muerta.
+  if (clientKey) {
+    try {
+      const existing = await findOrderByClientKey(gate.vendor.id, clientKey);
+      if (existing) {
+        return NextResponse.json({ ok: true, orderId: existing.id, order: existing, dedup: true });
+      }
+    } catch {
+      /* columna sin migrar: se sigue sin idempotencia */
+    }
+  }
   // Switch "exigir caja abierta": sin turno abierto en ESTA caja no se cobra
   // en el mostrador (tolerante a migración sin aplicar: el flag resuelve false).
   if (gate.vendor.require_open_shift === true) {
@@ -97,21 +115,6 @@ export async function POST(request: Request) {
   // `directIn` = lo que pidió el cliente; más abajo la venta de un ajuste
   // post-cierre se fuerza directa (la plata ya entró: no hay pedido que seguir).
   const directIn = body?.direct === true;
-  const caps = await getOfflineSyncCaps();
-  const clientKey = caps.ordersClientKey ? normalizeClientKey((body as any)?.client_key) : null;
-  const occurredAt = caps.ordersOccurredAt
-    ? parseOccurredAt((body as any)?.occurred_at) ?? new Date().toISOString()
-    : null;
-  if (clientKey) {
-    try {
-      const existing = await findOrderByClientKey(gate.vendor.id, clientKey);
-      if (existing) {
-        return NextResponse.json({ ok: true, orderId: existing.id, order: existing, dedup: true });
-      }
-    } catch {
-      /* columna sin migrar: se sigue sin idempotencia */
-    }
-  }
 
   if (!items || !Array.isArray(items) || items.length === 0 || !total) {
     return NextResponse.json({ error: "Faltan productos o total" }, { status: 400 });

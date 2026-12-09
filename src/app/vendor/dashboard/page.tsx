@@ -107,7 +107,7 @@ import { OfflineBanner } from "@/components/vendor/offline-banner";
 import { OfflineConflicts } from "@/components/vendor/offline-conflicts";
 import { usePendingSyncCount } from "@/hooks/use-online-status";
 import { clearVendorData, ensurePersisted, getVendorSnapshot, saveVendorSnapshot } from "@/lib/offline-db";
-import { cashPctFromVendor, saveCatalogFromDashboardLoad, saveTablesFromDashboardLoad } from "@/lib/offline-snapshot";
+import { cashPctFromVendor, saveCashFromResponse, saveCatalogFromDashboardLoad, saveTablesFromDashboardLoad } from "@/lib/offline-snapshot";
 import { enqueueOrderPatch, isLocalOrderId } from "@/lib/offline-kitchen";
 import { getActiveCashBoxId } from "@/lib/cash-boxes";
 import { syncOutbox } from "@/lib/sync-engine";
@@ -653,7 +653,7 @@ function VendorDashboardInner() {
     // "Cargando..." para siempre (antes Promise.all esperaba a todos).
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 25000);
-    try {      const [meRes, offersRes, ordersRes, catsRes, modsRes, galRes, bkRes, variantsRes, imagesRes, plansRes, subsMeRes, tablesRes] = await Promise.all([
+    try {      const [meRes, offersRes, ordersRes, catsRes, modsRes, galRes, bkRes, variantsRes, imagesRes, plansRes, subsMeRes, tablesRes, cashRes] = await Promise.all([
         fetch("/api/vendor/me", { signal: ctrl.signal }).catch(() => null),
         fetch("/api/vendor/offers", { signal: ctrl.signal }).catch(() => null),
         fetch("/api/vendor/orders", { signal: ctrl.signal }).catch(() => null),
@@ -668,6 +668,10 @@ function VendorDashboardInner() {
         // Mesas: con una sola carga online alcanza para operar Mesas sin red
         // (v20: antes el snapshot de mesas se guardaba solo al abrir el tab).
         fetch("/api/vendor/tables", { signal: ctrl.signal }).catch(() => null),
+        // Caja default: seed del snapshot offline de la caja (pill/Caja
+        // guardan la suya al refrescar). 403 plan_limit si no hay POS: no
+        // se guarda nada y el resto del panel sigue igual.
+        fetch("/api/vendor/cash-closing", { signal: ctrl.signal }).catch(() => null),
       ]);
 
       const me = meRes?.ok ? await meRes.json().catch(() => ({})) : (meRes?.status === 401 ? { error: "No autenticado" } : {});
@@ -682,11 +686,12 @@ function VendorDashboardInner() {
       const plansData = plansRes?.ok ? await plansRes.json().catch(() => ({})) : {};
       const subsMeData = subsMeRes?.ok ? await subsMeRes.json().catch(() => ({})) : {};
       const tablesData = tablesRes?.ok ? await tablesRes.json().catch(() => ({})) : {};
+      const cashData = cashRes?.ok ? await cashRes.json().catch(() => ({})) : {};
 
       // Bootstrap offline (F6): si TODOS los fetch fallaron por red, hidratar
       // desde el snapshot (último vendor visto en este equipo). Un 401 es
       // sesión inválida y sigue a login (no confundir: acá solo nulls = red).
-      const allFailed = [meRes, offersRes, ordersRes, catsRes, modsRes, galRes, bkRes, variantsRes, imagesRes, plansRes, subsMeRes, tablesRes].every((r) => r === null);
+      const allFailed = [meRes, offersRes, ordersRes, catsRes, modsRes, galRes, bkRes, variantsRes, imagesRes, plansRes, subsMeRes, tablesRes, cashRes].every((r) => r === null);
       if (allFailed) {
         let ok = false;
         try {
@@ -770,6 +775,8 @@ function VendorDashboardInner() {
           orders: ord.orders,
           cashPct: cashPctFromVendor(me.vendor),
         });
+        // Snapshot de la caja default (por dispositivo, la pill guarda la activa).
+        saveCashFromResponse(vid, "__default__", cashData?.summary ? cashData : null);
       }
     } catch (err) {
       console.error("[dashboard] loadData error:", err);
@@ -2046,6 +2053,7 @@ function VendorDashboardInner() {
                 {effectivePlan.can("pos") && (
                   <CashShiftPill
                     visible
+                    vendorId={vendor.id}
                     onNavigate={handleTabChange}
                     onRequestClose={requestCashClose}
                   />
@@ -2087,6 +2095,7 @@ function VendorDashboardInner() {
               {effectivePlan.can("pos") && (
                 <CashShiftPill
                   visible
+                  vendorId={vendor.id}
                   onNavigate={handleTabChange}
                   onRequestClose={requestCashClose}
                 />
@@ -2305,7 +2314,7 @@ function VendorDashboardInner() {
               )}
               {isHybrid && tab === "caja" && effectivePlan.can("pos") && (
                 <TabErrorBoundary tab="caja-z">
-                  <MemoCajaManager closeRequest={cashCloseReq} canEditMoney={!isEmployee} />
+                  <MemoCajaManager closeRequest={cashCloseReq} canEditMoney={!isEmployee} vendorId={vendor?.id} />
                 </TabErrorBoundary>
               )}
             </div>
@@ -2425,7 +2434,7 @@ function VendorDashboardInner() {
               {mountedTabs.has("caja") && (
                 <div className={tab === "caja" ? "" : "hidden"}>
                   {effectivePlan.can("pos") ? (
-                    <MemoCajaManager closeRequest={cashCloseReq} canEditMoney={!isEmployee} />
+                    <MemoCajaManager closeRequest={cashCloseReq} canEditMoney={!isEmployee} vendorId={vendor?.id} />
                   ) : (
                     <PlanLock
                       title="Cierre de caja"

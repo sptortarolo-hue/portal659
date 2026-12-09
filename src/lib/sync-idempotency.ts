@@ -13,7 +13,13 @@ import { queryMany, queryOne, type Tx } from "./db";
  * (sin idempotencia, sin `occurred_at`).
  */
 
-export type SyncAction = "pos_order" | "consumicion" | "table_close";
+export type SyncAction =
+  | "pos_order"
+  | "consumicion"
+  | "table_close"
+  | "cash_open"
+  | "cash_movement"
+  | "cash_close";
 
 type Caps = {
   ordersClientKey: boolean;

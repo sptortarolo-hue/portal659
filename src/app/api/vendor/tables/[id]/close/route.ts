@@ -40,11 +40,40 @@ export async function POST(
     typeof body?.cashBoxId === "string" ? body.cashBoxId : typeof body?.cash_box_id === "string" ? body.cash_box_id : null
   );
 
+  // Idempotencia del sync offline (Fase 0): el claim va ANTES del gate de
+  // turno — reintentar un cierre ya aplicado tras cerrar la caja devuelve
+  // el resultado guardado, no un 409 shift_required que lo marque muerto.
+  const caps = await getOfflineSyncCaps();
+  const clientKey = caps.syncTable ? normalizeClientKey(body?.client_key) : null;
+  if (clientKey) {
+    const claimed = await withTransaction(async (tx) =>
+      claimSyncKey(tx, gate.vendor.id, clientKey, "table_close")
+    );
+    if (!claimed.fresh) {
+      if (claimed.inProgress || !claimed.result) {
+        return NextResponse.json(
+          { error: "Sincronización en curso, reintentá en unos segundos", code: "sync_in_progress" },
+          { status: 409 }
+        );
+      }
+      return NextResponse.json({ ...(claimed.result as Record<string, unknown>), dedup: true });
+    }
+  }
+  const abortClaim = async () => {
+    if (!clientKey) return;
+    try {
+      await withTransaction(async (tx) => releaseSyncKey(tx, gate.vendor.id, clientKey));
+    } catch {
+      /* best-effort */
+    }
+  };
+
   // Switch "exigir caja abierta": sin turno abierto de ESTA caja no se cobra
   // la mesa (cargar consumiciones sigue permitido; solo el cobro exige turno).
   if (gate.vendor.require_open_shift === true) {
     const shift = await getOpenShift(gate.vendor.id, cashBox.id);
     if (!shift) {
+      await abortClaim();
       return NextResponse.json(
         { error: `Abrí la caja ${cashBox.name} para cobrar la mesa`, code: "shift_required" },
         { status: 409 }
@@ -96,12 +125,11 @@ export async function POST(
     }
   }
 
-  // Idempotencia del sync offline (Fase 0) + gate causal: el cierre solo es
-  // válido si las consumiciones previas ya están sincronizadas. El cliente
-  // offline manda expected_keys (client_keys de lo cargado en la mesa); si
-  // falta alguna, responde 409 `sync_pending` para que las sincronice primero.
-  const caps = await getOfflineSyncCaps();
-  const clientKey = caps.syncTable ? normalizeClientKey(body?.client_key) : null;
+  // Gate causal del cierre: solo es válido si las consumiciones previas ya
+  // están sincronizadas. El cliente offline manda expected_keys
+  // (client_keys de lo cargado en la mesa); si falta alguna, responde 409
+  // `sync_pending` para que las sincronice primero. (El claim/dedup ya
+  // corrió arriba, antes del gate de turno.)
   const expectedKeys =
     caps.syncTable && caps.ordersClientKey && Array.isArray(body?.expected_keys)
       ? (body.expected_keys as unknown[])
@@ -110,29 +138,6 @@ export async function POST(
           .filter(Boolean)
           .slice(0, 100)
       : [];
-
-  if (clientKey) {
-    const claimed = await withTransaction(async (tx) =>
-      claimSyncKey(tx, gate.vendor.id, clientKey, "table_close")
-    );
-    if (!claimed.fresh) {
-      if (claimed.inProgress || !claimed.result) {
-        return NextResponse.json(
-          { error: "Sincronización en curso, reintentá en unos segundos", code: "sync_in_progress" },
-          { status: 409 }
-        );
-      }
-      return NextResponse.json({ ...(claimed.result as Record<string, unknown>), dedup: true });
-    }
-  }
-  const abortClaim = async () => {
-    if (!clientKey) return;
-    try {
-      await withTransaction(async (tx) => releaseSyncKey(tx, gate.vendor.id, clientKey));
-    } catch {
-      /* best-effort */
-    }
-  };
 
   const table = await queryOne<Record<string, any>>(
     `SELECT id, name, status FROM tables WHERE id = $1 AND vendor_id = $2 LIMIT 1`,

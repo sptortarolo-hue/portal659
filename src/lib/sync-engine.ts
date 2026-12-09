@@ -154,6 +154,29 @@ async function processAction(
       return { done: false, dead: String(r.data?.error || `Error ${r.status}`) };
     }
 
+    if (a.type === "cash_open" || a.type === "cash_movement" || a.type === "cash_close") {
+      // Caja offline: el payload viaja tal cual (client_key + occurred_at
+      // ya vienen de syncBase). FIFO: las ventas encoladas ANTES ya entraron,
+      // así que el cierre liquida con los números del servidor a este momento.
+      const url =
+        a.type === "cash_open"
+          ? "/api/vendor/cash-closing/open"
+          : a.type === "cash_movement"
+            ? "/api/vendor/cash-closing/movement"
+            : "/api/vendor/cash-closing";
+      const r = await postJSON(url, p);
+      if (r.status === 401) return { done: false, auth: true };
+      if (r.status === 409 && r.data?.code === "sync_in_progress") return { done: false, retry: true };
+      if (r.status >= 200 && r.status < 300 && r.data?.ok) {
+        return { done: true };
+      }
+      if (r.status >= 500 && r.data?.code !== "migration_missing") return { done: false, retry: true };
+      // Errores de negocio (turno ya abierto, sin disponible, sin turno,
+      // conteo inválido, migración faltante): muerto visible en el visor,
+      // con Reintentar tras corregir la causa (ej. reabrir la caja).
+      return { done: false, dead: String(r.data?.error || `Error ${r.status}`) };
+    }
+
     if (a.type === "order_status" || a.type === "order_cancel" || a.type === "mark_paid") {
       const { orderId, blocked } = await resolveOrderId(vendorId, a);
       if (blocked) return { done: false, blocked: true };

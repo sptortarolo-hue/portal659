@@ -5,6 +5,8 @@ import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { useCashShift } from "@/lib/use-cash-shift";
 import { EXPENSE_CATEGORIES } from "@/lib/expenses";
+import { resolveCashVendorId } from "@/lib/cash-offline";
+import { enqueueOfflineAction, isNetworkError } from "@/lib/offline-actions";
 
 function money(n: number | null | undefined): string {
   return `$${Number(n || 0).toLocaleString("es-AR")}`;
@@ -24,12 +26,15 @@ export function CashShiftPill({
   visible,
   onNavigate,
   onRequestClose,
+  vendorId,
 }: {
   visible: boolean;
   onNavigate: (tab: "caja") => void;
   onRequestClose: () => void;
+  vendorId?: string | null;
 }) {
-  const { shift, disponible, loading, refresh, recordMovement, boxes, cashBoxId, setCashBoxId } = useCashShift(visible);
+  const { shift, disponible, loading, refresh, recordMovement, boxes, cashBoxId, setCashBoxId, stale } =
+    useCashShift(visible, 30000, vendorId);
   const multiBox = boxes.length > 1;
   const activeBox = boxes.find((b) => b.id === (cashBoxId ?? shift?.cash_box_id)) || boxes[0] || null;
   const [openOpen, setOpenOpen] = useState(false);
@@ -70,10 +75,12 @@ export function CashShiftPill({
     const r = await recordMovement(movKind, amount, movReason.trim(), movCategory || undefined);
     setMovSaving(false);
     if (r.ok) {
+      // Online o encolado offline: el overlay ya muestra el disponible estimado.
       setMovKind(null);
       setMovAmount("");
       setMovReason("");
       setMovCategory("");
+      setMovError(r.queued ? "📴 Sin conexión: movimiento encolado, se sincroniza al reconectar." : "");
       await refresh();
     } else {
       setMovError(r.error || "No se pudo registrar el movimiento.");
@@ -90,11 +97,24 @@ export function CashShiftPill({
     }
     setOpening(true);
     setOpenError("");
+    const body = { opening_amount: amount, cashBoxId: cashBoxId || undefined };
+    const vid = resolveCashVendorId(vendorId);
+    const enqueueOpen = async () => {
+      if (!vid) throw new Error("sin contexto");
+      await enqueueOfflineAction({ vendorId: vid, scope: "caja", type: "cash_open", payload: body });
+    };
     try {
+      if (typeof navigator !== "undefined" && !navigator.onLine && vid) {
+        await enqueueOpen();
+        setOpenOpen(false);
+        setOpeningAmount("");
+        await refresh();
+        return;
+      }
       const res = await fetch("/api/vendor/cash-closing/open", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ opening_amount: amount, cashBoxId: cashBoxId || undefined }),
+        body: JSON.stringify(body),
       });
       const d = await res.json().catch(() => null);
       if (res.ok && d?.ok) {
@@ -105,7 +125,18 @@ export function CashShiftPill({
         if (d?.code === "shift_open") await refresh();
         setOpenError(d?.error || "No se pudo abrir la caja.");
       }
-    } catch {
+    } catch (e) {
+      if (vid && isNetworkError(e)) {
+        try {
+          await enqueueOpen();
+          setOpenOpen(false);
+          setOpeningAmount("");
+          await refresh();
+          return;
+        } catch {
+          /* cae al mensaje de conexión */
+        }
+      }
       setOpenError("No se pudo abrir la caja. Revisá tu conexión.");
     } finally {
       setOpening(false);
@@ -126,10 +157,10 @@ export function CashShiftPill({
         <button
           type="button"
           onClick={() => { setOpenError(""); setOpenOpen(true); }}
-          title="Abrir caja con fondo inicial"
+          title={stale ? "Abrir caja con fondo inicial (sin conexión: último dato guardado en este equipo)" : "Abrir caja con fondo inicial"}
           className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted transition-colors flex-shrink-0"
         >
-          🔓 Abrir caja{multiBox && activeBox ? ` · ${activeBox.name}` : ""}
+          🔓 Abrir caja{multiBox && activeBox ? ` · ${activeBox.name}` : ""}{stale ? " 📴" : ""}
         </button>
         {openOpen && createPortal(
           <div className="fixed inset-0 z-[70] bg-black/50 flex items-center justify-center p-4" onClick={() => !opening && setOpenOpen(false)}>

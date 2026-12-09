@@ -27,22 +27,30 @@ export { promoHashtags };
 /**
  * Tarjeta de la LISTA (2x2 con fotos + precios). El `?v=` es la huella del
  * contenido: si cambia la selección, Instagram/WhatsApp baja la nueva.
+ *
+ * `formato: "ig"` pide la versión VERTICAL 1080x1350 (4:5), que es la que
+ * sirve el feed de Instagram: la apaisada de 1200x630 se recorta a un
+ * rectángulo chico y los productos quedan ilegibles. WhatsApp/og sigue
+ * usando la apaisada por defecto.
  */
 export function promoListCardUrl(opts: {
   kind: PromoKind;
   zone: string;
   items: { key: string }[];
   siteUrl: string;
+  formato?: "ig";
 }): string {
   const version = promocionContentHash(opts.items.map((c) => ({ id: c.key })));
+  const ig = opts.formato === "ig" ? "&formato=ig" : "";
   return `${opts.siteUrl.replace(/\/$/, "")}/og/promocion.jpg?tipo=${opts.kind}&zona=${encodeURIComponent(
     opts.zone
-  )}&v=${version}`;
+  )}${ig}&v=${version}`;
 }
 
 /** Tarjeta de UN producto (la misma que abre la preview del deep-link). */
-export function promoProductCardUrl(opts: { productId: string; siteUrl: string }): string {
-  return `${opts.siteUrl.replace(/\/$/, "")}/og/producto/${encodeURIComponent(opts.productId)}.jpg`;
+export function promoProductCardUrl(opts: { productId: string; siteUrl: string; formato?: "ig" }): string {
+  const ig = opts.formato === "ig" ? "?formato=ig" : "";
+  return `${opts.siteUrl.replace(/\/$/, "")}/og/producto/${encodeURIComponent(opts.productId)}.jpg${ig}`;
 }
 
 export type PromoShareResult = {

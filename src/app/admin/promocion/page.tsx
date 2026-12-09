@@ -306,19 +306,20 @@ export default function AdminPromocionPage() {
     if (list.length === 0) return;
     const title = `${KIND_LABELS[kind]} en ${zoneName}`;
     shareSocial({
-      imageUrl: promoListCardUrl({ kind, zone, items: list, siteUrl }),
+      // formato "ig" → tarjeta vertical 1080x1350 (4:5), la del feed.
+      imageUrl: promoListCardUrl({ kind, zone, items: list, siteUrl, formato: "ig" }),
       title,
       text: promotedRailCaption({ kind, items: list.map(asItem), siteUrl, zoneName }),
-      fileName: `promo-${kind}.jpg`,
+      fileName: `promo-${kind}-instagram.jpg`,
     });
   }
 
   function shareCardSocial(card: PromoCard) {
     shareSocial({
-      imageUrl: promoProductCardUrl({ productId: card.product.id, siteUrl }),
+      imageUrl: promoProductCardUrl({ productId: card.product.id, siteUrl, formato: "ig" }),
       title: card.product.name,
       text: promotedItemCaption({ item: asItem(card), siteUrl, zoneName }),
-      fileName: `promo-${card.product.id}.jpg`,
+      fileName: `promo-${card.product.id}-instagram.jpg`,
     });
   }
 

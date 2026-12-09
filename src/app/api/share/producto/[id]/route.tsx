@@ -11,7 +11,15 @@ export const runtime = "nodejs";
 
 const W = 1200;
 const H = 630;
+/** Instagram (feed): 4:5 vertical. */
+const IG_W = 1080;
+const IG_H = 1350;
 const FONT = "system-ui, sans-serif";
+
+/** ¿La piden para Instagram? (`?formato=ig` en el link que manda el panel). */
+function wantsIg(params: URLSearchParams): boolean {
+  return params.get("formato") === "ig";
+}
 
 /**
  * Tarjeta og:image de UN producto (la preview que ve el que recibe el
@@ -23,8 +31,8 @@ const FONT = "system-ui, sans-serif";
  * preview válido: la tarjeta sale con cinta MODO PRUEBA). Si no se puede
  * leer la foto, la tarjeta sale igual con degradé — nunca en blanco.
  */
-async function ogJpeg(element: ReactElement): Promise<Response> {
-  const res = new ImageResponse(element, { width: W, height: H });
+async function ogJpeg(element: ReactElement, w: number = W, h: number = H): Promise<Response> {
+  const res = new ImageResponse(element, { width: w, height: h });
   const png = Buffer.from(await res.arrayBuffer());
   const sharp = (await import("sharp")).default;
   const jpeg = await sharp(png)
@@ -90,6 +98,10 @@ export async function GET(
   const siteUrl = getSiteUrl();
   const domain = siteUrl.replace(/^https?:\/\//, "").replace(/\/$/, "");
   const storeName = row.store_name;
+  // Instagram: la MISMA ficha, dibujada en 4:5 vertical (1080x1350).
+  const ig = wantsIg(new URL(request.url).searchParams);
+  const cw = ig ? IG_W : W;
+  const ch = ig ? IG_H : H;
 
   const off = discountOf(row);
   const price = Number(row.price) || 0;
@@ -113,7 +125,7 @@ export async function GET(
   let logo: string | null = null;
   try {
     [photo, logo] = await Promise.all([
-      resolvePhoto(row.image_url, W, H),
+      resolvePhoto(row.image_url, cw, ch),
       resolvePhoto(row.logo_url, 256, 256),
     ]);
   } catch (err) {
@@ -286,6 +298,128 @@ export async function GET(
     </div>
   );
 
+  // --- Instagram (4:5 vertical): la MISMA ficha, otra composición --------
+  // En el feed de IG la apaisada de 1200x630 se recorta a un rectángulo
+  // chico: acá la FOTO ocupa todo el lienzo y el texto va abajo, grande,
+  // sobre un degradado vertical (así se lee en el scroll del feed).
+  const igCard = (
+    <div
+      style={{
+        width: IG_W,
+        height: IG_H,
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "flex-end",
+        padding: 72,
+        position: "relative",
+        fontFamily: FONT,
+        ...(photo ? {} : { background: "linear-gradient(160deg, #1a2e05 0%, #3f6212 55%, #65a30d 100%)" }),
+      }}
+    >
+      {photo && (
+        <img
+          src={photo}
+          width={IG_W}
+          height={IG_H}
+          style={{ position: "absolute", left: 0, top: 0, width: IG_W, height: IG_H, objectFit: "cover" }}
+        />
+      )}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: IG_W,
+          height: IG_H,
+          background:
+            "linear-gradient(to bottom, rgba(0,0,0,0.18) 0%, rgba(0,0,0,0.04) 34%, rgba(0,0,0,0.55) 66%, rgba(0,0,0,0.92) 100%)",
+        }}
+      />
+      {ribbon()}
+
+      <div style={{ position: "relative", display: "flex", flexDirection: "column", alignItems: "flex-start" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <div
+            style={{
+              display: "flex",
+              background: "#ffffff",
+              color: "#3f6212",
+              fontSize: 30,
+              fontWeight: 800,
+              padding: "10px 28px",
+              borderRadius: 999,
+            }}
+          >
+            {off > 0 ? `PROMO · -${off}%` : "PORTAL 659"}
+          </div>
+          {row.category ? (
+            <div
+              style={{
+                display: "flex",
+                fontSize: 26,
+                fontWeight: 600,
+                color: "rgba(255,255,255,0.9)",
+                background: "rgba(255,255,255,0.18)",
+                padding: "10px 24px",
+                borderRadius: 999,
+              }}
+            >
+              {row.category}
+            </div>
+          ) : null}
+        </div>
+
+        {/* UN solo string por div con más de un hijo de texto (regla satori). */}
+        <div style={{ fontSize: 84, fontWeight: 800, color: "#ffffff", lineHeight: 1.05, marginTop: 26, maxWidth: 900 }}>
+          {row.name}
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 22, marginTop: 30 }}>
+          {hasOff && (
+            <div style={{ display: "flex", fontSize: 42, color: "rgba(255,255,255,0.72)", textDecoration: "line-through" }}>
+              {promoMoney(price)}
+            </div>
+          )}
+          <div
+            style={{
+              display: "flex",
+              background: "#ffffff",
+              color: "#1a2e05",
+              fontSize: 64,
+              fontWeight: 800,
+              padding: "14px 36px",
+              borderRadius: 999,
+            }}
+          >
+            {promoMoney(hasOff ? promo! : price)}
+            {unitLabel ? <span style={{ fontSize: 30, marginLeft: 8, alignSelf: "flex-end" }}>{unitLabel.trim()}</span> : null}
+          </div>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 20, marginTop: 34 }}>
+          {logo && (
+            <img
+              src={logo}
+              width={104}
+              height={104}
+              style={{ borderRadius: 999, objectFit: "cover", border: "5px solid rgba(255,255,255,0.9)" }}
+            />
+          )}
+          <div style={{ display: "flex", flexDirection: "column" }}>
+            <div style={{ fontSize: 42, fontWeight: 700, color: "#ffffff" }}>{storeName}</div>
+            {row.store_slug ? (
+              <div style={{ fontSize: 26, color: "rgba(255,255,255,0.82)", marginTop: 6 }}>
+                {`${domain}/tienda/${row.store_slug}`}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const finalCard = ig ? igCard : card;
+
   // Diagnóstico (después de construir la tarjeta): ?debug=1 datos de la foto,
   // ?debug=2 además rendéa de verdad y reporta el error exacto.
   if (debugMode === "1" || debugMode === "2") {
@@ -298,6 +432,7 @@ export async function GET(
     }
     const out: Record<string, unknown> = {
       code: "producto-og",
+      formato: ig ? "ig" : "og",
       id,
       name: row.name,
       store: row.store_name,
@@ -312,7 +447,7 @@ export async function GET(
     if (debugMode === "2") {
       const render: Record<string, string> = {};
       try {
-        const b = Buffer.from(await (await ogJpeg(card)).arrayBuffer());
+        const b = Buffer.from(await (await ogJpeg(finalCard, cw, ch)).arrayBuffer());
         render.primary = `ok ${b.byteLength} bytes`;
       } catch (e) {
         render.primary = e instanceof Error ? `${e.message} :: ${String(e.stack || "").split("\n").slice(0, 6).join(" | ")}` : String(e);
@@ -323,19 +458,19 @@ export async function GET(
   }
 
   try {
-    return await ogJpeg(card);
+    return await ogJpeg(finalCard, cw, ch);
   } catch (err) {
     console.error("[share-producto] fallo render, usando fallback:", err);
     return await ogJpeg(
       <div
         style={{
-          width: W,
-          height: H,
+          width: cw,
+          height: ch,
           display: "flex",
           flexDirection: "column",
           justifyContent: "flex-end",
           alignItems: "flex-start",
-          padding: "48px 56px",
+          padding: ig ? 72 : "48px 56px",
           background: "linear-gradient(135deg, #1a2e05 0%, #3f6212 55%, #65a30d 100%)",
           position: "relative",
           fontFamily: FONT,
@@ -343,13 +478,15 @@ export async function GET(
       >
         {ribbon()}
         <div style={{ display: "flex", flexDirection: "column", color: "#fff" }}>
-          <div style={{ fontSize: 52, fontWeight: 800 }}>{row.name}</div>
+          <div style={{ fontSize: ig ? 76 : 52, fontWeight: 800 }}>{row.name}</div>
           {/* UN solo string: satori no acepta varios hijos de texto sueltos. */}
-          <div style={{ fontSize: 26, marginTop: 10, opacity: 0.92 }}>
+          <div style={{ fontSize: ig ? 34 : 26, marginTop: 10, opacity: 0.92 }}>
             {`${storeName} · ${domain} · 0% comisión`}
           </div>
         </div>
-      </div>
+      </div>,
+      cw,
+      ch
     );
   }
 }

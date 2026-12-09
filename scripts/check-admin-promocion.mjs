@@ -13,6 +13,8 @@
  *   4. La huella cambia cuando cambia la selección (cache-bust de la card).
  *   4b. Compartir en redes: hoja nativa con File si se puede; si no,
  *       portapapeles + imagen (nunca deja al admin sin camino).
+ *   4c. Compartir en IG usa la tarjeta VERTICAL 1080x1350 (4:5); la
+ *       apaisada de 1200x630 sigue siendo la de WhatsApp/og.
  *   5. La API exige admin en los 4 verbos, valida producto disponible +
  *      comercio público + catálogo público, y respeta el tope por lista.
  *   6. Tolerancia a migración sin aplicar: 503 nombrando el archivo.
@@ -72,6 +74,9 @@ const nextConfig = read("next.config.ts");
 const sitemap = read("src/app/sitemap.ts");
 const home = read("src/app/page.tsx");
 const social = read("src/lib/promo-social-share.ts");
+// Las rutas og que renderizan las tarjetas (WhatsApp apaisada / IG vertical).
+const sharePromoRoute = read("src/app/api/share/promocion/route.tsx");
+const shareProductRoute = read("src/app/api/share/producto/[id]/route.tsx");
 // La sección "La oferta del día" (ancla #ofertas) vive en su propio
 // componente client, no en el archivo de la home.
 const homeSections = home + read("src/components/home/split-offers.tsx");
@@ -186,6 +191,29 @@ check("texto de lista recorta a `limit`", !railText.includes("Producto 8") && ra
   // --- 3c. compartir en redes con imagen ---
   check("card de lista versionada por huella", promoListCardUrl({ kind: "destacado", zone: "sicardi-garibaldi", items: [{ key: "a" }, { key: "b" }], siteUrl: "https://x.com/" }) === "https://x.com/og/promocion.jpg?tipo=destacado&zona=sicardi-garibaldi&v=" + promocionContentHash([{ id: "a" }, { id: "b" }]));
   check("card de producto al og correcto", promoProductCardUrl({ productId: "p1", siteUrl: "https://x.com" }) === "https://x.com/og/producto/p1.jpg");
+  // Instagram: la apaisada de 1200x630 en el feed se recorta y los
+  // productos quedan ilegibles, así que el panel pide la vertical 4:5.
+  check("card de lista con formato IG", promoListCardUrl({ kind: "destacado", zone: "z", items: [{ key: "a" }], siteUrl: "https://x.com", formato: "ig" }).includes("&formato=ig"));
+  check("card de producto con formato IG", promoProductCardUrl({ productId: "p1", siteUrl: "https://x.com", formato: "ig" }) === "https://x.com/og/producto/p1.jpg?formato=ig");
+  check("panel comparte IG con la tarjeta vertical", page.includes('formato: "ig"'));
+  // Las dos rutas og tienen que entender el parámetro y renderizar 4:5.
+  check("ruta lista: formato IG 1080x1350", sharePromoRoute.includes('params.get("formato") === "ig"') && /IG_W = 1080/.test(sharePromoRoute) && /IG_H = 1350/.test(sharePromoRoute));
+  check("ruta producto: formato IG 1080x1350", shareProductRoute.includes('params.get("formato") === "ig"') && /IG_W = 1080/.test(shareProductRoute) && /IG_H = 1350/.test(shareProductRoute));
+  check("ruta lista: layout vertical con fotos 2x2", sharePromoRoute.includes("IG_W,"));
+  check("ruta producto: texto abajo sobre degradado vertical", shareProductRoute.includes("justifyContent: \"flex-end\""));
+  // Sin formato IG todo sigue igual: la preview de WhatsApp no cambia.
+  check("sin formato IG = URL de siempre", !promoListCardUrl({ kind: "destacado", zone: "z", items: [{ key: "a" }], siteUrl: "https://x.com" }).includes("formato="));
+  // Geometría de la grilla: 2 fotos por fila dentro de 1080 con padding 72
+  // por lado. Se lee el ancho DEL FUENTE y se cuenta el borde por afuera por
+  // las dudas (si el box-sizing fuera content-box, 440+12 por foto sigue
+  // entrando): si alguien agranda las fotos, la grilla pasa a 1 por fila y
+  // la tarjeta se desborda.
+  const tile = sharePromoRoute.match(/width=\{(\d+)\}\s+height=\{(\d+)\}\s+style=\{\{ borderRadius: 32/);
+  check(
+    "IG: la grilla 2x2 entra en el lienzo",
+    !!tile && Number(tile[1]) * 2 + 20 <= 1080 - 144 && (Number(tile[1]) + 12) * 2 + 20 <= 1080 - 144,
+    tile ? `${tile[1]}x${tile[2]}` : "no encontré la foto de la grilla"
+  );
   check("compartir exporta la función", typeof sharePromoCard === "function");
   check("compartir: hoja nativa con File", social.includes("navigator.canShare({ files: [file] })"));
   check("compartir: fallback al portapapeles", social.includes('await navigator.clipboard.writeText(text)'));

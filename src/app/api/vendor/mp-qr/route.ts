@@ -227,15 +227,48 @@ export async function POST(request: Request) {
     }
   }
 
-  // 3) Crear orden QR interoperable (EMVCo).
+  // 3) QR por preferencia PRIMERO (mecanismo probado de Estética/checkout):
+  // el QR codifica el init_point y el pago acredita por el webhook `payment`
+  // (el que ya pasa firma en producción) + polling por external_reference.
+  // La Orders API EMVCo quedó de fallback: su webhook `orders` llega con la
+  // firma rechazada en producción y el polling no siempre acreditaba.
   let qrData: string | null = null;
   let qrImage: string | null = null;
   let mpOrderId: string | null = null;
   // Diagnóstico: con qué API salió el QR (orders = cobrable con polling;
   // preference = el pago entra por webhook tipo payment).
-  let via: "orders" | "preference" = "orders";
+  let via: "orders" | "preference" = "preference";
 
-  if (vendor.mp_user_id && externalPosId) {
+  try {
+    const prefRes = await fetch("https://api.mercadopago.com/checkout/preferences", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${mpToken}` },
+      body: JSON.stringify({
+        items: [{ title: concept || `Cobro ${vendor.store_name}`, unit_price: amount, quantity: 1, currency_id: "ARS" }],
+        metadata: { vendor_id: vendor.id, mpqr: "1" },
+        external_reference: externalReference,
+        back_urls: {
+          success: `${getSiteUrl()}/vendor/dashboard`,
+          failure: `${getSiteUrl()}/vendor/dashboard`,
+          pending: `${getSiteUrl()}/vendor/dashboard`,
+        },
+        auto_return: "approved",
+        notification_url: `${getSiteUrl()}/api/webhooks/mercadopago`,
+      }),
+    });
+    const prefData = await prefRes.json().catch(() => null);
+    if (prefData?.init_point) {
+      qrData = prefData.init_point;
+      via = "preference";
+    } else {
+      console.warn("[mp-qr] preference sin init_point:", JSON.stringify(prefData)?.slice(0, 300));
+    }
+  } catch (e) {
+    console.warn("[mp-qr] preference failed:", (e as any)?.message);
+  }
+
+  // Fallback: orden QR interoperable (EMVCo) por Orders API.
+  if (!qrData && vendor.mp_user_id && externalPosId) {
     try {
       // Nueva Orders API de MP: devuelve qr_data (string EMVCo interoperable).
       const orderRes = await fetch("https://api.mercadopago.com/v1/orders", {
@@ -267,35 +300,6 @@ export async function POST(request: Request) {
       console.log("[mp-qr] qrData extraido:", qrData ? String(qrData).slice(0, 80) : "VACIO (cae a fallback)");
     } catch (e) {
       console.warn("[mp-qr] orders api failed:", (e as any)?.message);
-    }
-  }
-
-  // Fallback: si la API mpmobile no devolvió qr_data, usar preferencia (QR con link).
-  if (!qrData) {
-    try {
-      const prefRes = await fetch("https://api.mercadopago.com/checkout/preferences", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${mpToken}` },
-        body: JSON.stringify({
-          items: [{ title: concept || `Cobro ${vendor.store_name}`, unit_price: amount, quantity: 1, currency_id: "ARS" }],
-          metadata: { vendor_id: vendor.id, mpqr: "1" },
-          external_reference: externalReference,
-          back_urls: {
-            success: `${getSiteUrl()}/vendor/dashboard`,
-            failure: `${getSiteUrl()}/vendor/dashboard`,
-            pending: `${getSiteUrl()}/vendor/dashboard`,
-          },
-          auto_return: "approved",
-          notification_url: `${getSiteUrl()}/api/webhooks/mercadopago`,
-        }),
-      });
-      const prefData = await prefRes.json();
-      if (prefData?.init_point) {
-        qrData = prefData.init_point;
-        via = "preference";
-      }
-    } catch (e) {
-      console.warn("[mp-qr] preference fallback failed:", (e as any)?.message);
     }
   }
 

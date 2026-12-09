@@ -4509,6 +4509,8 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         orderId={qrOrderId}
         isDirect={method === "direct"}
         concept={`Cobro ${storeBrand?.name || ""}`.trim()}
+        storeName={storeBrand?.name ?? null}
+        storeLogo={storeBrand?.logo ?? null}
         fiscalAutoEmit={fiscalAutoEmit}
         onPaid={(id) => {
           if (!qrOrderId) return;

@@ -1,4 +1,5 @@
 import { queryMany, queryOne } from "@/lib/db";
+import { logApiError } from "@/lib/api-error";
 import type { TransferByAccountRow } from "@/lib/bank-accounts";
 import { discountBreakdown, type DiscountBreakdown } from "@/lib/order-discounts";
 
@@ -185,13 +186,16 @@ async function fetchSoldOrders(
     .map((c) => `, ${c}`)
     .join("");
   const boxCol = cashBoxId && cols.has("cash_box_id") ? " AND cash_box_id = $4" : "";
-  const params: unknown[] = cashBoxId ? [vendorId, since, until, cashBoxId] : [vendorId, since, until];
+  const params: unknown[] = boxCol ? [vendorId, since, until, cashBoxId] : [vendorId, since, until];
   const rows = await queryMany<SoldOrderRow>(
     `SELECT status, total${discCols} FROM orders
       WHERE vendor_id = $1 AND COALESCE(is_preview, false) = false
         AND created_at >= $2 AND created_at <= $3 AND status <> 'cancelled'${boxCol}`,
     params
-  ).catch(() => []);
+  ).catch((e) => {
+    logApiError("sales-totals/fetchSoldOrders", e);
+    return [];
+  });
   let cancelled = 0;
   try {
     const c = await queryOne<{ n: number }>(
@@ -223,7 +227,7 @@ async function fetchSoldServices(
       ? " AND COALESCE(is_preview, false) = false"
       : "";
     const boxCol = await boxClause("cash_box_id", "bookings", cashBoxId);
-    const params: unknown[] = cashBoxId ? [vendorId, sinceDay, untilDay, cashBoxId] : [vendorId, sinceDay, untilDay];
+    const params: unknown[] = boxCol ? [vendorId, sinceDay, untilDay, cashBoxId] : [vendorId, sinceDay, untilDay];
     const rows = await queryMany<{ status: string; amount: number }>(
       `SELECT status, COALESCE(service_price, amount_paid, 0)::float AS amount
          FROM bookings
@@ -272,12 +276,14 @@ async function fetchPaymentsByMethod(
     // Caja: el pago lleva su sello; si falta, el del pedido (históricos).
     const hasPBox = (await hasColumn("order_payments", "cash_box_id")) && !!cashBoxId;
     const hasOBox = (await hasColumn("orders", "cash_box_id")) && !!cashBoxId;
-    const cobroBoxCol = hasPBox
+    const cobroBoxCol = hasPBox && hasOBox
       ? " AND COALESCE(p.cash_box_id, o.cash_box_id) = $4"
-      : hasOBox
-        ? " AND o.cash_box_id = $4"
-        : "";
-    const params: unknown[] = cashBoxId ? [vendorId, since, until, cashBoxId] : [vendorId, since, until];
+      : hasPBox
+        ? " AND p.cash_box_id = $4"
+        : hasOBox
+          ? " AND o.cash_box_id = $4"
+          : "";
+    const cobroParams: unknown[] = cobroBoxCol ? [vendorId, since, until, cashBoxId] : [vendorId, since, until];
     const cobro = await queryMany<{ method: string; total: number | string; cnt: number | string }>(
       `SELECT p.method, SUM(p.amount) AS total, COUNT(*)::int AS cnt
          FROM order_payments p
@@ -287,7 +293,7 @@ async function fetchPaymentsByMethod(
           AND o.status <> 'cancelled'${previewCol}${cobroBoxCol}
           ${notAdjustment}
         GROUP BY p.method`,
-      params
+      cobroParams
     );
     for (const r of cobro || []) {
       byMethod[r.method] = {
@@ -296,12 +302,13 @@ async function fetchPaymentsByMethod(
       };
     }
     const parcialBoxCol = hasPBox ? " AND cash_box_id = $4" : "";
+    const parcialParams: unknown[] = parcialBoxCol ? [vendorId, since, until, cashBoxId] : [vendorId, since, until];
     const parcial = await queryMany<{ method: string; total: number | string; cnt: number | string }>(
       `SELECT method, SUM(amount) AS total, COUNT(*)::int AS cnt
          FROM order_payments
         WHERE vendor_id = $1 AND kind = 'parcial' AND created_at >= $2 AND created_at <= $3${parcialBoxCol}
         GROUP BY method`,
-      params
+      parcialParams
     );
     for (const r of parcial || []) {
       if (!byMethod[r.method]) byMethod[r.method] = { count: 0, total: 0 };
@@ -341,15 +348,18 @@ async function fetchTransferByAccount(
   const hasPBox = (await hasColumn("order_payments", "cash_box_id")) && !!cashBoxId;
   const hasOBox = (await hasColumn("orders", "cash_box_id")) && !!cashBoxId;
   const hasBBox = (await hasColumn("bookings", "cash_box_id")) && !!cashBoxId;
-  const cobroBoxCol = hasPBox
+  const cobroBoxCol = hasPBox && hasOBox
     ? " AND COALESCE(p.cash_box_id, o.cash_box_id) = $4"
-    : hasOBox
-      ? " AND o.cash_box_id = $4"
-      : "";
+    : hasPBox
+      ? " AND p.cash_box_id = $4"
+      : hasOBox
+        ? " AND o.cash_box_id = $4"
+        : "";
   const parcialBoxCol = hasPBox ? " AND p.cash_box_id = $4" : "";
   const ordersBoxCol = hasOBox ? " AND o.cash_box_id = $4" : "";
   const bookingsBoxCol = hasBBox ? " AND b.cash_box_id = $4" : "";
-  const boxParams: unknown[] = cashBoxId ? [vendorId, since, until, cashBoxId] : [vendorId, since, until];
+  const p3: unknown[] = [vendorId, since, until];
+  const p4: unknown[] = [vendorId, since, until, cashBoxId];
 
   const hasOrdersBankCol = await (async () => {
     try {
@@ -384,7 +394,7 @@ async function fetchTransferByAccount(
           AND o.status <> 'cancelled'${previewCol}${cobroBoxCol}
           ${notAdjustment}
         GROUP BY p.bank_account_id, a.label`,
-      boxParams
+      cobroBoxCol ? p4 : p3
     );
     for (const r of cobro || []) {
       const cur = map.get(String(r.bank_account_id)) || { label: r.label || "Cuenta", count: 0, total: 0 };
@@ -400,7 +410,7 @@ async function fetchTransferByAccount(
         WHERE p.vendor_id = $1 AND p.method = 'transferencia' AND p.kind = 'parcial'
           AND p.bank_account_id IS NOT NULL AND p.created_at >= $2 AND p.created_at <= $3${parcialBoxCol}
         GROUP BY p.bank_account_id, a.label`,
-      boxParams
+      parcialBoxCol ? p4 : p3
     );
     for (const r of parcial || []) {
       const cur = map.get(String(r.bank_account_id)) || { label: r.label || "Cuenta", count: 0, total: 0 };
@@ -427,7 +437,7 @@ async function fetchTransferByAccount(
             AND COALESCE(o.is_preview, false) = false${ordersBoxCol}
             ${notAdjustment}
           GROUP BY o.bank_account_id, a.label`,
-        boxParams
+        ordersBoxCol ? p4 : p3
       );
       for (const r of rows || []) {
         const cur = map.get(String(r.bank_account_id)) || { label: r.label || "Cuenta", count: 0, total: 0 };
@@ -453,7 +463,7 @@ async function fetchTransferByAccount(
             AND COALESCE(b.payment_status, '') = 'paid'
             AND COALESCE(b.amount_paid, 0) > 0
             AND COALESCE(b.status, '') <> 'cancelled'${bookingsBoxCol}`,
-        boxParams
+        bookingsBoxCol ? p4 : p3
       );
       for (const r of rows || []) {
         const cur = map.get(String(r.bank_account_id)) || { label: r.label || "Cuenta", count: 0, total: 0 };
@@ -491,7 +501,7 @@ async function fetchPeriodManualIncome(
     const rows = await queryMany<{ amount: number; payment_method: string | null }>(
       `SELECT amount, payment_method FROM manual_income
         WHERE vendor_id = $1 AND created_at >= $2 AND created_at <= $3${boxCol}`,
-      cashBoxId ? [vendorId, since, until, cashBoxId] : [vendorId, since, until]
+      boxCol ? [vendorId, since, until, cashBoxId] : [vendorId, since, until]
     );
     for (const r of rows || []) {
       const a = Number(r.amount) || 0;
@@ -531,7 +541,7 @@ async function fetchPendingToCollect(
          FROM orders o
         WHERE o.vendor_id = $1 AND COALESCE(o.is_preview, false) = false
           AND o.status <> 'cancelled' AND o.paid_at IS NULL AND o.created_at <= $2${boxCol}`,
-      cashBoxId ? [vendorId, until, cashBoxId] : [vendorId, until]
+      boxCol ? [vendorId, until, cashBoxId] : [vendorId, until]
     );
     return round2(Number(row?.pending) || 0);
   } catch {
@@ -562,7 +572,7 @@ async function fetchRefunds(
     const rows = await queryMany<{ amount: number; method: string | null; order_id: string | null; booking_id: string | null }>(
       `SELECT amount, method, order_id, booking_id FROM payment_refunds
         WHERE vendor_id = $1 AND created_at >= $2 AND created_at <= $3${boxCol}`,
-      cashBoxId ? [vendorId, since, until, cashBoxId] : [vendorId, since, until]
+      boxCol ? [vendorId, since, until, cashBoxId] : [vendorId, since, until]
     );
     const byMethod: MethodTotals = {};
     let total = 0;
@@ -636,7 +646,7 @@ async function fetchCollectedByDay(
       `SELECT (o.paid_at AT TIME ZONE 'America/Argentina/Buenos_Aires')::date::text AS day, o.total AS amount, ${cashExpr} AS cash_amount
          FROM orders o
         WHERE o.vendor_id = $1 AND o.paid_at IS NOT NULL AND o.paid_at >= $2 AND o.paid_at <= $3
-          AND o.status <> 'cancelled'${previewOrders}${boxOrders}${notAdj}`,
+          AND o.status <> 'cancelled'${previewOrders} ${boxOrders} ${notAdj}`,
     ];
     if (hasBookingsPaid) {
       events.push(
@@ -684,12 +694,14 @@ async function fetchCollectedByDay(
           WHERE vendor_id = $1 AND created_at >= $2 AND created_at <= $3${boxRefunds}`
       );
     }
+    const anyBoxClause = !!(boxOrders || boxBookings || boxManual || boxRefunds);
     const rows = await queryMany<{ day: string; net: number | string; cash: number | string }>(
       `SELECT day, SUM(amount) AS net, SUM(cash_amount) AS cash FROM (${events.join(" UNION ALL ")}) e GROUP BY day ORDER BY day ASC`,
-      cashBoxId ? [vendorId, since, until, cashBoxId] : [vendorId, since, until]
+      anyBoxClause ? [vendorId, since, until, cashBoxId] : [vendorId, since, until]
     );
     return (rows || []).map((r) => ({ day: String(r.day), net: round2(Number(r.net) || 0), cash: round2(Number(r.cash) || 0) }));
-  } catch {
+  } catch (e) {
+    logApiError("sales-totals/fetchCollectedByDay", e);
     return [];
   }
 }
@@ -754,9 +766,14 @@ export async function salesTotals(
        FROM orders o
       WHERE o.vendor_id = $1 AND o.paid_at IS NOT NULL
         AND o.paid_at >= $2 AND o.paid_at <= $3
-        AND o.status <> 'cancelled'${previewCol}${paidBoxCol}${notAdjustment}`,
-    cashBoxId ? [vendorId, since, until, cashBoxId] : [vendorId, since, until]
-  ).catch(() => []);
+        AND o.status <> 'cancelled'${previewCol} ${paidBoxCol} ${notAdjustment}`,
+    paidBoxCol ? [vendorId, since, until, cashBoxId] : [vendorId, since, until]
+  ).catch((e) => {
+    // Nunca más tragarse el error en silencio: un SQL inválido acá se veía
+    // como "Cobrado $0" en la Caja (bug falseAND, dic-2026).
+    logApiError("sales-totals/paidRows", e);
+    return [];
+  });
 
   const byMethod: MethodTotals = {};
   let fromOrders = 0;
@@ -803,7 +820,7 @@ export async function salesTotals(
           AND COALESCE(status, '') <> 'cancelled'
           AND COALESCE(payment_method, 'efectivo') <> 'fiado'
           ${await hasColumn("bookings", "is_preview") ? "AND COALESCE(is_preview, false) = false" : ""}${browsBoxCol}`,
-      cashBoxId ? [vendorId, since, until, cashBoxId] : [vendorId, since, until]
+      browsBoxCol ? [vendorId, since, until, cashBoxId] : [vendorId, since, until]
     ).catch(() => []);
     for (const b of brows || []) {
       const amount = Number(b.amount_paid) || 0;

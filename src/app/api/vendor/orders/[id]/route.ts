@@ -554,6 +554,18 @@ export async function PATCH(
         updateData.total = pricing.total;
         updateData.cash_discount = pricing.cashDiscount;
         updateData.cash_pct = pricing.cashPct;
+        // Descuento por promo (migrate-promo-discount.sql, tolerante sin aplicar).
+        try {
+          const pc = await tx.query<{ exists: boolean }>(
+            `SELECT EXISTS (
+               SELECT 1 FROM information_schema.columns
+               WHERE table_name = 'orders' AND column_name = 'promo_discount'
+             ) AS exists`
+          );
+          if (pc[0]?.exists === true) updateData.promo_discount = pricing.promoDiscount;
+        } catch {
+          /* sin columna: la promo sigue cocinada en el precio */
+        }
         // Tolerante a migración de volumen sin aplicar.
         try {
           const col = await tx.query<{ exists: boolean }>(

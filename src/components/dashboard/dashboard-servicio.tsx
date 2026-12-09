@@ -143,12 +143,20 @@ function ServicioHoy({
     )
     .sort((a: any, b: any) => String(a.booking_date).localeCompare(String(b.booking_date)) || String(a.booking_time || "").localeCompare(String(b.booking_time || "")))
     .slice(0, 3);
+  // Señas cobradas del MES en curso (antes el chip sumaba TODO el histórico sin
+  // filtro de fecha mientras el texto decía "del mes"). Depósitos de consultas
+  // (quotes) y de turnos (bookings), por fecha de acreditación.
+  const monthStart = `${arToday().slice(0, 7)}-01`;
+  const inThisMonth = (d: unknown) => {
+    const s = String(d || "").slice(0, 10);
+    return s >= monthStart && s <= arToday();
+  };
   const paidThisMonth = (quotes || [])
-    .filter((q) => q.deposit_status === "paid" && q.deposit_amount != null)
+    .filter((q) => q.deposit_status === "paid" && q.deposit_amount != null && inThisMonth((q as any).deposit_paid_at))
     .reduce((s, q) => s + Number(q.deposit_amount), 0)
     // Señas de turnos pagadas (MP o Stripe).
     + (bookings || [])
-      .filter((b: any) => b.deposit_status === "paid" && b.deposit_amount != null)
+      .filter((b: any) => b.deposit_status === "paid" && b.deposit_amount != null && inThisMonth((b as any).deposit_paid_at))
       .reduce((s, b: any) => s + Number(b.deposit_amount), 0);
 
   if (pendingQuotes.length === 0 && pendingBookings.length === 0 && upcoming.length === 0 && newOrders.length === 0) {

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { CASH_METHOD_LABELS } from "@/lib/cash-methods";
 import { EXPENSE_CATEGORIES } from "@/lib/expenses";
+import { activeDiscountConcepts } from "@/lib/order-discounts";
 import { CashAdjustmentModal } from "@/components/dashboard/cash-adjustment-modal";
 import { OpeningBalanceSection } from "@/components/dashboard/opening-balance";
 
@@ -13,9 +14,15 @@ type MethodTotals = { count: number; total: number };
 type ClosingSummary = {
   since: string;
   ordersCount: number;
+  /** Vendido del período (fecha de venta) vs. cobrado (Total vendido). */
+  soldNet?: number;
   grossTotal: number;
   discountsTotal: number;
   netTotal: number;
+  /** TODOS los conceptos de descuento del período (helper compartido). */
+  discounts?: import("@/lib/order-discounts").DiscountBreakdown;
+  /** Precio de lista: neto + todos los descuentos. */
+  grossAll?: number;
   byMethod: Record<string, MethodTotals>;
   transferByAccount?: { accountId: string; label: string; count: number; total: number }[];
   cashTotal: number;
@@ -94,6 +101,8 @@ type Closing = {
 function money(n: number | null | undefined): string {
   return `$${Number(n || 0).toLocaleString("es-AR")}`;
 }
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
 function fmtDateTime(value: string | null | undefined): string {
   if (!value) return "—";
@@ -672,10 +681,32 @@ export function CajaManager({
           </div>
         </div>
          <div className="rounded-xl bg-primary/5 border border-primary/20 px-4 py-3 text-center mb-3">
-           <p className="text-[11px] text-muted-foreground uppercase tracking-wide">Total vendido del turno</p>
+           <p className="text-[11px] text-muted-foreground uppercase tracking-wide">
+             {shift ? "Cobrado del turno" : "Cobrado del período"}
+           </p>
            <p className="font-display text-2xl font-bold tabular-nums">{money(summary.netTotal)}</p>
            <p className="text-[10px] text-muted-foreground mt-0.5">todos los medios de pago · incluye señas cobradas</p>
          </div>
+         {/* Puente vendido vs. cobrado: la plata que se vendió en el período y
+             todavía no tiene registro de cobro (efectivo a cobrar al entregar,
+             transferencia sin acreditar, fiado) deja de ser una diferencia
+             misteriosa entre vistas. */}
+         {typeof summary.soldNet === "number" && Math.abs(summary.soldNet - summary.netTotal) >= 1 && (
+           <div className="rounded-xl border border-border bg-muted/40 px-4 py-3 mb-3 space-y-1">
+             <div className="flex justify-between text-sm">
+               <span className="text-muted-foreground">Vendido en el período (fecha de venta)</span>
+               <span className="tabular-nums font-medium">{money(summary.soldNet)}</span>
+             </div>
+             <div className="flex justify-between text-sm">
+               <span className="text-muted-foreground">Cobrado en el período (fecha de cobro)</span>
+               <span className="tabular-nums font-medium">{money(summary.netTotal)}</span>
+             </div>
+             <div className="flex justify-between text-sm border-t border-border pt-1">
+               <span className="text-muted-foreground">Vendido y aún sin cobrar</span>
+               <span className="tabular-nums font-bold">{money(Math.max(0, round2(summary.soldNet - summary.netTotal)))}</span>
+             </div>
+           </div>
+         )}
         {methods.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             {shift ? "Sin cobros desde la apertura." : "Sin cobros desde el último cierre."}
@@ -744,6 +775,30 @@ export function CajaManager({
             <p className="text-[10px] text-muted-foreground">Desc. efectivo</p>
           </div>
         </div>
+        {/* Descuentos otorgados, por concepto: mismos criterios que
+            Estadísticas y los reportes (helper compartido). Antes la Caja
+            solo veía el descuento en efectivo. */}
+        {summary.discounts && activeDiscountConcepts(summary.discounts).length > 0 && (
+          <div className="border-t border-border mt-3 pt-3">
+            <p className="text-[11px] font-medium text-muted-foreground mb-2">Descuentos otorgados del período</p>
+            <div className="space-y-1">
+              {activeDiscountConcepts(summary.discounts).map((c) => (
+                <div key={c.key} className="flex justify-between text-sm">
+                  <span className="text-muted-foreground">{c.label}</span>
+                  <span className="tabular-nums font-medium">-{money(c.amount)}</span>
+                </div>
+              ))}
+              <div className="flex justify-between text-sm border-t border-border pt-1">
+                <span className="text-muted-foreground">Total descuentos</span>
+                <span className="tabular-nums font-bold">-{money(summary.discounts.total)}</span>
+              </div>
+              <div className="flex justify-between text-sm">
+                <span className="text-muted-foreground">Precio de lista (sin descuentos)</span>
+                <span className="tabular-nums font-bold">{money(summary.grossAll ?? summary.grossTotal)}</span>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="border border-border rounded-xl p-4 bg-card">

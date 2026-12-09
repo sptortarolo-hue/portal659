@@ -71,7 +71,7 @@ type AnalyticsData = {
   byChannel?: Record<string, { count: number; revenue: number }>;
   byMethod?: Record<string, { count: number; revenue: number }>;
   byPay?: Record<string, { count: number; revenue: number }>;
-  discounts?: { cash: number; volume: number; giftcard?: number; manual?: number };
+  discounts?: { cash: number; volume: number; giftcard?: number; manual?: number; promo?: number };
   /** Fase D (margen real): snapshot de costo guardado en la venta. */
   realMargin?: {
     revenue: number;
@@ -182,8 +182,8 @@ export function VendorAnalytics() {
   const periodLabel = isGest ? `últimos ${activeRange} días` : `últimos ${analyticsDays} días`;
 
   const { summary = {} as AnalyticsSummary, topProducts = [], ordersByDay = [], recentReviews = [], lowStock = [], activeOrders = [] } = data;
-  const showDiscounts = (data.discounts?.cash || 0) > 0 || (data.discounts?.volume || 0) > 0 || (data.discounts?.giftcard || 0) > 0 || (data.discounts?.manual || 0) > 0;
-  const discountTotal = (data.discounts?.cash || 0) + (data.discounts?.volume || 0) + (data.discounts?.giftcard || 0) + (data.discounts?.manual || 0);
+  const showDiscounts = (data.discounts?.cash || 0) > 0 || (data.discounts?.volume || 0) > 0 || (data.discounts?.giftcard || 0) > 0 || (data.discounts?.manual || 0) > 0 || (data.discounts?.promo || 0) > 0;
+  const discountTotal = (data.discounts?.cash || 0) + (data.discounts?.volume || 0) + (data.discounts?.giftcard || 0) + (data.discounts?.manual || 0) + (data.discounts?.promo || 0);
   const topRevenueTotal = topProducts.reduce((s, p) => s + p.revenue, 0);
   const catRevenueTotal = (data.byCategory || []).reduce((s, c) => s + c.revenue, 0);
   const dowRevenueTotal = (data.byDayOfWeek || []).reduce((s, d) => s + d.revenue, 0);
@@ -213,6 +213,38 @@ export function VendorAnalytics() {
 
       {/* Panel de hoy: visible para todos los planes */}
       <TodayPanel today={data.today} />
+
+      {/* Puente vendido vs. cobrado (planes pagos): la plata que se vendió en
+          el período y todavía no tiene registro de cobro. Antes esta
+          diferencia aparecía como "los números no cuadran" entre vistas. */}
+      {data.bridge && Math.abs(data.bridge.soldNet - data.bridge.collectedNet) >= 1 && (
+        <div className="rounded-xl border border-border bg-card p-4">
+          <h3 className="font-medium text-sm mb-2">Vendido vs. cobrado del período</h3>
+          <div className="space-y-1 text-sm">
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Vendido (fecha de venta)</span>
+              <span className="font-medium">${Number(data.bridge.soldNet || 0).toLocaleString("es-AR")}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Cobrado (fecha de cobro)</span>
+              <span className="font-medium">${Number(data.bridge.collectedNet || 0).toLocaleString("es-AR")}</span>
+            </div>
+            <div className="flex justify-between border-t border-border pt-1">
+              <span className="text-muted-foreground">Vendido y aún sin cobrar</span>
+              <span className="font-bold">
+                ${Math.max(0, Math.round((Number(data.bridge.soldNet || 0) - Number(data.bridge.collectedNet || 0)))).toLocaleString("es-AR")}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Pendiente de cobro (histórico)</span>
+              <span className="font-medium">${Number(data.bridge.pendingToCollect || 0).toLocaleString("es-AR")}</span>
+            </div>
+          </div>
+          <p className="text-[11px] text-muted-foreground mt-2">
+            Transferencias sin acreditar, efectivo que se cobra al entregar y fiados: la venta ya es tuya, la plata todavía no entró.
+          </p>
+        </div>
+      )}
 
       {/* Gratuito: solo el panel de hoy + CTA */}
       {!isPaid && (
@@ -348,6 +380,12 @@ export function VendorAnalytics() {
                       <div className="flex justify-between text-sm">
                         <span className="text-muted-foreground">🏷️ Manual</span>
                         <span className="font-medium">-${(data.discounts?.manual || 0).toLocaleString("es-AR")}</span>
+                      </div>
+                    )}
+                    {(data.discounts?.promo || 0) > 0 && (
+                      <div className="flex justify-between text-sm">
+                        <span className="text-muted-foreground">🏷️ Promo</span>
+                        <span className="font-medium">-${(data.discounts?.promo || 0).toLocaleString("es-AR")}</span>
                       </div>
                     )}
                     {(data.discounts?.giftcard || 0) > 0 && (

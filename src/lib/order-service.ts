@@ -422,6 +422,17 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
   );
   const hasVolumeCol = volumeCol?.exists === true;
 
+  // Tolerante a migración de promo sin aplicar (migrate-promo-discount.sql):
+  // sin la columna el pedido se guarda igual (la promo sigue cocinada en el
+  // precio) y los totales la tratan como 0.
+  const promoDiscountCol = await queryOne<{ exists: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM information_schema.columns
+       WHERE table_name = 'orders' AND column_name = 'promo_discount'
+     ) AS exists`
+  );
+  const hasPromoDiscountCol = promoDiscountCol?.exists === true;
+
   // Tolerante a migración de zonas sin aplicar: si las columnas no existen,
   // el pedido se guarda igual (sin detalle de zona).
   const zoneCol = await queryOne<{ exists: boolean }>(
@@ -685,6 +696,12 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
       // $16 = track_token; después van las columnas opcionales con
       // numeración dinámica (volumen y/o zona pueden faltar sin migrar).
       let nextParam = 17;
+      // Descuento por promo (migrate-promo-discount.sql, tolerante sin aplicar):
+      // la promo se cocinaba en el precio y no quedaba discriminada en ningún
+      // total. Es la resta precio de lista − precio promocional por línea.
+      const promoCols = hasPromoDiscountCol ? ", promo_discount" : "";
+      const promoVals = hasPromoDiscountCol ? `, $${nextParam++}` : "";
+      const promoParams: unknown[] = hasPromoDiscountCol ? [pricing.promoDiscount] : [];
       const volumeCols = hasVolumeCol ? ", volume_discount" : "";
       const volumeVals = hasVolumeCol ? `, $${nextParam++}` : "";
       const volumeParams: unknown[] = hasVolumeCol ? [pricing.volumeDiscount] : [];
@@ -731,8 +748,8 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
       const clientKeyVals = hasClientKeyCol && clientKeyFinal ? `, $${nextParam++}` : "";
       const clientKeyParams: unknown[] = hasClientKeyCol && clientKeyFinal ? [clientKeyFinal] : [];
       const rows = await tx.query<{ id: string }>(
-        `INSERT INTO orders (vendor_id, customer_id, customer_name, customer_phone, customer_address, method, payment_method, items, total, status, notes, device_id, payment_status, pickup_number, cash_pct, cash_discount, track_token${volumeCols}${zoneCols}${shipCols}${windowCols}${previewCols}${giftcardCols}${deadlineCols}${cashAmountCols}${weightCols}${clientKeyCols})
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'new', $10, $11, $12, $13, $14, $15, $16${volumeVals}${zoneVals}${shipVals}${windowVals}${previewVals}${giftcardVals}${deadlineVals}${cashAmountVals}${weightVals}${clientKeyVals})
+        `INSERT INTO orders (vendor_id, customer_id, customer_name, customer_phone, customer_address, method, payment_method, items, total, status, notes, device_id, payment_status, pickup_number, cash_pct, cash_discount, track_token${promoCols}${volumeCols}${zoneCols}${shipCols}${windowCols}${previewCols}${giftcardCols}${deadlineCols}${cashAmountCols}${weightCols}${clientKeyCols})
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'new', $10, $11, $12, $13, $14, $15, $16${promoVals}${volumeVals}${zoneVals}${shipVals}${windowVals}${previewVals}${giftcardVals}${deadlineVals}${cashAmountVals}${weightVals}${clientKeyVals})
          RETURNING id`,
         [
           vendorId,
@@ -751,6 +768,7 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
           pricing.cashPct,
           pricing.cashDiscount,
           trackToken,
+          ...promoParams,
           ...volumeParams,
           ...zoneParams,
           ...shipParams,

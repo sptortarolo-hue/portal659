@@ -1372,6 +1372,18 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
                   <span>−${Number((order as any).giftcard_discount).toLocaleString("es-AR")}</span>
                 </div>
               )}
+              {Number((order as any)?.promo_discount) > 0 && (
+                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <span>🏷️ Promo (precio de lista)</span>
+                  <span>−${Number((order as any).promo_discount).toLocaleString("es-AR")}</span>
+                </div>
+              )}
+              {Number((order as any)?.manual_discount) > 0 && (
+                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <span>🏷️ Manual</span>
+                  <span>−${Number((order as any).manual_discount).toLocaleString("es-AR")}</span>
+                </div>
+              )}
             </div>
           )}
 

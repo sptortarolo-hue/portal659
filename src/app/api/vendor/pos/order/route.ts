@@ -242,6 +242,9 @@ export async function POST(request: Request) {
   // Columna de volumen (tolerante a migración sin aplicar; hasColumn nunca
   // lanza — un catch dejaría la tx envenenada más adelante).
   const hasVolumeCol = await hasColumn(POOL_QUERIER, "orders", "volume_discount");
+  // Columna de promo (migrate-promo-discount.sql, tolerante sin aplicar): la
+  // promo se cocinaba en el precio y no quedaba discriminada en ningún total.
+  const hasPromoDiscountCol = await hasColumn(POOL_QUERIER, "orders", "promo_discount");
 
   // Columnas de descuento manual (tolerante a migración sin aplicar).
   const hasManualCol = await hasColumn(POOL_QUERIER, "orders", "manual_discount");
@@ -417,6 +420,7 @@ export async function POST(request: Request) {
     let cashPct = 0;
     let volumeDiscount = 0;
     let volumeApplied: ResolvedPricing["volumeApplied"] = [];
+    let promoDiscount = 0;
     let manualDiscountAmount = 0;
     // Descuento manual: % o $ sobre el neto de mercadería (subtotal con
     // volumen + manuales, sin envío). Capado a la base; el total nunca es < 0.
@@ -462,6 +466,7 @@ export async function POST(request: Request) {
       cashPct = pricing.cashPct;
       volumeDiscount = pricing.volumeDiscount;
       volumeApplied = pricing.volumeApplied;
+      promoDiscount = pricing.promoDiscount;
       deliveryResolved = {
         fee: pricing.deliveryFee,
         zoneId: pricing.deliveryZoneId,
@@ -597,6 +602,7 @@ const entries: Array<[string, unknown]> = [
       ["cash_discount", cashDiscount],
     ];
     if (hasVolumeCol) entries.push(["volume_discount", volumeDiscount]);
+    if (hasPromoDiscountCol) entries.push(["promo_discount", promoDiscount]);
     if (hasManualCol) {
       entries.push(["manual_discount", manualDiscountAmount]);
       entries.push(["manual_discount_kind", manualIn ? manualIn.kind : null]);

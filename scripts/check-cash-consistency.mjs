@@ -1,0 +1,159 @@
+#!/usr/bin/env node
+/**
+ * Invariantes de la consolidación VENDIDO vs. COBRADO (Fases 1-4).
+ * Verifica que las vistas que muestran totales de venta usen UNA sola
+ * definición y que los agujeros de datos que generaban las diferencias
+ * reportadas por los comercios sigan cerrados.
+ *
+ * Uso: node scripts/check-cash-consistency.mjs
+ */
+import { readFileSync, existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const read = (rel) => readFileSync(join(root, rel), "utf8");
+
+const checks = [];
+const ok = (name, cond, detail = "") =>
+  checks.push({ name, ok: !!cond, detail });
+
+const salesTotals = read("src/lib/sales-totals.ts");
+const cashClosing = read("src/lib/cash-closing.ts");
+const analytics = read("src/app/api/vendor/analytics/route.ts");
+const report = read("src/app/api/vendor/analytics/report/route.ts");
+const ordersRoute = read("src/app/api/vendor/orders/route.ts");
+const ordersPatch = read("src/app/api/vendor/orders/[id]/route.ts");
+const mpWebhook = read("src/app/api/webhooks/mercadopago/route.ts");
+const dashboardHome = read("src/components/dashboard/dashboard-home.tsx");
+const cajaManager = read("src/components/dashboard/caja-manager.tsx");
+const orderDiscounts = read("src/lib/order-discounts.ts");
+
+// 1) Caja calcula sobre la fuente única (no duplica la lógica de plata).
+ok(
+  "cash-closing usa salesTotals",
+  /from ["']@\/lib\/sales-totals["']/.test(cashClosing) &&
+    salesTotals.includes("export async function salesTotals"),
+);
+ok(
+  "cash-closing no tiene queries de orders duplicadas (fetchPaymentsByMethod/fetchTransferByAccount)",
+  !cashClosing.includes("async function fetchPaymentsByMethod") &&
+    !cashClosing.includes("async function fetchTransferByAccount") &&
+    !cashClosing.includes("async function hasPaymentsTable"),
+);
+
+// 2) El neto cobrado incluye TODOS los pagados (paid_via_payments solo medio).
+ok(
+  "el neto de la Caja incluye los pagos combinados",
+  salesTotals.includes("paid_at IS NOT NULL") &&
+    !/WHERE o\.vendor_id = \$1 AND o\.paid_at IS NOT NULL[\s\S]{0,400}?paid_via_payments, false\) = false/.test(
+      salesTotals
+    ),
+  "si vuelve a filtrar paid_via_payments, 'Total vendido' ≠ suma de medios"
+);
+
+// 3) Previa (modo prueba) fuera de todos los totales.
+ok(
+  "preview fuera del vendido",
+  salesTotals.includes("COALESCE(is_preview, false) = false"),
+);
+ok(
+  "preview fuera del cobrado (paidRows)",
+  /COALESCE\(o\.is_preview, false\) = false/.test(salesTotals),
+);
+ok(
+  "preview fuera de las señas de apartado en la Caja",
+  /remainder_paid_at IS NULL[\s\S]{0,200}?is_preview/.test(cashClosing),
+);
+
+// 4) Registro de cobro del efectivo online: se sella al completar.
+ok(
+  "PATCH de pedidos sella paid_at al completar",
+  /status === "completed"[\s\S]{0,400}?updateData\.paid_at/.test(ordersPatch),
+);
+ok(
+  "existe la migración de backfill",
+  existsSync(join(root, "supabase/self-host/migrate-backfill-paid-at.sql")),
+);
+
+// 5) Giftcard/pack online registran la plata.
+ok(
+  "el webhook MP registra manual_income idempotente",
+  /async function registerOnlineIncome/.test(mpWebhook) &&
+    mpWebhook.includes("INSERT INTO manual_income") &&
+    /registerOnlineIncome\(\s*gVendorId/.test(mpWebhook) &&
+    /registerOnlineIncome\(\s*pVendorId/.test(mpWebhook),
+);
+
+// 6) Estadísticas y Reportes miden VENDIDO (no completados) y exposan cobrado/puente.
+ok(
+  "analytics usa soldOrders para los totales",
+  analytics.includes("const soldOrders =") &&
+    analytics.includes("soldOrders.reduce((s, o) => s + Number(o.total), 0)"),
+);
+ok(
+  "analytics expone cobrado + bridge",
+  analytics.includes("cobrado: {") && analytics.includes("bridge: totals.bridge"),
+);
+ok(
+  "reportes usan 'vendido' (no cancelados) y el concepto promo",
+  report.includes("o.status !== \"cancelled\"") && report.includes("promo_discount"),
+);
+
+// 7) Promo discriminada: migración, cálculo y persistencia.
+ok(
+  "existe migrate-promo-discount.sql",
+  existsSync(join(root, "supabase/self-host/migrate-promo-discount.sql")),
+);
+ok(
+  "pricing calcula el descuento por promo",
+  read("src/lib/pricing.ts").includes("promoDiscount += round2(Math.max(0, lineList - lineGross))"),
+);
+ok(
+  "promo persistida al crear, en mostrador y al cerrar mesa",
+  read("src/lib/order-service.ts").includes('hasPromoDiscountCol ? ", promo_discount" : ""') &&
+    read("src/app/api/vendor/pos/order/route.ts").includes('entries.push(["promo_discount", promoDiscount])') &&
+    read("src/app/api/vendor/tables/[id]/close/route.ts").includes("UPDATE orders SET promo_discount = $1 WHERE id = $2"),
+);
+
+// 8) Un solo helper de conceptos, compartido por las vistas.
+ok(
+  "helper compartido order-discounts.ts",
+  orderDiscounts.includes("export function discountBreakdown") &&
+    orderDiscounts.includes("export function activeDiscountConcepts"),
+);
+ok(
+  "sales-totals consume el helper compartido",
+  salesTotals.includes('from "@/lib/order-discounts"'),
+);
+ok(
+  "la Caja muestra los conceptos (no solo el de efectivo)",
+  cajaManager.includes("activeDiscountConcepts(summary.discounts)"),
+);
+
+// 9) KPI de Hoy server-side (no en el navegador sobre 200 pedidos).
+ok(
+  "/api/vendor/orders devuelve today",
+  ordersRoute.includes("today = {") && ordersRoute.includes("salesTotals(vendor.id, startOfDayAr())"),
+);
+ok(
+  "el panel consume salesToday",
+  dashboardHome.includes("salesToday") && dashboardHome.includes("ventasHoy = salesToday"),
+);
+
+// 10) Puente visible en las vistas.
+ok(
+  "la Caja muestra vendido vs cobrado del período",
+  cajaManager.includes("Vendido en el período (fecha de venta)"),
+);
+ok(
+  "Estadísticas muestra el puente",
+  read("src/components/dashboard/vendor-analytics.tsx").includes("Vendido vs. cobrado del período"),
+);
+
+const failed = checks.filter((c) => !c.ok);
+for (const c of checks) {
+  console.log(`${c.ok ? "✅" : "❌"} ${c.name}${c.ok || !c.detail ? "" : " — " + c.detail}`);
+}
+console.log(`\n${checks.length - failed.length}/${checks.length} invariantes OK`);
+if (failed.length > 0) process.exit(1);

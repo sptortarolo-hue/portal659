@@ -145,6 +145,9 @@ export default function ReportePage() {
                   <Stat label="Desc. efectivo" value={fmtARS(data.summary.cashDiscount)} />
                   <Stat label="Desc. volumen" value={fmtARS(data.summary.volumeDiscount)} />
                   <Stat label="Desc. manual" value={fmtARS(data.summary.manualDiscount)} />
+                  {(data.summary.promoDiscount || 0) > 0 && (
+                    <Stat label="Desc. promo" value={fmtARS(data.summary.promoDiscount)} />
+                  )}
                   {(data.summary.giftcardDiscount || 0) > 0 && (
                     <Stat label="🎁 Giftcards" value={fmtARS(data.summary.giftcardDiscount)} />
                   )}
@@ -217,6 +220,9 @@ export default function ReportePage() {
                   <Stat label="Desc. efectivo" value={fmtARS(data.summary.cashDiscount)} />
                   <Stat label="Desc. volumen" value={fmtARS(data.summary.volumeDiscount)} />
                   <Stat label="Desc. manual" value={fmtARS(data.summary.manualDiscount)} />
+                  {(data.summary.promoDiscount || 0) > 0 && (
+                    <Stat label="Desc. promo" value={fmtARS(data.summary.promoDiscount)} />
+                  )}
                   {(data.summary.giftcardDiscount || 0) > 0 && (
                     <Stat label="🎁 Giftcards" value={fmtARS(data.summary.giftcardDiscount)} />
                   )}
@@ -228,7 +234,7 @@ export default function ReportePage() {
                 <div>
                   <h3 className="font-bold text-sm mb-2">Detalle por día</h3>
                   <DataTable
-                    head={["Fecha", "Vendido", "Desc. efectivo", "Desc. volumen", "Desc. manual", "🎁 Giftcards"]}
+                    head={["Fecha", "Vendido", "Desc. efectivo", "Desc. volumen", "Desc. manual", "Desc. promo", "🎁 Giftcards"]}
                     rows={(data.daily || []).map((d: any) => [d.label, fmtARS(d.revenue), fmtARS(d.cash), fmtARS(d.volume), fmtARS(d.manual), fmtARS(d.giftcard || 0)])}
                   />
                 </div>

@@ -10,6 +10,10 @@ export type ClosingMethodTotals = { count: number; total: number };
 export type CashClosingSummary = {
   since: string;
   ordersCount: number;
+  /** VENDIDO del mismo período (por fecha de venta): lo que se vendió, no
+   *  lo que entró. La diferencia contra `netTotal` es lo vendido que todavía
+   *  no tiene registro de cobro (puente vendido/cobrado). */
+  soldNet: number;
   grossTotal: number;
   discountsTotal: number;
   netTotal: number;
@@ -25,6 +29,12 @@ export type CashClosingSummary = {
   senasTotal: number;
   senasCount: number;
   senasByMethod: Record<string, ClosingMethodTotals>;
+  /** TODOS los conceptos de descuento de los pedidos cobrados en el período
+   *  (efectivo, volumen, giftcard, manual, promo): antes la Caja solo mostraba
+   *  el de efectivo. Misma definición que Estadísticas y los reportes. */
+  discounts: import("@/lib/order-discounts").DiscountBreakdown;
+  /** Precio de lista: neto + todos los descuentos. */
+  grossAll: number;
   /** Señas de turnos/consultas cobradas en el período (MP/Stripe). Se
    * suman al total del período en el mismo momento en que se acreditaron,
    * para que el cierre refleje todos los ingresos. */
@@ -466,9 +476,12 @@ export async function computeCashClosing(
   return {
     since,
     ordersCount: collected.count,
+    soldNet: t.sold.net,
     grossTotal: round2(collected.net + collected.cashDiscounts),
     discountsTotal: collected.cashDiscounts,
     netTotal: collected.net,
+    discounts: collected.discounts,
+    grossAll: collected.grossAll,
     byMethod: collected.byMethod,
     transferByAccount: collected.byAccount,
     cashTotal: collected.cash,

@@ -117,6 +117,10 @@ export type ResolvedPricing = {
   cashPct: number;
   /** Descuento por volumen aplicado (0 si no corresponde). */
   volumeDiscount: number;
+  /** Descuento por promo (precio de lista vs. promocional) de las líneas.
+   *  Antes la promo se cocinaba en `items[].price` y no era visible en
+   *  ningún total: se persiste en `orders.promo_discount`. */
+  promoDiscount: number;
   /** Grupos de volumen aplicados (para el mensaje de WhatsApp/ticket). */
   volumeApplied: { groupName: string; label: string; qty: number }[];
 };
@@ -403,6 +407,11 @@ export async function resolveOrderPricing(opts: {
   const staged: StagedLine[] = [];
   const outItems: OrderItem[] = [];
   let subtotal = 0;
+  // Descuento por promo (precio de lista − precio promocional) de todas las
+  // líneas. Se persiste en `orders.promo_discount` para que los totales (Caja,
+  // Estadísticas, Reportes) puedan discriminar el concepto: antes la promo se
+  // cocinaba dentro del precio y era invisible en cualquier agregado.
+  let promoDiscount = 0;
 
   // Reglas de peso del comercio (múltiplo + mínimo; tolerante a migración sin
   // aplicar: cualquier fallo = libre, como hasta hoy). Solo aplican a los
@@ -465,8 +474,13 @@ export async function resolveOrderPricing(opts: {
 
     // Unidad base: promo de variante > promo de producto > precio.
     let unitPrice: number;
+    // Precio de LISTA de la misma unidad (sin promo): la diferencia contra
+    // `unitPrice` es el descuento por promo de la línea (antes la promo se
+    // cocinaba dentro del precio y no quedaba discriminada en ningún lado).
+    let unitList: number;
     if (variant) {
       unitPrice = variant.promo != null ? Number(variant.promo) : Number(variant.price);
+      unitList = Number(variant.price);
     } else if (isPackage) {
       // Envasado online: el paquete tiene precio fijo propio (package_price).
       const pp = (product as any)?.package_price;
@@ -477,8 +491,10 @@ export async function resolveOrderPricing(opts: {
         throw new PricingError(`"${product.name}" no tiene precio de paquete online.`);
       }
       unitPrice = Number(pp);
+      unitList = unitPrice; // el paquete no tiene promo: sin descuento
     } else {
       unitPrice = product.promo_price != null ? Number(product.promo_price) : Number(product.price);
+      unitList = Number(product.price);
     }
 
     if (!Number.isFinite(unitPrice) || unitPrice < 0) {
@@ -535,6 +551,9 @@ export async function resolveOrderPricing(opts: {
       : [];
 
     let modsPerUnit = 0;
+    // Aporte de los modificadores a precio de lista (sin promo): para medir el
+    // descuento por promo de las opciones.
+    let modsListPerUnit = 0;
     let hasModPromo = false;
     if (labels.length > 0) {
       const modsForProduct = modifierMap.get(product.id);
@@ -561,6 +580,10 @@ export async function resolveOrderPricing(opts: {
         const effective = entry.promo ?? (entry.isTotal ? (entry.total ?? entry.mod) : entry.mod);
         if (entry.promo != null) hasModPromo = true;
         modsPerUnit += entry.isTotal ? effective - modBase : effective;
+        // Mismo aporte a precio de lista (modBase lista = unitList: en packs el
+        // precio del paquete ES el precio unitario).
+        const listValue = entry.isTotal ? (entry.total ?? entry.mod) : entry.mod;
+        modsListPerUnit += entry.isTotal ? listValue - unitList : listValue;
       }
     }
 
@@ -597,6 +620,13 @@ export async function resolveOrderPricing(opts: {
       pack > 1
         ? round2(round2(packPrice * (qtySafe / pack)) + round2(modsPerUnit * qtySafe))
         : round2(round2(unitPrice + modsPerUnit) * qtySafe);
+    // La misma línea a precio de lista: la diferencia es el descuento por
+    // promo (producto, variante u opciones). Nunca negativo.
+    const lineList =
+      pack > 1
+        ? round2(round2(unitList * (qtySafe / pack)) + round2(modsListPerUnit * qtySafe))
+        : round2(round2(unitList + modsListPerUnit) * qtySafe);
+    promoDiscount += round2(Math.max(0, lineList - lineGross));
     subtotal += lineGross;
 
     // Una opción en promo marca el ítem en promo (sin cash, como el producto).
@@ -829,6 +859,7 @@ export async function resolveOrderPricing(opts: {
     cashDiscount,
     cashPct: cashActive ? cashPct : 0,
     volumeDiscount,
+    promoDiscount: round2(promoDiscount),
     volumeApplied,
   };
 }

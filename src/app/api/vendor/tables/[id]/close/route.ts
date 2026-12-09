@@ -184,8 +184,9 @@ export async function POST(
   let cashDiscountTotal = 0;
   let volumeDiscountTotal = 0;
   let manualDiscountTotal = 0;
+  let promoDiscountTotal = 0;
   type ManualApplied = { amount: number; kind: string | null; reason: string | null; value: number | null };
-  const perOrder = new Map<string, { cashPct: number; cashDiscount: number; total: number; items: unknown[]; volumeDiscount: number; manual: ManualApplied }>();
+  const perOrder = new Map<string, { cashPct: number; cashDiscount: number; total: number; items: unknown[]; volumeDiscount: number; promoDiscount: number; manual: ManualApplied }>();
   const noManual: ManualApplied = { amount: 0, kind: null, reason: null, value: null };
 
   let hasVolumeCol = false;
@@ -202,6 +203,19 @@ export async function POST(
   }
 
   let hasManualCol = false;
+  // Descuento por promo (migrate-promo-discount.sql, tolerante sin aplicar).
+  let hasPromoDiscountCol = false;
+  try {
+    const pc = await queryOne<{ exists: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_name = 'orders' AND column_name = 'promo_discount'
+       ) AS exists`
+    );
+    hasPromoDiscountCol = pc?.exists === true;
+  } catch {
+    hasPromoDiscountCol = false;
+  }
   try {
     const mc = await queryOne<{ exists: boolean }>(
       `SELECT EXISTS (
@@ -263,7 +277,7 @@ export async function POST(
     const keptTotal = mdNew ? Math.max(0, round2(storedTotal - mdAmount)) : storedTotal;
     if (cashPct <= 0) {
       perOrder.set(orderId, {
-        cashPct: 0, cashDiscount: 0, total: keptTotal, items: stored, volumeDiscount: 0,
+        cashPct: 0, cashDiscount: 0, total: keptTotal, items: stored, volumeDiscount: 0, promoDiscount: 0,
         manual: keptManual,
       });
       if (keptManual.amount > 0) manualDiscountTotal += keptManual.amount;
@@ -295,7 +309,7 @@ export async function POST(
     );
     const newTotal = Math.max(0, Math.round((keptTotal - cashDiscount) * 100) / 100);
     perOrder.set(orderId, {
-      cashPct, cashDiscount, total: newTotal, items: stored, volumeDiscount: 0,
+      cashPct, cashDiscount, total: newTotal, items: stored, volumeDiscount: 0, promoDiscount: 0,
       manual: keptManual,
     });
     cashDiscountTotal += cashDiscount;
@@ -389,9 +403,10 @@ export async function POST(
     const manual: ManualApplied = md
       ? { amount: mdAmount, kind: md.kind, reason: md.reason, value: md.value }
       : noManual;
-    perOrder.set(r.o.id, { cashPct: r.pricing.cashPct, cashDiscount, total, items: r.items, volumeDiscount: r.pricing.volumeDiscount, manual });
+    perOrder.set(r.o.id, { cashPct: r.pricing.cashPct, cashDiscount, total, items: r.items, volumeDiscount: r.pricing.volumeDiscount, promoDiscount: r.pricing.promoDiscount, manual });
     cashDiscountTotal += cashDiscount;
     volumeDiscountTotal += r.pricing.volumeDiscount;
+    promoDiscountTotal += r.pricing.promoDiscount;
     manualDiscountTotal += mdAmount;
   });
 
@@ -442,6 +457,11 @@ export async function POST(
     // volume_discount/manual_discount + total real cobrado), después el cierre:
     // todo en la misma transacción.
     for (const [orderId, d] of perOrder) {
+      // Promo (tolerante a migración sin aplicar): UPDATE aparte para no
+      // reescribir las ramas de volumen/manual.
+      if (hasPromoDiscountCol) {
+        await tx.query(`UPDATE orders SET promo_discount = $1 WHERE id = $2`, [d.promoDiscount, orderId]);
+      }
       if (hasVolumeCol && hasManualCol) {
         await tx.query(
           `UPDATE orders SET cash_pct = $1, cash_discount = $2, total = $3, items = $4, volume_discount = $5, manual_discount = $6, manual_discount_kind = $7, manual_discount_reason = $8, manual_discount_value = $9 WHERE id = $10`,

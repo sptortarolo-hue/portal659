@@ -1,5 +1,6 @@
 import { queryMany, queryOne } from "@/lib/db";
 import type { TransferByAccountRow } from "@/lib/bank-accounts";
+import { discountBreakdown, type DiscountBreakdown } from "@/lib/order-discounts";
 
 /**
  * Totales de venta — fuente ÚNICA (plan de consolidación Caja vs. vistas).
@@ -27,15 +28,9 @@ const TZ_AR = "America/Argentina/Buenos_Aires";
 
 export type MethodTotals = Record<string, { count: number; total: number }>;
 
-export type DiscountConcepts = {
-  cash: number;
-  volume: number;
-  giftcard: number;
-  manual: number;
-  /** Promo (producto/variante/mods). Fase 3: se llena con `orders.promo_discount`. */
-  promo: number;
-  total: number;
-};
+/** Descuentos por concepto: misma definición que usa el panel (helper
+ *  client-safe compartido). */
+export type DiscountConcepts = DiscountBreakdown;
 
 export type SalesTotals = {
   since: string;
@@ -64,6 +59,11 @@ export type SalesTotals = {
     cash: number;
     /** Descuento en efectivo de los pedidos cobrados (concepto del Z). */
     cashDiscounts: number;
+    /** TODOS los conceptos de descuento de los pedidos cobrados. */
+    discounts: DiscountConcepts;
+    /** Precio de lista: neto + todos los descuentos (antes "bruto" solo
+     *  devolvía el descuento en efectivo). */
+    grossAll: number;
     byMethod: MethodTotals;
     byAccount: TransferByAccountRow[];
     fromOrders: number;
@@ -138,15 +138,9 @@ export async function adjustmentSalesFilter(alias = "o"): Promise<string> {
   }
 }
 
-/** Descuentos por concepto de una fila de pedido (promo desde Fase 3). */
+/** Descuentos por concepto de una fila de pedido (helper compartido). */
 export function discountsOf(row: Record<string, unknown>): DiscountConcepts {
-  const cash = Number(row?.cash_discount) || 0;
-  const volume = Number(row?.volume_discount) || 0;
-  const giftcard = Number(row?.giftcard_discount) || 0;
-  const manual = Number(row?.manual_discount) || 0;
-  const promo = Number(row?.promo_discount) || 0;
-  const total = round2(cash + volume + giftcard + manual + promo);
-  return { cash: round2(cash), volume: round2(volume), giftcard: round2(giftcard), manual: round2(manual), promo: round2(promo), total };
+  return discountBreakdown(row);
 }
 
 type SoldOrderRow = Record<string, unknown> & { status: string; total: number };
@@ -545,10 +539,17 @@ export async function salesTotals(
   const byMethod: MethodTotals = {};
   let fromOrders = 0;
   let cashDiscounts = 0;
+  const collectedDiscounts: DiscountConcepts = { cash: 0, volume: 0, giftcard: 0, manual: 0, promo: 0, total: 0 };
   for (const o of paidRows || []) {
     const total = Number(o.total) || 0;
     fromOrders += total;
     cashDiscounts += Number(o.cash_discount) || 0;
+    const d = discountsOf(o);
+    collectedDiscounts.cash += d.cash;
+    collectedDiscounts.volume += d.volume;
+    collectedDiscounts.giftcard += d.giftcard;
+    collectedDiscounts.manual += d.manual;
+    collectedDiscounts.promo += d.promo;
     // Con desglose propio (order_payments) el medio se arma con esas filas:
     // sumar además el medio único duplicaría la plata.
     if (o.via === true) continue;
@@ -559,6 +560,12 @@ export async function salesTotals(
   }
   fromOrders = round2(fromOrders);
   cashDiscounts = round2(cashDiscounts);
+  for (const k of ["cash", "volume", "giftcard", "manual", "promo"] as const) {
+    collectedDiscounts[k] = round2(collectedDiscounts[k]);
+  }
+  collectedDiscounts.total = round2(
+    collectedDiscounts.cash + collectedDiscounts.volume + collectedDiscounts.giftcard + collectedDiscounts.manual + collectedDiscounts.promo
+  );
 
   // Turnos cobrados (servicios/estética/oficios): no viven en `orders`.
   let fromBookings = 0;
@@ -681,6 +688,8 @@ export async function salesTotals(
       net: collectedNet,
       cash: rounded["efectivo"]?.total ?? 0,
       cashDiscounts,
+      discounts: collectedDiscounts,
+      grossAll: round2(collectedNet + collectedDiscounts.total),
       byMethod: rounded,
       byAccount: transferByAccount,
       fromOrders,

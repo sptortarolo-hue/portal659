@@ -217,7 +217,7 @@ export function MpQrModal({
 
             {loading && !qrImage ? (
               <div className="space-y-3 py-2" role="status" aria-label="Generando QR">
-                <div className="bg-skeleton mx-auto aspect-square w-[min(72vw,320px,32dvh)] rounded-3xl" aria-hidden />
+                <div className="bg-skeleton mx-auto aspect-square w-[min(72vw,320px,32vh)] rounded-3xl" style={{ width: "min(72vw, 320px, 32dvh)" }} aria-hidden />
                 <p className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Generando QR…
                 </p>
@@ -258,7 +258,8 @@ export function MpQrModal({
                   <img
                     src={qrImage}
                     alt={`QR de Mercado Pago por ${amountLabel}`}
-                    className="relative h-auto w-[min(72vw,320px,32dvh)] rounded-3xl bg-white p-2.5 shadow-lg"
+                    className="relative h-auto w-[min(72vw,320px,32vh)] rounded-3xl bg-white p-2.5 shadow-lg"
+                    style={{ width: "min(72vw, 320px, 32dvh)" }}
                     width={320}
                     height={320}
                   />

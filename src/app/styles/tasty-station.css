@@ -36,68 +36,75 @@
 
 /* --------------------------------------------------------------------------
    1. Tokens del panel (siempre activos dentro de .ts-ui) — modo claro
+
+   FALLBACK HEX (Chrome < 111, p. ej. PCs con Windows 7 trabadas en
+   Chrome 109): los valores del BLOQUE BASE son la conversión sRGB exacta
+   de cada oklch() del theme; el oklch() original vive SOLO en el bloque
+   @supports de abajo. Sin @supports el fallback por declaración no sirve
+   en custom properties (el token stream inválido pisa al hex al usarse),
+   por eso el gate es por bloque. Verificado por scripts/check-panel-ui.mjs.
    -------------------------------------------------------------------------- */
 .ts-ui {
-  /* Paleta del spec v2 */
-  --color-background: oklch(0.9789 0.0082 121.6272);
-  --color-foreground: oklch(0 0 0);
-  --color-card: oklch(1 0 0);
-  --color-card-foreground: oklch(0 0 0);
-  --color-popover: oklch(1 0 0);
-  --color-popover-foreground: oklch(0 0 0);
+  /* Paleta del spec v2 (base hex; oklch en el @supports de este bloque) */
+  --color-background: #f7f9f3;
+  --color-foreground: #000000;
+  --color-card: #ffffff;
+  --color-card-foreground: #000000;
+  --color-popover: #ffffff;
+  --color-popover-foreground: #000000;
 
-  --color-primary: oklch(0.6341 0.1195 232.0836);
-  --color-primary-foreground: oklch(1 0 0);
-  --color-secondary: oklch(0.8153 0.2710 141.6680);
-  --color-secondary-foreground: oklch(1 0 0);
-  --color-muted: oklch(0.9551 0 0);
-  --color-muted-foreground: oklch(0.3211 0 0);
+  --color-primary: #2496c6;
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #2cea06;
+  --color-secondary-foreground: #ffffff;
+  --color-muted: #f0f0f0;
+  --color-muted-foreground: #333333;
   /* OVERRIDE DE MARCA (único override de color del panel): el theme pide
      NARANJA (oklch(0.7686 0.1647 70.0804) en claro y
      oklch(0.8790 0.1534 91.6054) en oscuro), pero el panel usa la LIMA de
      Portal 659 (#a3e635) para que tenga identidad de la marca.
      Todos los demás tokens son los del theme, sin tocar. */
   --color-accent: #a3e635;
-  --color-accent-foreground: oklch(0 0 0);
+  --color-accent-foreground: #000000;
   /* Lima fuerte para texto sobre tintes (badges translúcidos) en claro:
      es el --color-accent-foreground del tema público (#4d7c0f) */
   --ts-accent-strong: #4d7c0f;
-  --color-destructive: oklch(0.6368 0.2078 25.3313);
-  --color-destructive-foreground: oklch(1 0 0);
+  --color-destructive: #ef4444;
+  --color-destructive-foreground: #ffffff;
 
-  --color-border: oklch(0 0 0);
-  --color-input: oklch(0.5555 0 0);
-  --color-ring: oklch(0.7853 0.1041 274.7134);
+  --color-border: #000000;
+  --color-input: #737373;
+  --color-ring: #a5b4fc;
   /* Aro de foco del spec (`outline-ring/50`): el lila del panel al 50%.
      Token propio con alfa explícito para no depender de color-mix (el
      compilador lo resolvía contra el --color-ring del tema público). */
-  --ts-ring-focus: oklch(0.7853 0.1041 274.7134 / 0.5);
+  --ts-ring-focus: rgba(165, 180, 252, 0.5);
 
   /* Paleta de gráficos del spec (--chart-1..5): violeta, teal, ámbar, rosa y
      verde. La consumen analytics-charts.tsx (con fallback para páginas que
      no van dentro de .ts-ui, como /vendor/reportes/[tipo]). */
-  --color-chart-1: oklch(0.5106 0.2301 276.9656);
-  --color-chart-2: oklch(0.7038 0.1230 182.5025);
-  --color-chart-3: oklch(0.7686 0.1647 70.0804);
-  --color-chart-4: oklch(0.6559 0.2118 354.3084);
-  --color-chart-5: oklch(0.7227 0.1920 149.5793);
+  --color-chart-1: #4f46e5;
+  --color-chart-2: #14b8a6;
+  --color-chart-3: #f59e0b;
+  --color-chart-4: #ec4899;
+  --color-chart-5: #22c55e;
 
   /* Familia sidebar del spec */
-  --color-sidebar: oklch(0.9789 0.0082 121.6272);
-  --color-sidebar-foreground: oklch(0 0 0);
-  --color-sidebar-primary: oklch(0.5106 0.2301 276.9656);
-  --color-sidebar-primary-foreground: oklch(1 0 0);
+  --color-sidebar: #f7f9f3;
+  --color-sidebar-foreground: #000000;
+  --color-sidebar-primary: #4f46e5;
+  --color-sidebar-primary-foreground: #ffffff;
   /* Sidebar-accent = el accent del panel (lima de marca; el theme pide
      naranja, ver la nota del accent) */
   --color-sidebar-accent: #a3e635;
-  --color-sidebar-accent-foreground: oklch(0 0 0);
-  --color-sidebar-border: oklch(0 0 0);
-  --color-sidebar-ring: oklch(0.7853 0.1041 274.7134);
+  --color-sidebar-accent-foreground: #000000;
+  --color-sidebar-border: #000000;
+  --color-sidebar-ring: #a5b4fc;
 
   /* El ítem activo del menú/riel usa el ACCENT del spec (ámbar) con texto
      negro; el hover del riel usa el mismo token. */
   --color-primary-light: var(--color-accent);
-  --color-primary-accent: oklch(0 0 0);
+  --color-primary-accent: #000000;
   /* "Hoy"/destacado del panel = el accent del spec. La lima #a3e635 queda
      solo para el sitio público (tokens de globals.css). */
   --color-sun: var(--color-accent);
@@ -154,6 +161,45 @@
   overflow-x: clip;
 }
 
+/* Theme exacto (oklch) solo donde el navegador lo soporta (Chrome 111+).
+   En Chrome <111 manda la base hex de arriba: mismo color, otra notación. */
+@supports (color: oklch(0 0 0)) {
+  .ts-ui {
+    --color-background: oklch(0.9789 0.0082 121.6272);
+    --color-foreground: oklch(0 0 0);
+    --color-card: oklch(1 0 0);
+    --color-card-foreground: oklch(0 0 0);
+    --color-popover: oklch(1 0 0);
+    --color-popover-foreground: oklch(0 0 0);
+    --color-primary: oklch(0.6341 0.1195 232.0836);
+    --color-primary-foreground: oklch(1 0 0);
+    --color-secondary: oklch(0.8153 0.2710 141.6680);
+    --color-secondary-foreground: oklch(1 0 0);
+    --color-muted: oklch(0.9551 0 0);
+    --color-muted-foreground: oklch(0.3211 0 0);
+    --color-accent-foreground: oklch(0 0 0);
+    --color-destructive: oklch(0.6368 0.2078 25.3313);
+    --color-destructive-foreground: oklch(1 0 0);
+    --color-border: oklch(0 0 0);
+    --color-input: oklch(0.5555 0 0);
+    --color-ring: oklch(0.7853 0.1041 274.7134);
+    --ts-ring-focus: oklch(0.7853 0.1041 274.7134 / 0.5);
+    --color-chart-1: oklch(0.5106 0.2301 276.9656);
+    --color-chart-2: oklch(0.7038 0.1230 182.5025);
+    --color-chart-3: oklch(0.7686 0.1647 70.0804);
+    --color-chart-4: oklch(0.6559 0.2118 354.3084);
+    --color-chart-5: oklch(0.7227 0.1920 149.5793);
+    --color-sidebar: oklch(0.9789 0.0082 121.6272);
+    --color-sidebar-foreground: oklch(0 0 0);
+    --color-sidebar-primary: oklch(0.5106 0.2301 276.9656);
+    --color-sidebar-primary-foreground: oklch(1 0 0);
+    --color-sidebar-accent-foreground: oklch(0 0 0);
+    --color-sidebar-border: oklch(0 0 0);
+    --color-sidebar-ring: oklch(0.7853 0.1041 274.7134);
+    --color-primary-accent: oklch(0 0 0);
+  }
+}
+
 html[data-panel-ui="tasty"] .ts-ui {
   overflow-x: clip;
   max-width: 100%;
@@ -167,47 +213,48 @@ html[data-panel-ui="tasty"] .ts-ui {
    2. Modo oscuro (spec v2)
    -------------------------------------------------------------------------- */
 html.dark .ts-ui {
-  --color-background: oklch(0 0 0);
-  --color-foreground: oklch(1 0 0);
-  --color-card: oklch(0.2455 0.0217 257.2823);
-  --color-card-foreground: oklch(1 0 0);
-  --color-popover: oklch(0.2455 0.0217 257.2823);
-  --color-popover-foreground: oklch(1 0 0);
+  /* Base hex (Chrome <111); el oklch del theme va en el @supports de abajo. */
+  --color-background: #000000;
+  --color-foreground: #ffffff;
+  --color-card: #1a212b;
+  --color-card-foreground: #ffffff;
+  --color-popover: #1a212b;
+  --color-popover-foreground: #ffffff;
 
-  --color-primary: oklch(0.6341 0.1195 232.0836);
-  --color-primary-foreground: oklch(0 0 0);
-  --color-secondary: oklch(0.8153 0.2710 141.6680);
-  --color-secondary-foreground: oklch(0 0 0);
-  --color-muted: oklch(0.3211 0 0);
-  --color-muted-foreground: oklch(0.8452 0 0);
+  --color-primary: #2496c6;
+  --color-primary-foreground: #000000;
+  --color-secondary: #2cea06;
+  --color-secondary-foreground: #000000;
+  --color-muted: #333333;
+  --color-muted-foreground: #cccccc;
   /* OVERRIDE DE MARCA: el theme pide un naranja distinto al de claro
      (oklch(0.8790 0.1534 91.6054)); el panel usa la LIMA de Portal 659,
      igual que en claro. Ver la nota del bloque claro. */
   --color-accent: #a3e635;
-  --color-accent-foreground: oklch(0 0 0);
+  --color-accent-foreground: #000000;
   /* En oscuro el texto sobre tinte de lima va en la misma lima (es clara) */
   --ts-accent-strong: #a3e635;
-  --color-destructive: oklch(0.7467 0.2202 324.8734);
-  --color-destructive-foreground: oklch(0 0 0);
+  --color-destructive: #ef72f8;
+  --color-destructive-foreground: #000000;
 
-  --color-border: oklch(0.4459 0 0);
-  --color-input: oklch(1 0 0);
-  --color-ring: oklch(0.6801 0.1583 276.9349);
+  --color-border: #545454;
+  --color-input: #ffffff;
+  --color-ring: #818cf8;
   /* Aro de foco en oscuro: el lila del panel al 50% */
-  --ts-ring-focus: oklch(0.6801 0.1583 276.9349 / 0.5);
+  --ts-ring-focus: rgba(129, 140, 248, 0.5);
 
-  --color-sidebar: oklch(0 0 0);
-  --color-sidebar-foreground: oklch(1 0 0);
-  --color-sidebar-primary: oklch(0.6801 0.1583 276.9349);
-  --color-sidebar-primary-foreground: oklch(0 0 0);
+  --color-sidebar: #000000;
+  --color-sidebar-foreground: #ffffff;
+  --color-sidebar-primary: #818cf8;
+  --color-sidebar-primary-foreground: #000000;
   /* Sidebar-accent = el accent del panel (lima de marca) */
   --color-sidebar-accent: #a3e635;
-  --color-sidebar-accent-foreground: oklch(0 0 0);
-  --color-sidebar-border: oklch(1 0 0);
-  --color-sidebar-ring: oklch(0.6801 0.1583 276.9349);
+  --color-sidebar-accent-foreground: #000000;
+  --color-sidebar-border: #ffffff;
+  --color-sidebar-ring: #818cf8;
 
   --color-primary-light: var(--color-accent);
-  --color-primary-accent: oklch(1 0 0);
+  --color-primary-accent: #ffffff;
   /* "Hoy"/destacado del panel = el accent del spec (la lima es del sitio
      público) */
   --color-sun: var(--color-accent);
@@ -232,16 +279,54 @@ html.dark .ts-ui {
   --shadow-2xl: 0 0 #0000;
 
   /* Paleta de gráficos del spec en oscuro (--chart-1..5). */
-  --color-chart-1: oklch(0.6801 0.1583 276.9349);
-  --color-chart-2: oklch(0.7845 0.1325 181.9120);
-  --color-chart-3: oklch(0.8790 0.1534 91.6054);
-  --color-chart-4: oklch(0.7253 0.1752 349.7607);
-  --color-chart-5: oklch(0.8003 0.1821 151.7110);
+  --color-chart-1: #818cf8;
+  --color-chart-2: #2dd4bf;
+  --color-chart-3: #fcd34d;
+  --color-chart-4: #f472b6;
+  --color-chart-5: #4ade80;
 
   --ts-success: #4ade80;
   --ts-warning: #fbbf24;
   --ts-danger: #f87171;
   --ts-info: #60a5fa;
+}
+
+/* Theme exacto (oklch) solo donde el navegador lo soporta (Chrome 111+). */
+@supports (color: oklch(0 0 0)) {
+  html.dark .ts-ui {
+    --color-background: oklch(0 0 0);
+    --color-foreground: oklch(1 0 0);
+    --color-card: oklch(0.2455 0.0217 257.2823);
+    --color-card-foreground: oklch(1 0 0);
+    --color-popover: oklch(0.2455 0.0217 257.2823);
+    --color-popover-foreground: oklch(1 0 0);
+    --color-primary: oklch(0.6341 0.1195 232.0836);
+    --color-primary-foreground: oklch(0 0 0);
+    --color-secondary: oklch(0.8153 0.2710 141.6680);
+    --color-secondary-foreground: oklch(0 0 0);
+    --color-muted: oklch(0.3211 0 0);
+    --color-muted-foreground: oklch(0.8452 0 0);
+    --color-accent-foreground: oklch(0 0 0);
+    --color-destructive: oklch(0.7467 0.2202 324.8734);
+    --color-destructive-foreground: oklch(0 0 0);
+    --color-border: oklch(0.4459 0 0);
+    --color-input: oklch(1 0 0);
+    --color-ring: oklch(0.6801 0.1583 276.9349);
+    --ts-ring-focus: oklch(0.6801 0.1583 276.9349 / 0.5);
+    --color-sidebar: oklch(0 0 0);
+    --color-sidebar-foreground: oklch(1 0 0);
+    --color-sidebar-primary: oklch(0.6801 0.1583 276.9349);
+    --color-sidebar-primary-foreground: oklch(0 0 0);
+    --color-sidebar-accent-foreground: oklch(0 0 0);
+    --color-sidebar-border: oklch(1 0 0);
+    --color-sidebar-ring: oklch(0.6801 0.1583 276.9349);
+    --color-primary-accent: oklch(1 0 0);
+    --color-chart-1: oklch(0.6801 0.1583 276.9349);
+    --color-chart-2: oklch(0.7845 0.1325 181.9120);
+    --color-chart-3: oklch(0.8790 0.1534 91.6054);
+    --color-chart-4: oklch(0.7253 0.1752 349.7607);
+    --color-chart-5: oklch(0.8003 0.1821 151.7110);
+  }
 }
 
 /* --------------------------------------------------------------------------
@@ -316,12 +401,12 @@ html[data-panel-ui="tasty"] .ts-ui :is(button, [role="button"]):active {
    negro y barra negra */
 html[data-panel-ui="tasty"] .ts-ui .bg-primary-light {
   background-color: var(--color-accent);
-  color: oklch(0 0 0);
-  border-color: oklch(0 0 0);
+  color: #000000;
+  border-color: #000000;
 }
 
 html[data-panel-ui="tasty"] .ts-ui .border-l-primary-accent {
-  border-left-color: oklch(0 0 0);
+  border-left-color: #000000;
 }
 
 /* Links de acción en el azul del spec */

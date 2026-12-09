@@ -9,7 +9,12 @@
  * este script (que falla si un token no coincide exactamente).
  *
  * Comprueba:
- *   1. los tokens del theme están con su valor exacto (claro y oscuro);
+ *   1. los tokens del theme están con su valor exacto (claro y oscuro),
+ *      dentro de `@supports (color: oklch(...))`;
+ *   1b. la base de cada bloque es el fallback hex/rgba EXACTO de ese oklch
+ *      (Chrome <111 —p. ej. PCs con Windows 7 trabadas en Chrome 109— no
+ *      entiende oklch/color-mix: sin fallback los botones del panel quedan
+ *      con fondo sólido sin texto legible);
  *   2. los tokens viven bajo `.ts-ui`, NUNCA en `:root` (el sitio público
  *      no se puede repintar);
  *   2b. el accent del panel es la lima de la marca (identidad) y el
@@ -119,21 +124,90 @@ const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "");
 const lightCss = strip(light);
 const darkCss = strip(dark);
 
+/** Bloques `@supports (color: oklch(...))`: el theme exacto vive ahí. */
+const supportsOf = (selector) => {
+  const re = new RegExp(
+    `@supports \\(color: oklch\\(0 0 0\\)\\) \\{\\s*${selector.replace(".", "\\.")} \\{([\\s\\S]*?)\\n {2}\\}`,
+  );
+  return strip(css.match(re)?.[1] ?? "");
+};
+const lightSupportsCss = supportsOf(".ts-ui");
+const darkSupportsCss = supportsOf("html.dark .ts-ui");
+
+/** oklch(L C H[/A]) → hex/rgba sRGB (la misma conversión que verifica el fallback). */
+function oklchToCssFallback(value) {
+  const inner = value.slice(value.indexOf("(") + 1, value.indexOf(")"));
+  const [main, alphaPart] = inner.split("/").map((s) => s.trim());
+  const [L, C, H] = main.split(/\s+/).map(Number);
+  const alpha = alphaPart === undefined ? 1 : Number(alphaPart);
+  const hr = (H * Math.PI) / 180;
+  const a = C * Math.cos(hr);
+  const b = C * Math.sin(hr);
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+  const lin = [
+    4.0767416621 * l_ ** 3 - 3.3077115913 * m_ ** 3 + 0.2309699292 * s_ ** 3,
+    -1.2684380046 * l_ ** 3 + 2.6097574011 * m_ ** 3 - 0.3413193965 * s_ ** 3,
+    -0.0041960863 * l_ ** 3 - 0.7034186147 * m_ ** 3 + 1.7076147010 * s_ ** 3,
+  ];
+  const chan = (x) => {
+    const c = Math.min(1, Math.max(0, x));
+    const g = c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+    return Math.round(g * 255);
+  };
+  const [r, g, bl] = lin.map(chan);
+  if (alpha < 1) return `rgba(${r}, ${g}, ${bl}, ${alpha})`;
+  return `#${[r, g, bl].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+}
+
 console.log("panel-ui: verificación contra el theme del usuario (spec v2)");
 
-// 1. Tokens del theme (claro y oscuro).
+// 1. Tokens del theme (claro y oscuro): el valor exacto vive en el bloque
+//    @supports; los no-color (radios) quedan en la base.
 for (const [token, value] of Object.entries(SPEC_LIGHT)) {
+  const haystack = value.startsWith("oklch(") ? lightSupportsCss : lightCss;
   check(
     `claro ${token} = ${value}`,
-    lightCss.includes(`${token}: ${value};`),
-    light.match(new RegExp(`${token}:[^;]+;`))?.[0],
+    haystack.includes(`${token}: ${value};`),
+    haystack.match(new RegExp(`${token}:[^;]+;`))?.[0],
   );
 }
 for (const [token, value] of Object.entries(SPEC_DARK)) {
+  const haystack = value.startsWith("oklch(") ? darkSupportsCss : darkCss;
   check(
     `oscuro ${token} = ${value}`,
-    darkCss.includes(`${token}: ${value};`),
-    dark.match(new RegExp(`${token}:[^;]+;`))?.[0],
+    haystack.includes(`${token}: ${value};`),
+    haystack.match(new RegExp(`${token}:[^;]+;`))?.[0],
+  );
+}
+
+// 1b. Fallback para Chrome <111: TODO token oklch de los bloques @supports
+//     tiene su conversión exacta en la base (hex/rgba), y el @supports va
+//     DESPUÉS de la base (si no, el hex pisaría al oklch en Chrome nuevo).
+const supportsPairs = (text) =>
+  [...text.matchAll(/(--[a-z0-9-]+):\s*(oklch\([^;]+\));/g)].map((m) => [m[1], m[2]]);
+for (const [name, base, sup] of [
+  ["claro", lightCss, lightSupportsCss],
+  ["oscuro", darkCss, darkSupportsCss],
+]) {
+  const pairs = supportsPairs(sup);
+  check(`fallback ${name}: hay tokens oklch en @supports`, pairs.length > 10, String(pairs.length));
+  const missing = pairs.filter(([t, v]) => !base.includes(`${t}: ${oklchToCssFallback(v)};`));
+  check(
+    `fallback ${name}: cada oklch tiene su hex/rgba exacto en la base`,
+    missing.length === 0,
+    missing.map(([t, v]) => `${t}: ${v} → ${oklchToCssFallback(v)}`).join(", "),
+  );
+}
+{
+  const firstSupports = css.indexOf("@supports (color: oklch(0 0 0))");
+  const secondSupports = css.indexOf("@supports (color: oklch(0 0 0))", firstSupports + 1);
+  check(
+    "fallback: los @supports van después de sus bloques base",
+    firstSupports > css.indexOf(".ts-ui {") &&
+      secondSupports > css.indexOf("html.dark .ts-ui {") &&
+      secondSupports > firstSupports,
   );
 }
 

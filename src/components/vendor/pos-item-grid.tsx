@@ -30,6 +30,21 @@ function money(n: number) {
   return `$${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString("es-AR")}`;
 }
 
+// Pastel por producto (como el prototipo): color estable según el nombre.
+const TILE_COLORS = [
+  { bg: "#dcfce7", fg: "#166534" },
+  { bg: "#fef9c3", fg: "#854d0e" },
+  { bg: "#ffe4e6", fg: "#9f1239" },
+  { bg: "#e0e7ff", fg: "#3730a3" },
+  { bg: "#ffedd5", fg: "#9a3412" },
+  { bg: "#ccfbf1", fg: "#115e59" },
+];
+function tileColorFor(name: string) {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  return TILE_COLORS[h % TILE_COLORS.length];
+}
+
 function lineTotal(i: PosLineItem) {
   return Math.round((Number(i.price) || 0) * (Number(i.qty) || 0) * 100) / 100;
 }
@@ -113,7 +128,7 @@ export function PosItemGrid({
                 title={active ? "Fila activa" : undefined}
                 onClick={() => onSelect(key)}
                 className={`cursor-pointer border-t border-border ${
-                  active ? "bg-primary/10 outline outline-2 outline-[var(--color-accent)]" : "hover:bg-muted/50"
+                  active ? "bg-primary/5 shadow-[inset_4px_0_0_var(--color-primary)]" : "hover:bg-muted/50"
                 }`}
               >
                 <td className={`px-2 py-2 text-right tabular-nums ${active ? "font-bold text-primary" : "text-muted-foreground"}`}>
@@ -125,7 +140,13 @@ export function PosItemGrid({
                     {img ? (
                       <ProductImage src={img} name={i.name} alt={i.name} className="h-10 w-10 shrink-0 rounded object-cover" />
                     ) : (
-                      <span className="h-10 w-10 shrink-0 rounded bg-muted" aria-hidden />
+                      <span
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded text-sm font-bold"
+                        style={{ backgroundColor: tileColorFor(i.name).bg, color: tileColorFor(i.name).fg }}
+                        aria-hidden
+                      >
+                        {i.name.trim().charAt(0).toUpperCase()}
+                      </span>
                     )}
                     <div className="min-w-0">
                       <p className="truncate font-medium">{i.name}</p>
@@ -177,7 +198,18 @@ export function PosItemGrid({
                       >
                         −
                       </button>
-                      <span className="w-10 text-center tabular-nums">{i.qty}</span>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min="0"
+                        value={i.qty}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (Number.isFinite(v) && v > 0) onQtyDelta(key, v - i.qty);
+                        }}
+                        className="h-[35px] w-14 rounded-md border border-input bg-background text-center tabular-nums"
+                        aria-label={`Cantidad de ${i.name}`}
+                      />
                       <button
                         type="button"
                         onClick={() => onQtyDelta(key, 1)}

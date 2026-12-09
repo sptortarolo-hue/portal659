@@ -50,7 +50,7 @@ import {
 import { MostradorViewSwitch } from "@/components/vendor/mostrador-view-switch";
 import { PosView } from "@/components/vendor/pos-view";
 import { PosPriceCheck } from "@/components/vendor/pos-price-check";
-import { PosShortcutsReference } from "@/components/vendor/pos-shortcuts-reference";
+import { PosShortcutsReference, type ShortcutActionId } from "@/components/vendor/pos-shortcuts-reference";
 import { PosProductSearch } from "@/components/vendor/pos-product-search";
 import type { PosSearchProduct } from "@/components/vendor/pos-product-search-results";
 import { readMostradorView, persistMostradorView, type MostradorView } from "@/lib/mostrador-view";
@@ -230,7 +230,7 @@ export function Mostrador({
   adjustContext?: MostradorAdjustContext | null;
   onAdjustDone?: () => void;
   /** El dashboard deja el Mostrador montado pero oculto con CSS al pasar a
-   *  otra pestaña. Sus listeners de window (escáner, reenfoque y Enter×2)
+   *  otra pestaña. Sus listeners de window (escáner, reenfoque y atajos)
    *  deben vivir solo mientras está en pantalla: si no, el Enter del lector
    *  se come y borra lo que se escribió en el SKU del Catálogo. */
   active?: boolean;
@@ -368,7 +368,7 @@ export function Mostrador({
   // Fila resaltada de la búsqueda por nombre inline (POS). -1 = sin resaltar.
   const [posSearchHighlight, setPosSearchHighlight] = useState(-1);
   // Modal de pesaje (barra espaciadora / botón ⚖️). El ref evita que los
-  // listeners globales (escáner, Enter×2, atajos) actúen con el modal abierto.
+  // listeners globales (escáner y atajos) actúen con el modal abierto.
   const [weighOpen, setWeighOpen] = useState(false);
   const weighOpenRef = useRef(false);
   useEffect(() => { weighOpenRef.current = weighOpen; }, [weighOpen]);
@@ -1578,12 +1578,10 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   // Monto manual ("Varios"): línea sin producto ni stock, fuera de estadísticas.
   const [manualName, setManualName] = useState("");
   const [manualPrice, setManualPrice] = useState("");
-  // Enter en el $ que agregó la línea: el foco vuelve al buscador (escanear) y
-  // un segundo Enter pegado (≤500 ms, mismo plazo que el Enter×2 general)
-  // cobra la venta. Escribir en el $ o en el buscador lo desarma; F4 también
-  // (cada F4 arranca un ciclo nuevo). El seq firma cada línea manual: cada
-  // carga es una línea nueva (nunca se fusionan dos montos "Varios").
-  const lastManualEnterRef = useRef(0);
+  // Enter en el $ que agregó la línea: el foco vuelve al buscador
+  // (escanear); F4 lo trae de nuevo al $ para cargar otro monto. El seq
+  // firma cada línea manual: cada carga es una línea nueva (nunca se
+  // fusionan dos montos "Varios").
   const manualSeqRef = useRef(0);
   // Borrador de venta (24h): sobrevive a recargas del SO/crash/deploy.
   const [restored, setRestored] = useState(false);
@@ -1803,7 +1801,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   // Wrapper anti-silencio: cualquier excepción inesperada del cobro deja
   // mensaje visible y desbloquea el botón (antes quedaba en "Cobrando..."
   // para siempre y los toques siguientes no hacían nada).
-  async function charge(withReceipt: boolean, forcePayment?: string, defer?: boolean) {
+  async function charge(withReceipt: boolean, forcePayment?: string, defer?: boolean, fiscalOverride?: boolean) {
     // Migaja de inicio (fire-and-forget): si el tap llega hasta acá, el
     // servidor lo ve en docker logs aunque todo lo demás falle.
     try {
@@ -1811,13 +1809,16 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          message: `mostrador:charge:start withReceipt=${withReceipt} items=${items.length} payment=${forcePayment || payment} method=${method}`,
+          message: `mostrador:charge:start withReceipt=${withReceipt} fiscalOv=${String(fiscalOverride)} items=${items.length} payment=${forcePayment || payment} method=${method}`,
           pathname: "/vendor (mostrador)",
         }),
       }).catch(() => {});
     } catch { /* noop */ }
     try {
-      await chargeInner(forcePayment || payment, withReceipt, defer);
+      // "Con QR" (pastilla del pie): cobra diferido por Mercado Pago, igual
+      // que el botón "Cobrar con QR" — el webhook completa el pago.
+      const effPayment = forcePayment || payment;
+      await chargeInner(effPayment === "qr" ? "mercadopago" : effPayment, withReceipt, defer || effPayment === "qr", fiscalOverride);
     } catch (e) {
       console.error("[mostrador] charge", e);
       try {
@@ -1836,9 +1837,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     }
   }
 
-  // Atajo desktop: Enter ×2 cobra la venta directa (mismo charge(true) del
-  // botón). Solo puntero fino, solo modo directa, nunca desde formularios
-  // (el buscador usa Enter para SKU, inputs de peso/precio, etc.).
+  // Puntero fino (teclado): habilita los hints F2/F8 en los botones de cobro.
   const [finePointer, setFinePointer] = useState(false);
   useEffect(() => {
     try {
@@ -1850,7 +1849,6 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   chargeStateRef.current = { method, hasItems: items.length > 0, saving, blocked: shiftBlocked };
   const chargeFnRef = useRef(charge);
   chargeFnRef.current = charge;
-  const lastEnterRef = useRef(0);
   // Doble F9 para restablecer la venta (evita borrar una venta por accidente).
   const lastClearRef = useRef(0);
 
@@ -1990,50 +1988,15 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     return () => window.clearInterval(id);
   }, [active, finePointer, loading, qcOpen, variantPicker, pickerProduct, comboPicker, methodModal]);
 
-  useEffect(() => {
-    if (!active || !finePointer) return;
-    const DOUBLE_MS = 500;
-    function onKeyDown(e: KeyboardEvent) {
-      // Cualquier otra tecla rompe la secuencia (también evita que un
-      // escáner de código de barras —que "tipea" + Enter— dispare el cobro).
-      if (weighOpenRef.current) { lastEnterRef.current = 0; return; }
-      if (e.key !== "Enter") { lastEnterRef.current = 0; return; }
-      if (e.repeat || e.isComposing) return;
-      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-      // El Enter de un escáner de código de barras NUNCA cobra: si hay una
-      // ráfaga reciente, este listener la ignora (la procesa el de scan).
-      const b = scanBurstRef.current;
-      if (b.code.length >= 4 && Date.now() - b.lastAt <= SCAN_BURST_MS) {
-        lastEnterRef.current = 0;
-        return;
-      }
-      const st = chargeStateRef.current;
-      if (st.method !== "direct" || !st.hasItems || st.saving || st.blocked) { lastEnterRef.current = 0; return; }
-      const t = e.target as HTMLElement | null;
-      const tag = t?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || t?.isContentEditable) return;
-      const now = Date.now();
-      if (now - lastEnterRef.current <= DOUBLE_MS) {
-        lastEnterRef.current = 0;
-        e.preventDefault();
-        chargeFnRef.current(true);
-      } else {
-        lastEnterRef.current = now;
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [active, finePointer]);
-
   // ── Atajos del teclado (Mostrador) ────────────────────────────────────
   // Redefinidos por el pedido del comercio:
-  //   F2 = consultar precio · F3 = descuento · F4 = monto manual (cursor en el $)
+  //   F2 = cobrar con ticket · F3 = descuento · F4 = monto manual (cursor en el $)
+  //   F5 = consultar precio · F8 = cobrar con comprobante fiscal
+  //   Supr = quitar el último ítem agregado · F9 ×2 = restablecer la venta
   //   Enter en el $ = agregar el monto a los ítems y volver el cursor al buscador
-  //   Enter×2 (el 2º ya en el buscador, vacío) = cobrar · F4 otra vez = otro monto
-  //   Supr = quitar el último ítem agregado · F8 = con comprobante fiscal
-  //   F9 ×2 = restablecer la venta en curso
-  // Se conservan: Enter del lector, Enter×2 para cobrar directa, Espacio para
-  // balanza, +/− para cantidad y ↑↓ para elegir fila.
+  // Se conservan: Enter del lector/buscador (agrega ítems), Espacio para
+  // balanza, +/− para cantidad y ↑↓ para elegir fila. El cobro por teclado
+  // es F2/F8 (sin doble Enter).
   //
   // Las teclas de función NO escriben texto: se atienden siempre (también con
   // el foco en el buscador, que es el estado normal del mostrador) y se frena
@@ -2068,13 +2031,14 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       // Cualquier tecla que no sea F9 desarma el doble F9 (no borrar por error).
       if (key !== "F9") lastClearRef.current = 0;
 
-      // F2: cobrar (misma acción que el botón "Cobrar" / Enter×2 en directa).
-      // No exige finePointer ni venta directa: es el atajo general del mostrador.
+      // F2: cobrar con ticket (sin comprobante fiscal), aunque el check
+      // "Facturar" esté tildado: es el atajo de caja rápida. No exige
+      // finePointer ni venta directa: es el atajo general del mostrador.
       if (key === "F2") {
         e.preventDefault();
         if (posOverlayOpen) return;
         const st = chargeStateRef.current;
-        if (st.hasItems && !st.saving && !st.blocked && !paymentBlocked) chargeFnRef.current(true);
+        if (st.hasItems && !st.saving && !st.blocked && !paymentBlocked) chargeFnRef.current(true, undefined, undefined, false);
         return;
       }
 
@@ -2099,19 +2063,18 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       // Si el panel está cerrado lo abre; si ya está abierto (en POS arranca
       // abierto, o quedó abierto tras agregar y volver el foco al buscador)
       // solo enfoca el precio — un toggle ahí lo cerraría en vez de dejarlo
-      // listo para escribir el monto. Cada F4 desarma el doble Enter: el
-      // ciclo arranca de cero (monto + Enter, y recién ahí Enter×2 cobra).
+      // listo para escribir el monto. Cada F4 trae el cursor al $ para
+      // cargar otro monto (otra línea nueva).
       if (key === "F4") {
         e.preventDefault();
         if (posOverlayOpen) return;
-        lastManualEnterRef.current = 0;
         if (!manualOpen) setManualOpen(true);
         requestAnimationFrame(() => manualPriceRef.current?.focus());
         return;
       }
 
-      // F8: cobrar con comprobante fiscal (toggle; el cobro sigue en el botón
-      // o con Enter×2 en directa). Facturar requiere tenerlo configurado.
+      // F8: cobrar con comprobante fiscal (Factura C), mismos guards que F2.
+      // Facturar requiere tenerlo configurado.
       if (key === "F8") {
         e.preventDefault();
         if (posOverlayOpen) return;
@@ -2119,12 +2082,12 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
           setMsg("Con comprobante fiscal requiere facturación configurada (Config → Fiscal)");
           return;
         }
-        setWithFiscal((v) => !v);
-        setMsg(withFiscal ? "Sin comprobante fiscal" : "Se va a emitir Factura C con el cobro");
+        const st = chargeStateRef.current;
+        if (st.hasItems && !st.saving && !st.blocked && !paymentBlocked) chargeFnRef.current(true, undefined, undefined, true);
         return;
       }
 
-      // F9 ×2: restablecer la venta en curso (mismo patrón que Enter×2).
+      // F9 ×2: restablecer la venta en curso (doble toque, a prueba de errores).
       if (key === "F9") {
         e.preventDefault();
         if (posOverlayOpen) return;
@@ -2196,7 +2159,87 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [active, items, selectedKey, paymentBlocked, posOverlayOpen, fiscalReady, withFiscal, clearSaleForm, manualOpen, posMode]);
 
-  async function chargeInner(payment: string, withReceipt: boolean, defer?: boolean) {
+  // Teclas rápidas clickeables (grilla POS): mismas acciones y guards que el
+  // teclado (F2/F3/F4/F5/F8/Supr/Espacio/+−/↑↓ y doble toque en Restablecer).
+  const handleShortcutAction = (action: ShortcutActionId) => {
+    if (posOverlayOpen) return;
+    const st = chargeStateRef.current;
+    switch (action) {
+      case "cobrar":
+        if (st.hasItems && !st.saving && !st.blocked && !paymentBlocked) chargeFnRef.current(true, undefined, undefined, false);
+        break;
+      case "fiscal":
+        if (!fiscalReady) {
+          setMsg("Con comprobante fiscal requiere facturación configurada (Config → Fiscal)");
+          break;
+        }
+        if (st.hasItems && !st.saving && !st.blocked && !paymentBlocked) chargeFnRef.current(true, undefined, undefined, true);
+        break;
+      case "descuento":
+        setDiscountOpen((v) => !v);
+        requestAnimationFrame(() => discountValueRef.current?.focus());
+        break;
+      case "monto":
+        if (!manualOpen) setManualOpen(true);
+        requestAnimationFrame(() => manualPriceRef.current?.focus());
+        break;
+      case "precio":
+        setPosPriceCheckOpen(true);
+        break;
+      case "quitar": {
+        const selLine = posMode && selectedKey
+          ? items.find((i) => lineKey(i.product_id, i.variant_id, i.modifiers, i._sig) === selectedKey)
+          : undefined;
+        const target = selLine ?? items[items.length - 1];
+        if (!target) break;
+        const targetIdx = items.indexOf(target);
+        removeLine(lineKey(target.product_id, target.variant_id, target.modifiers, target._sig));
+        const next = items[targetIdx - 1] ?? items[targetIdx + 1];
+        setSelectedKey(next ? lineKey(next.product_id, next.variant_id, next.modifiers, next._sig) : null);
+        setMsg(`Quitado: ${target.name}`);
+        break;
+      }
+      case "restablecer": {
+        if (st.saving) break;
+        if (items.length === 0) { setMsg("No hay nada que restablecer"); break; }
+        const now = Date.now();
+        if (now - lastClearRef.current <= 3000) {
+          lastClearRef.current = 0;
+          clearSaleForm();
+          setMsg("Venta restablecida");
+        } else {
+          lastClearRef.current = now;
+          setMsg("Tocá Restablecer otra vez para vaciar la venta");
+        }
+        break;
+      }
+      case "balanza":
+        if (weighOpenRef.current || scaleShortcutRef.current.reading) break;
+        if (document.querySelector("div.fixed.inset-0")) break;
+        setWeighOpen(true);
+        break;
+      case "buscar":
+        searchRef.current?.focus();
+        break;
+      case "qty-inc":
+      case "qty-dec": {
+        const line = selectedKey ? items.find((i) => lineKey(i.product_id, i.variant_id, i.modifiers, i._sig) === selectedKey) : undefined;
+        if (line && line.unit !== "kg" && selectedKey) changeQty(selectedKey, action === "qty-inc" ? 1 : -1);
+        break;
+      }
+      case "subir":
+      case "bajar": {
+        const keys = items.map((i) => lineKey(i.product_id, i.variant_id, i.modifiers, i._sig));
+        if (keys.length === 0) break;
+        const cur = selectedKey ? keys.indexOf(selectedKey) : -1;
+        const next = action === "subir" ? (cur <= 0 ? 0 : cur - 1) : Math.min(cur + 1, keys.length - 1);
+        setSelectedKey(keys[next]);
+        break;
+      }
+    }
+  };
+
+  async function chargeInner(payment: string, withReceipt: boolean, defer?: boolean, fiscalOverride?: boolean) {
     if (items.length === 0) return;
 
     // Multi-cuenta: si hay 2+ cuentas activas y se cobra por transferencia
@@ -2213,7 +2256,8 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     // Venta directa: retail sin pedido (nace cerrada). Retiro/delivery = pedido.
     const direct = method === "direct";
     // Fiscal: check por venta (con fiscal = Factura ARCA, sin = ticket no fiscal).
-    const useFiscal = fiscalReady && withFiscal;
+    // F2/F8 fuerzan el modo por teclado (ticket / fiscal) sin tocar el check.
+    const useFiscal = fiscalReady && (fiscalOverride ?? withFiscal);
 
     // Ítems por peso sin peso cargado: no se puede cobrar.
     const pendingKg = items.find((i) => i.unit === "kg" && !(Number(i.qty) > 0));
@@ -2853,9 +2897,9 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     </div>
   );
 
-  const productsGrid = (
-    <div className="space-y-2">
-      {/* Buscador + categorías fijas arriba en mobile (debajo del header del dashboard) */}
+  // Buscador (compartido): en clásico va pegado arriba del catálogo; en POS
+  // se monta sobre el ticket, arriba de todo el panel (como el prototipo).
+  const posSearchBar = (
       <div className="sticky top-24 z-30 -mx-4 px-4 py-2 bg-background sm:static sm:mx-0 sm:px-0 sm:py-0">
         <div className="flex gap-1.5">
           <input
@@ -2864,29 +2908,8 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
-              // Tipear un código desarma el doble Enter del monto manual.
-              if (e.target.value.trim()) lastManualEnterRef.current = 0;
             }}
             onKeyDown={(e) => {
-              // Doble Enter para cobrar tras un monto manual: el Enter del $
-              // agregó la línea y devolvió el foco acá; este segundo Enter
-              // pegado (buscador vacío) cobra en vez de resolver un código.
-              // Con código escrito no aplica: gana el escaneo/búsqueda.
-              if (
-                e.key === "Enter" &&
-                !e.repeat &&
-                !e.nativeEvent.isComposing &&
-                !query.trim() &&
-                Date.now() - lastManualEnterRef.current <= 500
-              ) {
-                e.preventDefault();
-                lastManualEnterRef.current = 0;
-                const st = chargeStateRef.current;
-                if (st.hasItems && !st.saving && !st.blocked && !paymentBlocked) {
-                  chargeFnRef.current(true);
-                }
-                return;
-              }
               // POS + resultados por nombre: ↑/↓/Enter/Esc operan sobre la lista.
               // Un código "duro" (SKU / etiqueta) tiene prioridad y agrega directo.
               if (posMode && query.trim() && posSearchRows.length > 0 && !isExactCodeQuery(query)) {
@@ -3051,6 +3074,9 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
           </p>
         )}
       </div>
+    );
+  const posCommandSlot = (
+    <>
       {/* Con el tab en otra pestaña el dashboard deja el Mostrador montado
           pero oculto: no dibujamos el catálogo así no queda vivo atrás (con
           paginación ya no pesa, pero esto lo deja en cero). */}
@@ -3068,7 +3094,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                 onHighlight={setPosSearchHighlight}
               />
             )
-            : <PosShortcutsReference />
+            : <PosShortcutsReference onAction={handleShortcutAction} />
           : catalogCards}
       {scanning && (
         <div className="fixed inset-0 z-[70] bg-black/80 flex flex-col items-center justify-center gap-3 p-4" onClick={stopScan}>
@@ -3079,6 +3105,12 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
           </Button>
         </div>
       )}
+    </>
+  );
+  const productsGrid = (
+    <div className="space-y-2">
+      {posSearchBar}
+      {posCommandSlot}
     </div>
   );
 
@@ -3163,7 +3195,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                         type="button"
                         onClick={() => setPosOutOfArea(false)}
                         className={`rounded-lg py-1.5 text-[11px] font-medium border transition-colors ${
-                          !posOutOfArea ? "border-primary bg-primary/5 text-primary" : "border-border text-muted-foreground"
+                          !posOutOfArea ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground"
                         }`}
                       >
                         Dentro{deliveryAreaText ? ` (${deliveryAreaText.slice(0, 24)}${deliveryAreaText.length > 24 ? "…" : ""})` : ""}
@@ -3172,7 +3204,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                         type="button"
                         onClick={() => setPosOutOfArea(true)}
                         className={`rounded-lg py-1.5 text-[11px] font-medium border transition-colors ${
-                          posOutOfArea ? "border-primary bg-primary/5 text-primary" : "border-border text-muted-foreground"
+                          posOutOfArea ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground"
                         }`}
                       >
                         Fuera de zona
@@ -3353,19 +3385,25 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     const orderFooter = (
       <>
         <div className={posMode ? "space-y-2 pt-1" : "space-y-1 pt-1"}>
-          {/* Total prominente (siempre visible). En POS va al triple menos 15%
-              (51px); la clásica conserva su tamaño. */}
-          <div className={posMode ? "flex items-end justify-between gap-2" : "flex items-center justify-between"}>
-            <span className={posMode ? "text-2xl font-semibold" : "text-base font-semibold"}>Total</span>
+          {/* Total prominente (siempre visible). En POS va apilado tipo
+              display de caja: etiqueta arriba en chico y el monto ocupando
+              todo el ancho a 54px; la clásica conserva su fila. */}
+          <div className={posMode ? "flex flex-col gap-0.5 rounded-xl border border-border bg-background/60 px-3 py-2.5" : "flex items-center justify-between"}>
+            <span className={posMode ? "text-xs font-bold uppercase tracking-widest text-muted-foreground" : "text-base font-semibold"}>Total</span>
             <span
               className={
                 posMode
-                  ? "font-display text-[51px] font-bold leading-none tabular-nums"
+                  ? "font-display text-[54px] font-bold leading-none tabular-nums text-right"
                   : "font-display font-bold text-xl tabular-nums"
               }
             >
               ${payableTotal.toLocaleString("es-AR")}
             </span>
+            {posMode && (
+              <span className="text-[11px] text-muted-foreground">
+                {items.length} ítems · {method === "direct" ? "Directa" : method === "pickup" ? "Retiro" : "Envío"} · {payment === "qr" ? "📱 Con QR" : (PAYMENT_OPTIONS.find((o) => o.key === payment)?.label || payment)}{fiscalReady && withFiscal ? " · Factura C" : " · ticket"}
+              </span>
+            )}
           </div>
           {/* Desglose (siempre visible) */}
           <>
@@ -3629,7 +3667,6 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                             if (e.repeat) return;
                             // Concepto escrito: el cursor sigue al $ (F4 ya
                             // aterriza ahí; esto es para quien tipeó el nombre).
-                            lastManualEnterRef.current = 0;
                             manualPriceRef.current?.focus();
                           }}
                           placeholder="Monto manual (ej: Varios)"
@@ -3643,42 +3680,20 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                           value={manualPrice}
                           onChange={(e) => {
                             setManualPrice(e.target.value);
-                            // Escribir un monto nuevo desarma el doble Enter.
-                            lastManualEnterRef.current = 0;
                           }}
                           onKeyDown={(e) => {
                             if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
                             e.preventDefault();
                             if (e.repeat) return;
-                            const price = Math.round(Number(manualPrice) * 100) / 100;
-                            const empty = !Number.isFinite(price) || price <= 0;
-                            // Doble Enter para cobrar: el Enter anterior armó
-                            // la secuencia (agregó el monto a los ítems o fue un
-                            // Enter en vacío con ítems ya cargados); este
-                            // segundo Enter pegado cobra. Mismos guards que F2.
-                            if (empty && Date.now() - lastManualEnterRef.current <= 500) {
-                              lastManualEnterRef.current = 0;
-                              const st = chargeStateRef.current;
-                              if (st.hasItems && !st.saving && !st.blocked && !paymentBlocked) {
-                                chargeFnRef.current(true);
-                              }
-                              return;
-                            }
-                            // Enter con monto: agrega la línea a los ítems de
-                            // la compra y el cursor VUELVE al buscador para
-                            // seguir escaneando códigos; F4 lo trae de nuevo
-                            // al $ para cargar otro monto (otra línea nueva).
-                            // Enter en vacío: sigue mostrando el aviso de monto,
-                            // pero arma el doble Enter si ya hay ítems (mismo
-                            // patrón que el Enter×2 general).
-                            if (addManualLine()) {
-                              lastManualEnterRef.current = Date.now();
-                              searchRef.current?.focus();
-                            } else if (chargeStateRef.current.hasItems) lastManualEnterRef.current = Date.now();
+                            // Enter con monto: agrega la línea a los ítems y el
+                            // cursor VUELVE al buscador para seguir escaneando;
+                            // F4 lo trae de nuevo al $ para cargar otro monto
+                            // (otra línea nueva). El cobro es F2/F8.
+                            if (addManualLine()) searchRef.current?.focus();
                           }}
                           placeholder="$"
                           aria-label="Monto manual ($)"
-                          title="Enter: agregar y volver a escanear · Enter ×2: cobrar"
+                          title="Enter: agregar y volver a escanear · F2: cobrar"
                           className="w-20 h-8 px-2 text-xs rounded-lg border border-input bg-background"
                         />
                         <button
@@ -3715,7 +3730,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             <button
               onClick={() => selectMethod("direct")}
               className={`flex-1 min-w-[90px] rounded-lg py-1.5 text-xs font-medium border transition-colors ${
-                method === "direct" ? "border-primary bg-primary/5 text-primary" : "border-border text-muted-foreground"
+                method === "direct" ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground"
               }`}
             >
               ⚡ Directa
@@ -3723,7 +3738,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             <button
               onClick={() => selectMethod("pickup")}
               className={`flex-1 min-w-[90px] rounded-lg py-1.5 text-xs font-medium border transition-colors ${
-                method === "pickup" ? "border-primary bg-primary/5 text-primary" : "border-border text-muted-foreground"
+                method === "pickup" ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground"
               }`}
             >
               🛍️ Retiro
@@ -3731,7 +3746,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             <button
               onClick={() => selectMethod("delivery")}
               className={`flex-1 min-w-[90px] rounded-lg py-1.5 text-xs font-medium border transition-colors ${
-                method === "delivery" ? "border-primary bg-primary/5 text-primary" : "border-border text-muted-foreground"
+                method === "delivery" ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground"
               }`}
             >
               🛵 Envío
@@ -3751,14 +3766,28 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                     if (finePointer && method !== "direct") setMethodModal(method as "pickup" | "delivery");
                   }
                 }}
-                className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
                   payment === o.key ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
                 }`}
               >
                 {o.label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => setPayment("qr")}
+              className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                payment === "qr" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+              }`}
+            >
+              📱 Con QR
+            </button>
           </div>
+          {payment === "qr" && (
+            <p className="pt-1 text-[11px] leading-snug text-muted-foreground">
+              📱 Al cobrar se genera el QR de Mercado Pago por el total.
+            </p>
+          )}
           {payment === "transferencia" && needsAccountPicker(bankAccounts) && (
             <div className="flex items-center gap-2 pt-1">
               {transferAccountId ? (
@@ -3981,9 +4010,10 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             className="w-full"
             disabled={items.length === 0 || saving || shiftBlocked || paymentBlocked}
             onClick={() => charge(true)}
-            title={finePointer ? "Atajo: apretá Enter dos veces para cobrar" : undefined}
+            title={finePointer ? "Atajo: F2 para cobrar con ticket" : undefined}
           >
-            <span className="flex items-center justify-center gap-2">
+            <span className={posMode ? "flex w-full items-center justify-between gap-2" : "flex items-center justify-center gap-2"}>
+              <span className="flex items-center gap-2">
               {fiscalReady && (
                 <span
                   onClick={(e) => e.stopPropagation()}
@@ -3999,8 +4029,18 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                   <span className="text-[11px] opacity-90">Facturar</span>
                 </span>
               )}
-              <span>{saving ? "Cobrando..." : <>Cobrar{finePointer && <span className="opacity-70 font-normal"> ⏎⏎</span>}</>}</span>
+              <span>{saving ? "Cobrando..." : <>Cobrar{finePointer && <span className="opacity-70 font-normal"> F2</span>}</>}</span>
+              </span>
+              {posMode && <span className="font-semibold tabular-nums">${payableTotal.toLocaleString("es-AR")}</span>}
             </span>
+          </Button>
+          <Button
+            className="w-full"
+            variant="outline"
+            disabled={items.length === 0 || saving || shiftBlocked || paymentBlocked}
+            onClick={() => { if (!fiscalReady) { setMsg("Con comprobante fiscal requiere facturación configurada (Config → Fiscal)"); return; } charge(true, undefined, undefined, true); }}
+          >
+            <span className="flex max-w-full items-center justify-center gap-2"><span className="truncate">🧾 Con comprobante fiscal</span>{finePointer && <span className="flex-shrink-0 opacity-70 font-normal text-[11px]">F8</span>}</span>
           </Button>
           <Button
             className="w-full"
@@ -4014,21 +4054,28 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         ) : (
           <>
             <Button className="w-full" disabled={items.length === 0 || saving || shiftBlocked || paymentBlocked} onClick={() => charge(true)}>
-              <span className="flex items-center justify-center gap-2">
-                {fiscalReady && (
-                  <span onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1">
-                    <input
-                      type="checkbox"
-                      checked={withFiscal}
-                      onChange={(e) => setWithFiscal(e.target.checked)}
-                      className="h-4 w-4 rounded border-border"
-                      aria-label="Facturar (Factura C)"
-                    />
-                    <span className="text-[11px] opacity-90">Facturar</span>
-                  </span>
-                )}
-                <span>{saving ? "Cobrando..." : method === "pickup" ? (isRetail ? "Cobrar + comprobante" : "Cobrar + comprobante de retiro") : "Cobrar y despachar"}</span>
+              <span className={posMode ? "flex w-full items-center justify-between gap-2" : "flex items-center justify-center gap-2"}>
+                <span className="flex min-w-0 items-center gap-2">
+                  {fiscalReady && (
+                    <span onClick={(e) => e.stopPropagation()} className="inline-flex flex-shrink-0 items-center gap-1">
+                      <input
+                        type="checkbox"
+                        checked={withFiscal}
+                        onChange={(e) => setWithFiscal(e.target.checked)}
+                        className="h-4 w-4 rounded border-border"
+                        aria-label="Facturar (Factura C)"
+                      />
+                      <span className="text-[11px] opacity-90">Facturar</span>
+                    </span>
+                  )}
+                  <span className={posMode ? "truncate" : undefined}>{saving ? "Cobrando..." : posMode ? "Cobrar" : method === "pickup" ? (isRetail ? "Cobrar + comprobante" : "Cobrar + comprobante de retiro") : "Cobrar y despachar"}</span>
+                  {finePointer && !saving && <span className="flex-shrink-0 opacity-70 font-normal text-[11px]">F2</span>}
+                </span>
+                {posMode && <span className="flex-shrink-0 font-semibold tabular-nums">${payableTotal.toLocaleString("es-AR")}</span>}
               </span>
+            </Button>
+            <Button className="w-full" variant="outline" disabled={items.length === 0 || saving || shiftBlocked || paymentBlocked} onClick={() => { if (!fiscalReady) { setMsg("Con comprobante fiscal requiere facturación configurada (Config → Fiscal)"); return; } charge(true, undefined, undefined, true); }}>
+              <span className="flex max-w-full items-center justify-center gap-2"><span className="truncate">🧾 Con comprobante fiscal</span>{finePointer && <span className="flex-shrink-0 opacity-70 font-normal text-[11px]">F8</span>}</span>
             </Button>
             <Button className="w-full" variant="outline" disabled={items.length === 0 || saving || shiftBlocked || paymentBlocked} onClick={() => charge(false)}>
               {method === "pickup" ? "Cobrar sin comprobante" : "Cobrar sin imprimir comprobante"}
@@ -4090,7 +4137,10 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     showQr: mpConfigured,
     onChargeQr: () => charge(true, "mercadopago", true),
     qrDisabled: items.length === 0 || saving || shiftBlocked,
-    scanAndCommandSlot: productsGrid,
+    fiscalArmed: fiscalReady && withFiscal,
+    viewSwitch: <MostradorViewSwitch view={view} onChange={changeView} />,
+    searchSlot: posSearchBar,
+    scanAndCommandSlot: posCommandSlot,
     saleDetailsFields,
     orderFooter,
   };
@@ -4289,14 +4339,14 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                           <button
                             type="button"
                             onClick={() => setConvertOutOfArea(false)}
-                            className={`rounded-lg py-1 text-[11px] font-medium border ${!convertOutOfArea ? "border-primary bg-primary/5 text-primary" : "border-border text-muted-foreground"}`}
+                            className={`rounded-lg py-1 text-[11px] font-medium border ${!convertOutOfArea ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground"}`}
                           >
                             Dentro
                           </button>
                           <button
                             type="button"
                             onClick={() => setConvertOutOfArea(true)}
-                            className={`rounded-lg py-1 text-[11px] font-medium border ${convertOutOfArea ? "border-primary bg-primary/5 text-primary" : "border-border text-muted-foreground"}`}
+                            className={`rounded-lg py-1 text-[11px] font-medium border ${convertOutOfArea ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground"}`}
                           >
                             Fuera de zona
                           </button>

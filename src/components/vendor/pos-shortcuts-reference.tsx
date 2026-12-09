@@ -10,25 +10,43 @@
  * ts-warning`, `--ts-danger`, `--color-muted-foreground`), nunca hex duro.
  */
 
+export type ShortcutActionId =
+  | "cobrar"
+  | "descuento"
+  | "monto"
+  | "precio"
+  | "quitar"
+  | "fiscal"
+  | "restablecer"
+  | "balanza"
+  | "buscar"
+  | "qty-inc"
+  | "qty-dec"
+  | "subir"
+  | "bajar";
+
 type Shortcut = {
   keys: string[];
   label: string;
   tone: "primary" | "success" | "warning" | "danger" | "neutral";
+  /** Si hay onAction, la fila es un botón que dispara esta acción. */
+  action?: ShortcutActionId;
+  /** Acciones por tecla (filas con dos teclas, ej. +/−): null = solo referencia. */
+  actions?: Array<ShortcutActionId | null>;
 };
 
 const SHORTCUTS: Shortcut[] = [
-  { keys: ["F2"], label: "Cobrar", tone: "success" },
-  { keys: ["F3"], label: "Descuento", tone: "warning" },
-  { keys: ["F4"], label: "Monto manual ($ + Enter×2 cobra)", tone: "warning" },
-  { keys: ["F5"], label: "Ver precio", tone: "primary" },
-  { keys: ["Supr"], label: "Quitar último ítem", tone: "danger" },
-  { keys: ["Enter", "⏎⏎"], label: "Cobrar directa", tone: "success" },
-  { keys: ["F8"], label: "Con comprobante fiscal", tone: "success" },
-  { keys: ["F9", "F9"], label: "Restablecer venta", tone: "danger" },
-  { keys: ["Espacio"], label: "Balanza (desde cualquier lado)", tone: "success" },
-  { keys: ["Enter"], label: "Código / buscar", tone: "primary" },
-  { keys: ["+", "−"], label: "Cantidad", tone: "warning" },
-  { keys: ["↑", "↓"], label: "Fila activa", tone: "neutral" },
+  { keys: ["F2"], label: "Cobrar", tone: "success", action: "cobrar" },
+  { keys: ["F3"], label: "Descuento", tone: "warning", action: "descuento" },
+  { keys: ["F4"], label: "Monto manual ($ + Enter agrega)", tone: "warning", action: "monto" },
+  { keys: ["F5"], label: "Ver precio", tone: "primary", action: "precio" },
+  { keys: ["Supr"], label: "Quitar último ítem", tone: "danger", action: "quitar" },
+  { keys: ["F8"], label: "Con comprobante fiscal", tone: "success", action: "fiscal" },
+  { keys: ["F9", "F9"], label: "Restablecer venta", tone: "danger", action: "restablecer" },
+  { keys: ["Espacio"], label: "Balanza (desde cualquier lado)", tone: "success", action: "balanza" },
+  { keys: ["Enter"], label: "Código / buscar", tone: "primary", action: "buscar" },
+  { keys: ["+", "−"], label: "Cantidad", tone: "warning", actions: ["qty-inc", "qty-dec"] },
+  { keys: ["↑", "↓"], label: "Fila activa", tone: "neutral", actions: ["subir", "bajar"] },
 ];
 
 const KEY_TONE: Record<Shortcut["tone"], string> = {
@@ -39,7 +57,7 @@ const KEY_TONE: Record<Shortcut["tone"], string> = {
   neutral: "border-border bg-muted text-muted-foreground",
 };
 
-export function PosShortcutsReference() {
+export function PosShortcutsReference({ onAction }: { onAction?: (action: ShortcutActionId) => void } = {}) {
   return (
     <section
       className="rounded-xl border border-border bg-card p-3"
@@ -50,24 +68,54 @@ export function PosShortcutsReference() {
         <span className="text-[10px] text-muted-foreground">Teclado + táctil</span>
       </div>
       <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-        {SHORTCUTS.map((s) => (
-          <div
-            key={`${s.label}-${s.keys.join("+")}`}
-            className="flex min-h-9 items-center justify-between gap-2 rounded-lg border border-border bg-background/40 px-2 py-1.5"
-          >
-            <span className="min-w-0 truncate text-[11px] text-foreground/90">{s.label}</span>
-            <span className="flex flex-shrink-0 items-center gap-1">
-              {s.keys.map((k, idx) => (
-                <kbd
+        {SHORTCUTS.map((s) => {
+          const rowClass = "flex min-h-9 items-center justify-between gap-2 rounded-lg border border-border bg-background/40 px-2 py-1.5";
+          const keyChip = (k: string, idx: number, act?: ShortcutActionId | null) => {
+            const cls = `min-w-6 rounded-md border px-1.5 py-0.5 text-center font-mono text-[10px] font-semibold ${KEY_TONE[s.tone]}`;
+            if (act && onAction) {
+              return (
+                <button
                   key={`${k}-${idx}`}
-                  className={`min-w-6 rounded-md border px-1.5 py-0.5 text-center font-mono text-[10px] font-semibold ${KEY_TONE[s.tone]}`}
+                  type="button"
+                  onClick={() => onAction(act)}
+                  className={`${cls} cursor-pointer transition-transform hover:scale-105 active:scale-95`}
+                  aria-label={`${s.label} (${k})`}
                 >
                   {k}
-                </kbd>
-              ))}
+                </button>
+              );
+            }
+            return (
+              <kbd key={`${k}-${idx}`} className={cls}>
+                {k}
+              </kbd>
+            );
+          };
+          const chips = (
+            <span className="flex flex-shrink-0 items-center gap-1">
+              {s.keys.map((k, idx) => keyChip(k, idx, s.actions ? s.actions[idx] : null))}
             </span>
-          </div>
-        ))}
+          );
+          if (s.action && onAction) {
+            return (
+              <button
+                key={`${s.label}-${s.keys.join("+")}`}
+                type="button"
+                onClick={() => onAction(s.action!)}
+                className={`${rowClass} w-full cursor-pointer text-left transition-colors hover:border-primary/40 active:bg-muted`}
+              >
+                <span className="min-w-0 truncate text-[11px] text-foreground/90">{s.label}</span>
+                {chips}
+              </button>
+            );
+          }
+          return (
+            <div key={`${s.label}-${s.keys.join("+")}`} className={rowClass}>
+              <span className="min-w-0 truncate text-[11px] text-foreground/90">{s.label}</span>
+              {chips}
+            </div>
+          );
+        })}
       </div>
       <p className="mt-2 text-[10px] leading-snug text-muted-foreground">
         Las teclas F (F2–F9) funcionan siempre, incluso con el cursor en el

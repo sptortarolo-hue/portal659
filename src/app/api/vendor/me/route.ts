@@ -726,6 +726,12 @@ export async function POST(request: Request) {
     [user.id, ...values]
   );
 
+  // Arqueo como workflow: alta nueva con turno obligatorio (salvo opt-out explícito).
+  if (vendor?.id && payload.require_open_shift !== false) {
+    await queryOne(`UPDATE vendors SET require_open_shift = true WHERE id = $1`, [vendor.id]).catch(() => null);
+    (vendor as Record<string, unknown>).require_open_shift = true;
+  }
+
   await query(
     `INSERT INTO profiles (id, email, full_name, role) VALUES ($1, $2, $3, 'vendor')
      ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, full_name = EXCLUDED.full_name, role = 'vendor'`,

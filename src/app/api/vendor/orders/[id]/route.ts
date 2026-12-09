@@ -14,6 +14,7 @@ import { resolveDeliveryFee, type DeliverySelection } from "@/lib/delivery";
 import { phoneVariantsAR } from "@/lib/phone";
 import { decrementCustomerFromOrder } from "@/lib/customers";
 import { sendWeighedOrder } from "@/lib/weighed-order-message";
+import { resolveRequestedCashBox } from "@/lib/cash-boxes-server";
 import type { OrderItem, OrderStatus } from "@/types/database";
 
 const STATUS_LABELS: Record<string, string> = {
@@ -71,7 +72,7 @@ function customerNotificationText(
 }
 
 const RETURN_COLUMNS =
-  "customer_phone, customer_name, customer_address, total, payment_method, payment_status, notes, modification_notes, method, items, pickup_number, transfer_proof_url, track_token, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'cancel_reason') THEN cancel_reason ELSE NULL END AS cancel_reason, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'cancelled_by') THEN cancelled_by ELSE NULL END AS cancelled_by, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'kitchen_done') THEN kitchen_done ELSE '[]'::jsonb END AS kitchen_done, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_zone_id') THEN delivery_zone_id ELSE NULL END AS delivery_zone_id, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_zone_name') THEN delivery_zone_name ELSE NULL END AS delivery_zone_name, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_out_of_area') THEN delivery_out_of_area ELSE false END AS delivery_out_of_area, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_fee') THEN delivery_fee ELSE 0 END AS delivery_fee, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'weight_confirmed_at') THEN weight_confirmed_at ELSE NULL END AS weight_confirmed_at, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'weight_estimated_total') THEN weight_estimated_total ELSE NULL END AS weight_estimated_total, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'weight_approved_at') THEN weight_approved_at ELSE NULL END AS weight_approved_at";
+  "customer_phone, customer_name, customer_address, total, payment_method, payment_status, notes, modification_notes, method, items, pickup_number, transfer_proof_url, track_token, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'cancel_reason') THEN cancel_reason ELSE NULL END AS cancel_reason, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'cancelled_by') THEN cancelled_by ELSE NULL END AS cancelled_by, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'kitchen_done') THEN kitchen_done ELSE '[]'::jsonb END AS kitchen_done, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_zone_id') THEN delivery_zone_id ELSE NULL END AS delivery_zone_id, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_zone_name') THEN delivery_zone_name ELSE NULL END AS delivery_zone_name, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_out_of_area') THEN delivery_out_of_area ELSE false END AS delivery_out_of_area, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_fee') THEN delivery_fee ELSE 0 END AS delivery_fee, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'weight_confirmed_at') THEN weight_confirmed_at ELSE NULL END AS weight_confirmed_at, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'weight_estimated_total') THEN weight_estimated_total ELSE NULL END AS weight_estimated_total, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'weight_approved_at') THEN weight_approved_at ELSE NULL END AS weight_approved_at, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'cash_box_id') THEN cash_box_id ELSE NULL END AS cash_box_id";
 
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const params = await context.params;
@@ -642,6 +643,33 @@ export async function PATCH(
         currentOrder.is_preview !== true
       ) {
         updateData.paid_at = new Date().toISOString();
+      }
+
+      // Multi-caja: si este PATCH sella el cobro (marcar pagado o completar
+      // efectivo online), estampa la caja que entrega (body.cashBoxId o la
+      // default). Tolerante a migración sin aplicar.
+      if (updateData.paid_at != null && currentOrder.is_preview !== true) {
+        try {
+          const bc = await tx.query<{ exists: boolean }>(
+            `SELECT EXISTS (
+               SELECT 1 FROM information_schema.columns
+               WHERE table_name = 'orders' AND column_name = 'cash_box_id'
+             ) AS exists`
+          );
+          if (bc[0]?.exists === true) {
+            const box = await resolveRequestedCashBox(
+              vendor.id,
+              typeof (body as any)?.cashBoxId === "string"
+                ? (body as any).cashBoxId
+                : typeof (body as any)?.cash_box_id === "string"
+                  ? (body as any).cash_box_id
+                  : null
+            );
+            if (box.id) updateData.cash_box_id = box.id;
+          }
+        } catch {
+          /* sin columna: el cobro queda sin caja (solo consolidado) */
+        }
       }
 
       const setClauses: string[] = [];

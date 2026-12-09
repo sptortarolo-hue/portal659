@@ -65,18 +65,32 @@ export async function POST(request: Request) {
       const pm = typeof body.payment_method === "string" ? body.payment_method.trim() : "";
       const price = Number(pack.price) || 0;
       if (pm && price > 0) {
-        await queryOne(
-          `INSERT INTO manual_income (vendor_id, kind, ref_id, amount, payment_method, note, created_by)
-           VALUES ($1, 'pack', $2, $3, $4, $5, $6)`,
-          [
-            gate.vendor.id,
-            pack.id,
-            price,
-            pm,
-            `Pack ${packId}`,
-            gate.previewSession ? null : gate.user.id,
-          ]
-        ).catch(() => undefined);
+        const creator = gate.previewSession ? null : gate.user.id;
+        const cashBoxId =
+          typeof body.cashBoxId === "string" && body.cashBoxId.trim()
+            ? body.cashBoxId.trim()
+            : typeof body.cash_box_id === "string" && body.cash_box_id.trim()
+              ? body.cash_box_id.trim()
+              : null;
+        if (cashBoxId) {
+          await queryOne(
+            `INSERT INTO manual_income (vendor_id, kind, ref_id, amount, payment_method, note, created_by, cash_box_id)
+             VALUES ($1, 'pack', $2, $3, $4, $5, $6, $7)`,
+            [gate.vendor.id, pack.id, price, pm, `Pack ${packId}`, creator, cashBoxId]
+          ).catch(async () => {
+            await queryOne(
+              `INSERT INTO manual_income (vendor_id, kind, ref_id, amount, payment_method, note, created_by)
+               VALUES ($1, 'pack', $2, $3, $4, $5, $6)`,
+              [gate.vendor.id, pack.id, price, pm, `Pack ${packId}`, creator]
+            ).catch(() => undefined);
+          });
+        } else {
+          await queryOne(
+            `INSERT INTO manual_income (vendor_id, kind, ref_id, amount, payment_method, note, created_by)
+             VALUES ($1, 'pack', $2, $3, $4, $5, $6)`,
+            [gate.vendor.id, pack.id, price, pm, `Pack ${packId}`, creator]
+          ).catch(() => undefined);
+        }
       }
       return NextResponse.json({ credit });
     }

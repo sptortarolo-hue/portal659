@@ -244,6 +244,12 @@ export async function POST(request: Request) {
     note: typeof body?.note === "string" ? body.note : null,
     paymentMethod: typeof body?.payment_method === "string" ? body.payment_method : null,
     createdBy: gate.previewSession ? null : gate.user.id,
+    cashBoxId:
+      typeof body?.cashBoxId === "string" && body.cashBoxId.trim()
+        ? body.cashBoxId.trim()
+        : typeof body?.cash_box_id === "string" && body.cash_box_id.trim()
+          ? body.cash_box_id.trim()
+          : null,
   });
   if (!id) {
     return NextResponse.json(

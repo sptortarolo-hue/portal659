@@ -8,6 +8,7 @@ import {
   type Expense,
   type ExpenseSource,
 } from "@/lib/expenses";
+import { getActiveCashBoxId } from "@/lib/cash-boxes";
 
 function money(n: number | null | undefined): string {
   return `$${Number(n || 0).toLocaleString("es-AR")}`;
@@ -120,6 +121,7 @@ export function ExpensesManager() {
           supplier: fSupplier.trim() || undefined,
           note: fNote.trim() || undefined,
           payment_method: fPay.trim() || undefined,
+          cashBoxId: getActiveCashBoxId() || undefined,
         }),
       });
       const d = await res.json().catch(() => null);

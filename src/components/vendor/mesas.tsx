@@ -442,7 +442,8 @@ export function Mesas({ vendorId, liveOrders }: { vendorId?: string | null; live
   }
   // Switch "exigir caja abierta": sin turno no se cobra la mesa (cargar
   // consumiciones sigue permitido; el servidor lo valida igual: 409).
-  const { shift: cashShift, requireOpenShift, loading: cashShiftLoading } = useCashShift(true);
+  const { shift: cashShift, requireOpenShift, loading: cashShiftLoading, cashBoxId, selectedCashBoxId, boxes: cashBoxes } = useCashShift(true);
+  const activeCashBoxName = cashShift?.cash_box_name || cashBoxes.find((b) => b.id === (cashBoxId ?? selectedCashBoxId))?.name || null;
   const shiftBlocked = requireOpenShift && !cashShiftLoading && !cashShift;
   const [cart, setCart] = useState<{ product_id: string; name: string; price: number; qty: number; requires_prep: boolean; modifiers?: CartModifier[]; packSize?: number; manual?: boolean }[]>([]);
   // Cargo manual ("Varios"): línea sin producto (igual que en Mostrador).
@@ -1338,6 +1339,7 @@ export function Mesas({ vendorId, liveOrders }: { vendorId?: string | null; live
       items: cart.map((i) => ({ ...i, modifiers: (i.modifiers || []).map((m) => m.label) })),
       total: cart.reduce((s, i) => s + i.price * i.qty, 0),
       paymentMethod: payment,
+      cashBoxId: cashBoxId || selectedCashBoxId || undefined,
       manualDiscount: tableManualPayload,
       client_key: newClientKey(),
       occurred_at: new Date().toISOString(),
@@ -1472,6 +1474,7 @@ export function Mesas({ vendorId, liveOrders }: { vendorId?: string | null; live
       occurred_at: new Date().toISOString(),
       expected_keys,
       payments: splitToSend,
+      cashBoxId: cashBoxId || selectedCashBoxId || undefined,
       bankAccountId: payment === "transferencia" ? transferAccountId : undefined,
       // "¿Con cuánto paga?" (efectivo, opcional): validado por el servidor
       // contra el total real de la cuenta.
@@ -1589,6 +1592,7 @@ export function Mesas({ vendorId, liveOrders }: { vendorId?: string | null; live
           manualDiscount: tableManualPayload,
           cashAmount: cashToSend,
           payments: splitToSend,
+          cashBoxId: cashBoxId || selectedCashBoxId || undefined,
           bankAccountId: payment === "transferencia" ? transferAccountId : undefined,
           ...(useFiscal
             ? {
@@ -1750,6 +1754,7 @@ export function Mesas({ vendorId, liveOrders }: { vendorId?: string | null; live
           amount,
           paymentMethod: partialPayMethod,
           items,
+          cashBoxId: cashBoxId || selectedCashBoxId || undefined,
           bankAccountId: partialPayMethod === "transferencia" ? partialTransferAccountId : undefined,
         }),
       });
@@ -2608,7 +2613,7 @@ export function Mesas({ vendorId, liveOrders }: { vendorId?: string | null; live
                 )}
                 {shiftBlocked && (
                   <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 flex-shrink-0">
-                    🔒 Abrí la caja para cobrar.{" "}
+                    🔒 Abrí la caja{cashBoxes.length > 1 && activeCashBoxName ? ` ${activeCashBoxName}` : ""} para cobrar.{" "}
                     <button type="button" className="underline font-semibold" onClick={() => window.dispatchEvent(new Event("portal:go-caja"))}>
                       Ir a la caja →
                     </button>
@@ -2929,7 +2934,7 @@ export function Mesas({ vendorId, liveOrders }: { vendorId?: string | null; live
                     </Button>
                     {shiftBlocked && (
                       <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mt-1.5">
-                        🔒 Abrí la caja para cobrar.{" "}
+                        🔒 Abrí la caja{cashBoxes.length > 1 && activeCashBoxName ? ` ${activeCashBoxName}` : ""} para cobrar.{" "}
                         <button type="button" className="underline font-semibold" onClick={() => window.dispatchEvent(new Event("portal:go-caja"))}>
                           Ir a la caja →
                         </button>

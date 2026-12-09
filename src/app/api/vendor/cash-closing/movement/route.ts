@@ -1,6 +1,7 @@
 import { gateRequest, gateError } from "@/lib/subscription-gate";
 import { queryOne } from "@/lib/db";
 import { computeShiftSummary, getOpenShift } from "@/lib/cash-closing";
+import { resolveRequestedCashBox } from "@/lib/cash-boxes-server";
 import { normalizeExpenseCategory } from "@/lib/expenses";
 import { recordExpense } from "@/lib/expenses-server";
 import { NextResponse } from "next/server";
@@ -21,15 +22,40 @@ export async function POST(request: Request) {
     );
   }
 
-  const shift = await getOpenShift(gate.vendor.id);
+  const body = await request.json().catch(() => ({}));
+  // Turno destino: shiftId explícito (pill con varias cajas) o la caja pedida.
+  let shift = null as Awaited<ReturnType<typeof getOpenShift>>;
+  const shiftIdRaw = typeof body?.shiftId === "string" ? body.shiftId.trim() : "";
+  if (shiftIdRaw) {
+    const row = await queryOne<{ id: string }>(
+      `SELECT id FROM cash_shifts WHERE id = $1 AND vendor_id = $2 AND status = 'open' LIMIT 1`,
+      [shiftIdRaw, gate.vendor.id]
+    ).catch(() => null);
+    if (row) shift = await getOpenShift(gate.vendor.id, null).then(async (first) => {
+      // getOpenShift sin caja devuelve el primero; para el id puntual se
+      // reconstruye vía la caja del turno si existe la columna.
+      const withBox = await queryOne<{ cash_box_id: string | null }>(
+        `SELECT cash_box_id FROM cash_shifts WHERE id = $1 LIMIT 1`,
+        [row.id]
+      ).catch(() => null);
+      return withBox?.cash_box_id
+        ? getOpenShift(gate.vendor.id, withBox.cash_box_id)
+        : first?.id === row.id ? first : null;
+    });
+  }
+  if (!shift) {
+    const box = await resolveRequestedCashBox(
+      gate.vendor.id,
+      typeof body?.cashBoxId === "string" ? body.cashBoxId : typeof body?.cash_box_id === "string" ? body.cash_box_id : null
+    );
+    shift = await getOpenShift(gate.vendor.id, box.id);
+  }
   if (!shift) {
     return NextResponse.json(
       { error: "Abrí la caja antes de registrar movimientos", code: "no_shift" },
       { status: 400 }
     );
   }
-
-  const body = await request.json().catch(() => ({}));
   const kind = body?.kind === "retiro" ? "retiro" : body?.kind === "ingreso" ? "ingreso" : null;
   const amount = Number(body?.amount);
   const reason =
@@ -103,6 +129,7 @@ export async function POST(request: Request) {
       note: reason,
       paymentMethod: "efectivo",
       createdBy: userId,
+      cashBoxId: shift.cash_box_id ?? null,
     });
   }
   const after = await computeShiftSummary(gate.vendor.id, shift);

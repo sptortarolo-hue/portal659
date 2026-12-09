@@ -7,6 +7,7 @@ import { notifyServiceClient } from "@/lib/service-notify";
 import { isValidCuit } from "@/lib/arca/crypto";
 import { normalizeReceptorFiscal } from "@/lib/arca/wsfe";
 import { FiscalIssueError, issueFiscalInvoice } from "@/lib/arca/issue-invoice";
+import { resolveRequestedCashBox } from "@/lib/cash-boxes-server";
 import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -233,6 +234,15 @@ export async function POST(
     }
   }
 
+  const cashBox = await resolveRequestedCashBox(
+    gate.vendor.id,
+    typeof (body as any)?.cashBoxId === "string"
+      ? (body as any).cashBoxId
+      : typeof (body as any)?.cash_box_id === "string"
+        ? (body as any).cash_box_id
+        : null
+  );
+
   try {
     await withTransaction(async (tx) => {
       await tx.queryVoid(
@@ -241,6 +251,13 @@ export async function POST(
          WHERE id = $3 AND vendor_id = $4 AND status <> 'completed'`,
         [paymentMethod, amountPaid, id, gate.vendor.id, (body as any)?.bankAccountId || null]
       );
+      // Caja física del cobro (multi-caja): UPDATE aparte tolerante.
+      if (cashBox.id) {
+        await tx.queryVoid(
+          `UPDATE bookings SET cash_box_id = $1 WHERE id = $2 AND vendor_id = $3`,
+          [cashBox.id, id, gate.vendor.id]
+        ).catch(() => { /* sin columna: queda solo consolidado */ });
+      }
       // Precio final ("desde") y detalle de la cuenta (turno sin servicio):
       // el snapshot del turno pasa a ser lo realmente cobrado (comisiones y
       // analytics lo siguen). Tolerante si la columna no está migrada.

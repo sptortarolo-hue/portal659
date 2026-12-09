@@ -40,10 +40,13 @@ export async function enqueueOrderPatch(opts: {
   status?: OrderStatus;
   /** Motivo de cancelación (viaja al payload del PATCH). */
   reason?: string;
+  /** Caja activa del dispositivo al marcar pagado (multi-caja). */
+  cashBoxId?: string | null;
 }): Promise<{ queued: boolean }> {
-  const { vendorId, orderId, kind, status, reason } = opts;
+  const { vendorId, orderId, kind, status, reason, cashBoxId } = opts;
   const local = isLocalOrderId(orderId);
   const payload: Record<string, any> = kind === "order_status" ? { status } : {};
+  if (kind === "mark_paid" && cashBoxId) payload.cashBoxId = cashBoxId;
   if (kind === "order_status" && reason) payload.cancel_reason = reason;
   if (local) {
     await enqueueOfflineAction({

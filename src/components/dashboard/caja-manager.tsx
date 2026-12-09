@@ -8,11 +8,16 @@ import { EXPENSE_CATEGORIES } from "@/lib/expenses";
 import { activeDiscountConcepts } from "@/lib/order-discounts";
 import { CashAdjustmentModal } from "@/components/dashboard/cash-adjustment-modal";
 import { OpeningBalanceSection } from "@/components/dashboard/opening-balance";
+import { getActiveCashBoxId, setActiveCashBoxId } from "@/lib/cash-boxes";
 
 type MethodTotals = { count: number; total: number };
 
 type ClosingSummary = {
   since: string;
+  cashBoxId?: string | null;
+  refundsTotal?: number;
+  refundsCount?: number;
+  byDay?: Array<{ day: string; net: number; cash: number }>;
   ordersCount: number;
   /** Vendido del período (fecha de venta) vs. cobrado (Total vendido). */
   soldNet?: number;
@@ -39,6 +44,8 @@ type ClosingSummary = {
 
 type CashShift = {
   id: string;
+  cash_box_id?: string | null;
+  cash_box_name?: string | null;
   opened_at: string;
   opening_amount: number;
   opened_by: string | null;
@@ -54,6 +61,15 @@ type CashMovement = {
   created_by: string | null;
   created_by_name: string | null;
   created_at: string;
+  transfer_id?: string | null;
+};
+
+type CashBoxView = {
+  id: string | null;
+  name: string;
+  isDefault: boolean;
+  active: boolean;
+  openShift: CashShift | null;
 };
 
 type ClosingAdjustment = {
@@ -96,6 +112,10 @@ type Closing = {
   adjusted_net_total?: number;
   adjusted_expected_cash?: number;
   adjusted_cash_difference?: number | null;
+  cash_box_id?: string | null;
+  cash_box_name?: string | null;
+  declared_by_method?: Record<string, number> | null;
+  period_days?: number | null;
 };
 
 function money(n: number | null | undefined): string {
@@ -103,6 +123,11 @@ function money(n: number | null | undefined): string {
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+function arDayKey(value: string | Date): string {
+  const d = typeof value === "string" ? new Date(value) : value;
+  return d.toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+}
 
 function fmtDateTime(value: string | null | undefined): string {
   if (!value) return "—";
@@ -132,6 +157,20 @@ export function CajaManager({
 }) {
   const [summary, setSummary] = useState<ClosingSummary | null>(null);
   const [shift, setShift] = useState<CashShift | null>(null);
+  const [boxes, setBoxes] = useState<CashBoxView[]>([]);
+  // Caja seleccionada en esta pantalla ("__all__" = consolidado). El
+  // dispositivo también elige su caja activa (pill/mostrador): se sincroniza.
+  const [selectedBox, setSelectedBox] = useState<string | null>(() => getActiveCashBoxId());
+  const [viewAll, setViewAll] = useState(false);
+  const [newBoxName, setNewBoxName] = useState("");
+  const [creatingBox, setCreatingBox] = useState(false);
+  const [declaredTransfer, setDeclaredTransfer] = useState("");
+  const [declaredCard, setDeclaredCard] = useState("");
+  const [showTransfer, setShowTransfer] = useState(false);
+  const [transferTo, setTransferTo] = useState("");
+  const [transferAmount, setTransferAmount] = useState("");
+  const [transferReason, setTransferReason] = useState("");
+  const [transferSaving, setTransferSaving] = useState(false);
   const [movements, setMovements] = useState<CashMovement[]>([]);
   const [disponible, setDisponible] = useState<number | null>(null);
   const [closings, setClosings] = useState<Closing[]>([]);
@@ -216,7 +255,7 @@ export function CajaManager({
       const res = await fetch("/api/print", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "cash_snapshot" }),
+        body: JSON.stringify({ type: "cash_snapshot", cashBoxId: viewAll ? undefined : selectedBox || undefined }),
       });
       const d = await res.json().catch(() => null);
       if (res.ok && d?.ok) {
@@ -260,8 +299,10 @@ export function CajaManager({
 
   const load = useCallback(async () => {
     try {
+      const boxQs = viewAll ? "?cashBoxId=all" : selectedBox ? `?cashBoxId=${encodeURIComponent(selectedBox)}` : "";
+      const histQs = viewAll ? "" : selectedBox ? `?cashBoxId=${encodeURIComponent(selectedBox)}` : "";
       const [live, hist] = await Promise.all([
-        fetch("/api/vendor/cash-closing").then(async (r) => {
+        fetch(`/api/vendor/cash-closing${boxQs}`).then(async (r) => {
           const d = await r.json().catch(() => null);
           if (r.ok && d && d.summary) return d as {
             summary: ClosingSummary;
@@ -269,10 +310,12 @@ export function CajaManager({
             movements: CashMovement[];
             disponible: number | null;
             requireOpenShift?: boolean;
+            boxes?: CashBoxView[];
+            selectedCashBoxId?: string | null;
           };
           throw new Error("sin datos");
         }),
-        fetch("/api/vendor/cash-closing/history").then(async (r) => {
+        fetch(`/api/vendor/cash-closing/history${histQs}`).then(async (r) => {
           const d = await r.json().catch(() => null);
           return r.ok && d ? (d as { closings: Closing[] }) : { closings: [] };
         }),
@@ -282,6 +325,7 @@ export function CajaManager({
       setMovements(live.movements || []);
       setDisponible(live.disponible);
       setRequireShift(live.requireOpenShift === true);
+      if (Array.isArray(live.boxes)) setBoxes(live.boxes);
       setClosings(hist.closings || []);
       setError(false);
     } catch {
@@ -289,9 +333,15 @@ export function CajaManager({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [selectedBox, viewAll]);
 
   useEffect(() => { load(); }, [load]);
+
+  function selectBox(id: string | null) {
+    setViewAll(false);
+    setSelectedBox(id);
+    setActiveCashBoxId(id);
+  }
 
   const declared = cashDeclared === "" ? null : Number(cashDeclared);
   // En el pre-cierre con turno, la diferencia es contra el esperado
@@ -335,7 +385,7 @@ export function CajaManager({
       const res = await fetch("/api/vendor/cash-closing/open", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ opening_amount: amount }),
+        body: JSON.stringify({ opening_amount: amount, cashBoxId: selectedBox || undefined }),
       });
       const d = await res.json().catch(() => null);
       if (res.ok && d?.ok) {
@@ -410,6 +460,8 @@ export function CajaManager({
           kind: movKind,
           amount,
           reason: movReason.trim(),
+          shiftId: shift?.id,
+          cashBoxId: selectedBox || undefined,
           // Solo retiros categorizados alimentan Gastos.
           ...(movKind === "retiro" && movCategory ? { category: movCategory } : {}),
         }),
@@ -433,6 +485,103 @@ export function CajaManager({
       setMsg("No se pudo registrar el movimiento. Revisá tu conexión.");
     } finally {
       setMovSaving(false);
+    }
+  }
+
+  async function handleTransfer() {
+    const amount = Number(transferAmount);
+    if (!transferTo) {
+      setMsg("Elegí la caja destino del traspaso.");
+      return;
+    }
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setMsg("Indicá un monto mayor a 0.");
+      return;
+    }
+    if (!transferReason.trim()) {
+      setMsg("Indicá el motivo del traspaso.");
+      return;
+    }
+    const fromBoxId = shift?.cash_box_id || selectedBox;
+    if (!fromBoxId) {
+      setMsg("Abrí el turno de la caja de origen antes de traspasar.");
+      return;
+    }
+    setTransferSaving(true);
+    setMsg("");
+    try {
+      const res = await fetch("/api/vendor/cash-closing/transfer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fromCashBoxId: fromBoxId,
+          toCashBoxId: transferTo,
+          amount,
+          reason: transferReason.trim(),
+        }),
+      });
+      const d = await res.json().catch(() => null);
+      if (res.ok && d?.ok) {
+        setMsg(`Traspaso de ${money(amount)} registrado (${d.transfer?.from} → ${d.transfer?.to}).`);
+        setShowTransfer(false);
+        setTransferAmount("");
+        setTransferReason("");
+        await load();
+      } else {
+        setMsg(d?.error || "No se pudo registrar el traspaso.");
+      }
+    } catch {
+      setMsg("No se pudo registrar el traspaso. Revisá tu conexión.");
+    } finally {
+      setTransferSaving(false);
+    }
+  }
+
+  async function handleCreateBox() {
+    const name = newBoxName.trim();
+    if (!name) {
+      setMsg("Escribí el nombre de la caja (ej: Barra).");
+      return;
+    }
+    setCreatingBox(true);
+    setMsg("");
+    try {
+      const res = await fetch("/api/vendor/cash-boxes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      const d = await res.json().catch(() => null);
+      if (res.ok && d?.ok) {
+        setMsg(`Caja "${d.box.name}" creada.`);
+        setNewBoxName("");
+        await load();
+      } else {
+        setMsg(d?.error || "No se pudo crear la caja.");
+      }
+    } catch {
+      setMsg("No se pudo crear la caja. Revisá tu conexión.");
+    } finally {
+      setCreatingBox(false);
+    }
+  }
+
+  async function handlePatchBox(id: string, patch: { name?: string; active?: boolean }) {
+    setMsg("");
+    try {
+      const res = await fetch("/api/vendor/cash-boxes", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, ...patch }),
+      });
+      const d = await res.json().catch(() => null);
+      if (res.ok && d?.ok) {
+        await load();
+      } else {
+        setMsg(d?.error || "No se pudo guardar la caja.");
+      }
+    } catch {
+      setMsg("No se pudo guardar la caja. Revisá tu conexión.");
     }
   }
 
@@ -461,6 +610,12 @@ export function CajaManager({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           cashDeclared: declared,
+          cashBoxId: selectedBox || undefined,
+          declaredByMethod: {
+            efectivo: declared,
+            ...(declaredTransfer.trim() !== "" && Number(declaredTransfer) >= 0 ? { transferencia: Number(declaredTransfer) } : {}),
+            ...(declaredCard.trim() !== "" && Number(declaredCard) >= 0 ? { tarjeta: Number(declaredCard) } : {}),
+          },
           notes,
           ...(handoverTo && handoverTo !== "__free"
             ? { handed_to_profile: handoverTo }
@@ -474,6 +629,8 @@ export function CajaManager({
         // El contado de este cierre prellena la próxima apertura.
         if (cashDeclared !== "") setOpeningAmount(cashDeclared);
         setCashDeclared("");
+        setDeclaredTransfer("");
+        setDeclaredCard("");
         setNotes("");
         setShowPreClose(false);
         setPreStep(1);
@@ -506,7 +663,7 @@ export function CajaManager({
       const res = await fetch("/api/vendor/cash-closing/open", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ opening_amount: handoverDone.amount }),
+        body: JSON.stringify({ opening_amount: handoverDone.amount, cashBoxId: selectedBox || undefined }),
       });
       const d = await res.json().catch(() => null);
       if (res.ok && d?.ok) {
@@ -538,16 +695,47 @@ export function CajaManager({
   const methods = sortedMethods(summary.byMethod);
   const ingresosTotal = movements.filter((m) => m.kind === "ingreso").reduce((s, m) => s + m.amount, 0);
   const retirosTotal = movements.filter((m) => m.kind === "retiro").reduce((s, m) => s + m.amount, 0);
+  const shiftCrossedMidnight = !!shift && arDayKey(shift.opened_at) !== arDayKey(new Date());
+  const shiftDays = shift
+    ? Math.max(1, Math.ceil((Date.now() - new Date(shift.opened_at).getTime()) / 86_400_000))
+    : 0;
 
   return (
     <div className="space-y-5">
       <div>
         <h2 className="font-display text-xl font-semibold">Caja</h2>
         <p className="text-xs text-muted-foreground mt-0.5">
-          {shift
-            ? `Turno abierto desde ${fmtDateTime(shift.opened_at)}`
-            : `Cobros desde ${fmtDateTime(summary.since)} (último cierre de caja)`}
+          {viewAll
+            ? `Consolidado · cobros desde ${fmtDateTime(summary.since)}`
+            : shift
+              ? `Turno abierto desde ${fmtDateTime(shift.opened_at)}${shift.cash_box_name ? ` · ${shift.cash_box_name}` : ""}`
+              : `Cobros desde ${fmtDateTime(summary.since)} (último cierre de caja)`}
         </p>
+        {boxes.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 mt-2">
+            {boxes.map((b) => {
+              const active = !viewAll && (selectedBox || null) === (b.id || null);
+              return (
+                <button
+                  key={b.id || "default"}
+                  type="button"
+                  onClick={() => selectBox(b.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium ${active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/80"}`}
+                >
+                  {b.name}
+                  {b.openShift && <span className="inline-block w-1.5 h-1.5 rounded-full bg-current" />}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setViewAll(true)}
+              className={`inline-flex items-center rounded-full px-3 py-1.5 text-xs font-medium ${viewAll ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/80"}`}
+            >
+              Consolidado
+            </button>
+          </div>
+        )}
       </div>
 
       {msg && (
@@ -575,7 +763,7 @@ export function CajaManager({
         </div>
       )}
 
-      {shift ? (
+      {viewAll ? null : shift ? (
         <div className="border border-primary/30 rounded-xl p-4 bg-card space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-medium text-sm">Turno abierto</h3>
@@ -597,6 +785,14 @@ export function CajaManager({
               <dd className="font-medium tabular-nums">{money(shift.opening_amount)}</dd>
             </div>
           </dl>
+          {shiftCrossedMidnight && (
+            <p className="text-xs rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-800">
+              ⚠️ Este turno arrancó {shiftDays > 1 ? `hace ${shiftDays} días` : "ayer"} ({fmtDateTime(shift.opened_at)}): la plata
+              de días anteriores sigue en este cajón y podés verla discriminada por día acá
+              abajo. Conviene cerrar el día antes de seguir; si preferís, podés cerrar después
+              igual — el período queda registrado.
+            </p>
+          )}
           <div className="rounded-xl bg-primary/5 border border-primary/20 px-4 py-3 text-center">
             <p className="text-[11px] text-muted-foreground uppercase tracking-wide">Efectivo esperado en cajón</p>
             <p className="font-display text-3xl font-bold tabular-nums">{money(disponible)}</p>
@@ -613,6 +809,16 @@ export function CajaManager({
               🔒 Cerrar caja
             </Button>
           </div>
+          {boxes.length > 1 && (
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              onClick={() => { setTransferTo(""); setTransferAmount(""); setTransferReason(""); setShowTransfer(true); }}
+            >
+              ⇄ Traspasar efectivo a otra caja
+            </Button>
+          )}
         </div>
       ) : (
         <div className="border border-border rounded-xl p-4 bg-card space-y-3">
@@ -665,9 +871,66 @@ export function CajaManager({
         />
       </div>
 
+      {boxes.some((b) => b.id) && (
+        <div className="border border-border rounded-xl p-4 bg-card space-y-3">
+          <div>
+            <h3 className="font-medium text-sm">Cajas (puestos de cobro)</h3>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Cada caja abre su turno, arquea y cierra su Z. Máximo 5 activas.
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            {boxes.map((b) => (
+              <div key={b.id || "default"} className="flex items-center justify-between gap-2 text-sm">
+                <span className="min-w-0 truncate">
+                  <span className="font-medium">{b.name}</span>
+                  {b.isDefault && <span className="text-[11px] text-muted-foreground"> · principal</span>}
+                  <span className="text-[11px] text-muted-foreground"> · {b.openShift ? "abierta" : "cerrada"}</span>
+                </span>
+                <span className="flex items-center gap-1.5 flex-shrink-0">
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-primary underline"
+                    onClick={() => {
+                      const next = window.prompt("Nombre de la caja", b.name)?.trim();
+                      if (next && next !== b.name) void handlePatchBox(b.id || "", { name: next.slice(0, 40) });
+                    }}
+                  >
+                    Renombrar
+                  </button>
+                  {!b.isDefault && (
+                    <button
+                      type="button"
+                      className="text-xs font-medium text-primary underline"
+                      onClick={() => void handlePatchBox(b.id || "", { active: !b.active })}
+                    >
+                      {b.active ? "Desactivar" : "Activar"}
+                    </button>
+                  )}
+                </span>
+              </div>
+            ))}
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={newBoxName}
+              onChange={(e) => setNewBoxName(e.target.value)}
+              placeholder="Nueva caja (ej: Barra)"
+              aria-label="Nueva caja"
+              maxLength={40}
+              className="flex-1 min-w-0 h-9 rounded-md border border-input bg-background px-2.5 text-sm"
+            />
+            <Button type="button" size="sm" variant="outline" onClick={handleCreateBox} disabled={creatingBox}>
+              {creatingBox ? "Creando..." : "+ Caja"}
+            </Button>
+          </div>
+        </div>
+      )}
+
       <div className="border border-border rounded-xl p-4 bg-card">
         <div className="flex items-center justify-between mb-3">
-          <h3 className="font-medium text-sm">{shift ? "Ventas del turno" : "Cierre actual"}</h3>
+          <h3 className="font-medium text-sm">{viewAll ? "Consolidado" : shift ? "Ventas del turno" : "Cierre actual"}</h3>
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground">{summary.ordersCount} cobros</span>
             <button
@@ -707,6 +970,31 @@ export function CajaManager({
              </div>
            </div>
          )}
+        {/* Desglose por día del período (turno que cruzó la medianoche): la
+            plata de ayer y de hoy, discriminada, sin cerrar nada. */}
+        {Array.isArray(summary.byDay) && summary.byDay.length > 1 && (
+          <div className="rounded-xl border border-border bg-muted/40 px-4 py-3 mb-3 space-y-1">
+            <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Cobrado por día</p>
+            {summary.byDay.map((d) => (
+              <div key={d.day} className="flex justify-between text-sm">
+                <span className="text-muted-foreground tabular-nums">
+                  {d.day.slice(8)}/{d.day.slice(5, 7)}
+                  {d.day === arDayKey(new Date()) ? " · hoy" : ""}
+                </span>
+                <span className="tabular-nums">
+                  <span className="font-medium">{money(d.net)}</span>
+                  <span className="text-[11px] text-muted-foreground"> · efectivo {money(d.cash)}</span>
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+        {(summary.refundsTotal || 0) > 0 && (
+          <div className="flex justify-between text-sm mb-2">
+            <span className="text-muted-foreground">↩️ Reembolsos del período (ya restados del cobrado)</span>
+            <span className="tabular-nums font-medium text-red-600">-{money(summary.refundsTotal)}</span>
+          </div>
+        )}
         {methods.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             {shift ? "Sin cobros desde la apertura." : "Sin cobros desde el último cierre."}
@@ -801,6 +1089,8 @@ export function CajaManager({
         )}
       </div>
 
+      {!viewAll && (
+        <>
       <div className="border border-border rounded-xl p-4 bg-card">
         <h3 className="font-medium text-sm mb-3">Egresos del turno</h3>
         <div className="space-y-2 text-sm">
@@ -827,6 +1117,8 @@ export function CajaManager({
         <p className="font-display text-2xl font-bold tabular-nums">{money(summary.netTotal - (retirosTotal + (summary.egresosGastos || 0)))}</p>
         <p className="text-[10px] text-muted-foreground mt-0.5">ventas (todos los medios) - egresos</p>
       </div>
+        </>
+      )}
 
       {shift && movements.length > 0 && (
         <div className="border border-border rounded-xl p-4 bg-card">
@@ -1009,6 +1301,8 @@ export function CajaManager({
                         <p className="font-medium">{fmtDateTime(c.closed_at)}</p>
                         <p className="text-xs text-muted-foreground">
                           Desde {fmtDateTime(c.since)} · {c.orders_count} pedidos
+                          {c.cash_box_name ? ` · ${c.cash_box_name}` : ""}
+                          {c.period_days != null && c.period_days > 1 ? ` · abarca ${c.period_days} días` : ""}
                         </p>
                         {c.opened_at != null && (
                           <p className="text-xs text-muted-foreground">
@@ -1101,6 +1395,65 @@ export function CajaManager({
           </div>
         )}
       </div>
+
+      {showTransfer && (
+        <div className="fixed inset-0 z-[70] bg-black/50 flex items-end sm:items-center justify-center sm:p-4" onClick={() => !transferSaving && setShowTransfer(false)}>
+          <div className="bg-card rounded-t-2xl sm:rounded-2xl p-5 w-full max-w-sm space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div>
+              <h3 className="font-display text-lg font-semibold">Traspasar efectivo</h3>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Desde {shift?.cash_box_name || "esta caja"} (disponible {money(disponible)}) a otra caja abierta.
+              </p>
+            </div>
+            <select
+              value={transferTo}
+              onChange={(e) => setTransferTo(e.target.value)}
+              aria-label="Caja destino"
+              className="w-full h-10 rounded-md border border-input bg-background px-2 text-sm"
+            >
+              <option value="">Elegí la caja destino</option>
+              {boxes
+                .filter((b) => b.id && b.id !== (shift?.cash_box_id || selectedBox))
+                .map((b) => (
+                  <option key={b.id} value={b.id || ""}>
+                    {b.name}{b.openShift ? "" : " (turno cerrado)"}
+                  </option>
+                ))}
+            </select>
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-muted-foreground">$</span>
+              <input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="0.01"
+                value={transferAmount}
+                onChange={(e) => setTransferAmount(e.target.value)}
+                placeholder="Monto a traspasar"
+                aria-label="Monto del traspaso"
+                className="flex-1 min-w-0 h-10 rounded-md border border-input bg-background px-3 text-sm"
+              />
+            </div>
+            <input
+              type="text"
+              value={transferReason}
+              onChange={(e) => setTransferReason(e.target.value)}
+              placeholder="Motivo (ej: cambio a Mesas)"
+              aria-label="Motivo del traspaso"
+              maxLength={140}
+              className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <Button type="button" variant="outline" onClick={() => setShowTransfer(false)} disabled={transferSaving}>
+                Cancelar
+              </Button>
+              <Button type="button" onClick={handleTransfer} disabled={transferSaving}>
+                {transferSaving ? "Guardando..." : "Traspasar"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showSnapshot && (
         <div className="fixed inset-0 z-[70] bg-black/50 flex items-end sm:items-center justify-center sm:p-4" onClick={() => setShowSnapshot(false)}>
@@ -1249,6 +1602,8 @@ export function CajaManager({
                 <h3 className="font-display text-lg font-semibold">Cerrar caja</h3>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   Período: {fmtDateTime(shift.opened_at)} → ahora
+                  {shift.cash_box_name ? ` · ${shift.cash_box_name}` : ""}
+                  {shiftDays > 1 ? ` · abarca ${shiftDays} días` : ""}
                   {shift.opened_by_name ? ` · abierta por ${shift.opened_by_name}` : ""}
                 </p>
               </div>
@@ -1344,6 +1699,36 @@ export function CajaManager({
                       aria-label="Conteo físico de efectivo"
                       className="flex-1 min-w-0 h-10 rounded-md border border-input bg-background px-3 text-sm"
                     />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 mb-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs text-muted-foreground flex-shrink-0">Transf.</span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="0.01"
+                        value={declaredTransfer}
+                        onChange={(e) => setDeclaredTransfer(e.target.value)}
+                        placeholder="Contado (opc.)"
+                        aria-label="Declarado en transferencia"
+                        className="flex-1 min-w-0 h-9 rounded-md border border-input bg-background px-2 text-sm"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs text-muted-foreground flex-shrink-0">Tarjeta</span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="0.01"
+                        value={declaredCard}
+                        onChange={(e) => setDeclaredCard(e.target.value)}
+                        placeholder="Contado (opc.)"
+                        aria-label="Declarado en tarjeta"
+                        className="flex-1 min-w-0 h-9 rounded-md border border-input bg-background px-2 text-sm"
+                      />
+                    </div>
                   </div>
                   {difference != null && (
                     <p className={`text-sm font-semibold ${difference === 0 ? "text-green-600" : "text-red-600"}`}>

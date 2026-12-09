@@ -1,11 +1,13 @@
 import { gateRequest, gateError } from "@/lib/subscription-gate";
-import { queryOne, withTransaction } from "@/lib/db";
+import { queryMany, queryOne, withTransaction } from "@/lib/db";
 import {
   computeCashClosing,
   computeShiftSummary,
   getOpenShift,
   lastClosingSince,
 } from "@/lib/cash-closing";
+import { listCashBoxes, resolveRequestedCashBox } from "@/lib/cash-boxes-server";
+import { CASH_METHOD_LABELS } from "@/lib/cash-methods";
 import { NextResponse } from "next/server";
 
 export async function GET(request: Request) {
@@ -18,25 +20,45 @@ export async function GET(request: Request) {
     );
   }
 
-  const since = await lastClosingSince(gate.vendor.id);
-  const summary = await computeCashClosing(gate.vendor.id, since);
-  // Turno abierto (si hay): movimientos + efectivo disponible ahora.
-  // Aditivo: sin turno (o sin migración aplicada) va null/[] y la caja
-  // funciona en modo legacy como antes.
-  const shift = await getOpenShift(gate.vendor.id);
-  // Switch "exigir caja abierta para cobrar" (tolerante a migración sin
-  // aplicar: la columna puede no existir y resuelve false).
+  // Caja pedida (?cashBoxId=) o "all" = consolidado. Sin param: la caja
+  // default del dispositivo resuelve en la pill; acá default = Principal.
+  const url = new URL(request.url);
+  const boxParam = url.searchParams.get("cashBoxId");
+  const consolidated = boxParam === "all";
+  const selectedBox = consolidated ? null : await resolveRequestedCashBox(gate.vendor.id, boxParam);
+  const boxId = consolidated ? null : selectedBox?.id ?? null;
+  const since = await lastClosingSince(gate.vendor.id, boxId);
+  const summary = await computeCashClosing(gate.vendor.id, since, { cashBoxId: boxId });
+  const shift = consolidated ? null : await getOpenShift(gate.vendor.id, boxId);
   const requireOpenShift =
     (gate.vendor as Record<string, unknown>)?.require_open_shift === true;
-  if (!shift)
-    return NextResponse.json({ summary, shift: null, movements: [], disponible: null, requireOpenShift });
+  // Cajas con turno abierto (liviano: sin disponible por caja; eso va en
+  // /api/vendor/cash-boxes). La pill y la Caja los usan para el selector.
+  let boxes: Awaited<ReturnType<typeof listCashBoxes>> & { openShift: Awaited<ReturnType<typeof getOpenShift>> }[] = [];
+  try {
+    const rawBoxes = await listCashBoxes(gate.vendor.id);
+    boxes = [];
+    for (const b of rawBoxes) {
+      const openShift = b.id ? await getOpenShift(gate.vendor.id, b.id) : await getOpenShift(gate.vendor.id);
+      boxes.push({ ...b, openShift });
+    }
+  } catch {
+    boxes = [];
+  }
+  const base = {
+    summary,
+    boxes,
+    selectedCashBoxId: boxId,
+    consolidated,
+    requireOpenShift,
+  };
+  if (!shift) return NextResponse.json({ ...base, shift: null, movements: [], disponible: null });
   const shiftSummary = await computeShiftSummary(gate.vendor.id, shift);
   return NextResponse.json({
-    summary,
+    ...base,
     shift,
     movements: shiftSummary.movements,
     disponible: shiftSummary.expectedCash,
-    requireOpenShift,
   });
 }
 
@@ -51,7 +73,18 @@ export async function POST(request: Request) {
   }
 
   const body = await request.json().catch(() => ({}));
-  const cashDeclaredRaw = body?.cashDeclared;
+  // Declarado por medio (Fase 6): efectivo sigue siendo obligatorio a efectos
+  // del arqueo; el resto de medios es opcional pero queda guardado.
+  const declaredByMethod: Record<string, number> = {};
+  if (body?.declaredByMethod && typeof body.declaredByMethod === "object") {
+    for (const [k, v] of Object.entries(body.declaredByMethod as Record<string, unknown>)) {
+      if (!(k in CASH_METHOD_LABELS)) continue;
+      const n = Math.round((Number(v) || 0) * 100) / 100;
+      if (Number.isFinite(n) && n >= 0) declaredByMethod[k] = n;
+    }
+  }
+  const cashDeclaredRaw =
+    body?.cashDeclared ?? (declaredByMethod.efectivo != null ? declaredByMethod.efectivo : undefined);
   // El conteo físico es obligatorio para cerrar (el cierre congela el
   // período y no se puede rectificar después: el pre-cierre existe para eso).
   if (cashDeclaredRaw == null || !(Number(cashDeclaredRaw) >= 0)) {
@@ -60,11 +93,15 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
-  const since = await lastClosingSince(gate.vendor.id);
-  const summary = await computeCashClosing(gate.vendor.id, since);
-  // Si hay turno abierto, el cierre lo liquida: el esperado incluye fondo
-  // inicial + ventas en efectivo + movimientos manuales.
-  const shift = await getOpenShift(gate.vendor.id);
+  if (declaredByMethod.efectivo == null) declaredByMethod.efectivo = Math.round(Number(cashDeclaredRaw) * 100) / 100;
+  const selectedBox = await resolveRequestedCashBox(
+    gate.vendor.id,
+    typeof body?.cashBoxId === "string" ? body.cashBoxId : typeof body?.cash_box_id === "string" ? body.cash_box_id : null
+  );
+  const since = await lastClosingSince(gate.vendor.id, selectedBox.id);
+  const summary = await computeCashClosing(gate.vendor.id, since, { cashBoxId: selectedBox.id });
+  // Si hay turno abierto de ESTA caja, el cierre lo liquida.
+  const shift = await getOpenShift(gate.vendor.id, selectedBox.id);
   const shiftSummary = shift ? await computeShiftSummary(gate.vendor.id, shift) : null;
   const expectedCash = shiftSummary ? shiftSummary.expectedCash : null;
 
@@ -125,61 +162,53 @@ export async function POST(request: Request) {
   // el cierre queda sin created_by en vez de romper el FK.
   const userId = gate.previewSession ? null : gate.user.id;
 
+  // Columnas opcionales según migraciones aplicadas (turnos, multi-caja,
+  // declarado por medio): se arma el INSERT dinámicamente y sin migración
+  // el cierre sale legacy igual que siempre.
+  const closingCols = await queryMany<{ column_name: string }>(
+    `SELECT column_name FROM information_schema.columns
+      WHERE table_name = 'cash_closings'
+        AND column_name IN ('shift_id','opening_amount','movements','expected_cash','by_account','cash_box_id','cash_box_name','declared_by_method')`
+  ).catch(() => []);
+  const closingColSet = new Set((closingCols || []).map((r) => r.column_name));
+
   const closing = await withTransaction(async (tx) => {
-    let row;
-    try {
-      row = await tx.queryOne<{ id: string; closed_at: string }>(
-        `INSERT INTO cash_closings
-          (vendor_id, closed_at, since, orders_count, gross_total, discounts_total, net_total, by_method, by_account, cash_declared, cash_difference, notes, created_by,
-           shift_id, opening_amount, movements, expected_cash)
-         VALUES ($1, now(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-         RETURNING id, closed_at`,
-        [
-          gate.vendor.id,
-          since,
-          summary.ordersCount,
-          summary.grossTotal,
-          summary.discountsTotal,
-          summary.netTotal,
-          JSON.stringify(summary.byMethod),
-          JSON.stringify(summary.transferByAccount ?? []),
-          cashDeclared,
-          cashDifference,
-          notes,
-          userId,
-          shift?.id ?? null,
-          shift ? shift.opening_amount : null,
-           JSON.stringify({
-             ingresos: shiftSummary?.ingresosTotal ?? 0,
-             retiros: shiftSummary?.retirosTotal ?? 0,
-             gastos: shiftSummary?.egresosGastos ?? 0,
-           }),
-          expectedCash,
-        ]
-      );
-    } catch {
-      // Migración de turnos sin aplicar: cierre legacy sin columnas nuevas.
-      row = await tx.queryOne<{ id: string; closed_at: string }>(
-        `INSERT INTO cash_closings
-          (vendor_id, closed_at, since, orders_count, gross_total, discounts_total, net_total, by_method, cash_declared, cash_difference, notes, created_by)
-         VALUES ($1, now(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-         RETURNING id, closed_at`,
-        [
-          gate.vendor.id,
-          since,
-          summary.ordersCount,
-          summary.grossTotal,
-          summary.discountsTotal,
-          summary.netTotal,
-          JSON.stringify(summary.byMethod),
-          JSON.stringify(summary.transferByAccount ?? []),
-          cashDeclared,
-          cashDifference,
-          notes,
-          userId,
-        ]
-      );
+    const entries: Array<[string, unknown]> = [
+      ["closed_at", new Date().toISOString()],
+      ["vendor_id", gate.vendor.id],
+      ["since", since],
+      ["orders_count", summary.ordersCount],
+      ["gross_total", summary.grossTotal],
+      ["discounts_total", summary.discountsTotal],
+      ["net_total", summary.netTotal],
+      ["by_method", JSON.stringify(summary.byMethod)],
+      ["cash_declared", cashDeclared],
+      ["cash_difference", cashDifference],
+      ["notes", notes],
+      ["created_by", userId],
+    ];
+    if (closingColSet.has("by_account")) entries.push(["by_account", JSON.stringify(summary.transferByAccount ?? [])]);
+    if (closingColSet.has("shift_id")) entries.push(["shift_id", shift?.id ?? null]);
+    if (closingColSet.has("opening_amount")) entries.push(["opening_amount", shift ? shift.opening_amount : null]);
+    if (closingColSet.has("movements")) {
+      entries.push(["movements", JSON.stringify({
+        ingresos: shiftSummary?.ingresosTotal ?? 0,
+        retiros: shiftSummary?.retirosTotal ?? 0,
+        gastos: shiftSummary?.egresosGastos ?? 0,
+        transferencias_in: shiftSummary?.transferInTotal ?? 0,
+        transferencias_out: shiftSummary?.transferOutTotal ?? 0,
+      })]);
     }
+    if (closingColSet.has("expected_cash")) entries.push(["expected_cash", expectedCash]);
+    if (closingColSet.has("cash_box_id")) entries.push(["cash_box_id", selectedBox.id]);
+    if (closingColSet.has("cash_box_name")) entries.push(["cash_box_name", selectedBox.name]);
+    if (closingColSet.has("declared_by_method")) entries.push(["declared_by_method", JSON.stringify(declaredByMethod)]);
+    const cols = entries.map(([c]) => c);
+    const placeholders = entries.map((_, i) => `$${i + 1}`).join(", ");
+    const row = await tx.queryOne<{ id: string; closed_at: string }>(
+      `INSERT INTO cash_closings (${cols.join(", ")}) VALUES (${placeholders}) RETURNING id, closed_at`,
+      entries.map(([, v]) => v)
+    );
     if (shift && row) {
       try {
         await tx.queryVoid(
@@ -202,7 +231,9 @@ export async function POST(request: Request) {
   return NextResponse.json({
     ok: true,
     closing,
+    cashBox: selectedBox,
+    declaredByMethod,
     handed_to: handedToProfile || handedToName ? true : false,
-    summary: { ...summary, cashDeclared, cashDifference, expectedCash },
+    summary: { ...summary, cashDeclared, cashDifference, expectedCash, declaredByMethod },
   });
 }

@@ -97,9 +97,11 @@ type Props = {
   onPacked?: (order: Order) => void;
   /** El padre refresca lista + orden seleccionada tras asignar/soltar repartidor. */
   onAssigned?: (order: Order) => void;
+  /** El padre refresca la lista tras registrar un reembolso. */
+  onRefunded?: () => void;
 };
 
-export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onClose, onAction, onModify, onConfirmWeight, offers = [], canPrint = true, transfer, blockUnpaid = false, onMarkPaid, isRetail = false, onApartadoChanged, onPacked, onAssigned }: Props) {
+export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onClose, onAction, onModify, onConfirmWeight, offers = [], canPrint = true, transfer, blockUnpaid = false, onMarkPaid, isRetail = false, onApartadoChanged, onPacked, onAssigned, onRefunded }: Props) {
   const [editing, setEditing] = useState(false);
   const [editItems, setEditItems] = useState<OrderItem[]>([]);
   // Pesables (modo confirmar): edición de kg reales + confirmación.
@@ -114,6 +116,16 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
   const [payLink, setPayLink] = useState<string | null>(null);
   const [payLinkBusy, setPayLinkBusy] = useState(false);
   const [payLinkError, setPayLinkError] = useState("");
+  // Reembolso (Fase 7): devolución de plata de una venta ya cobrada.
+  const [showRefund, setShowRefund] = useState(false);
+  const [refundAmount, setRefundAmount] = useState("");
+  const [refundReason, setRefundReason] = useState("");
+  const [refundRestock, setRefundRestock] = useState(false);
+  const [refundBusy, setRefundBusy] = useState(false);
+  const [refundMsg, setRefundMsg] = useState("");
+  const [refundsList, setRefundsList] = useState<any[]>([]);
+  const [refundBoxes, setRefundBoxes] = useState<any[]>([]);
+  const [refundBoxId, setRefundBoxId] = useState<string | null>(null);
   // "📲 Enviar pedido pesado por WhatsApp" (todos los métodos).
   const [weighedBusy, setWeighedBusy] = useState(false);
   const [weighedMsg, setWeighedMsg] = useState("");
@@ -161,6 +173,71 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
     const p = (offers || []).find((o) => o.id === (i as OrderItem).product_id);
     return isGiftProductRow(p ? { sku: (p as any).sku, category: (p as any).category } : null);
   });
+  const refundablePaid = (order as any)?.paid_at != null || order.payment_status === "paid";
+  const refundedTotal = refundsList.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+  const refundRemaining = Math.max(0, Math.round(((Number(order.total) || 0) - refundedTotal) * 100) / 100);
+  const canRefund = refundablePaid && order.status !== "cancelled" && (order as any)?.is_preview !== true && refundRemaining > 0;
+  useEffect(() => {
+    if (!refundablePaid) {
+      setRefundsList([]);
+      return;
+    }
+    fetch(`/api/vendor/orders/${encodeURIComponent(order.id)}/refund`)
+      .then((r) => r.json())
+      .then((d) => setRefundsList(Array.isArray(d.refunds) ? d.refunds : []))
+      .catch(() => {});
+    fetch("/api/vendor/cash-boxes")
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d.boxes)) {
+          setRefundBoxes(d.boxes);
+          setRefundBoxId((prev) => prev || d.boxes.find((b: any) => b.isDefault)?.id || d.boxes[0]?.id || null);
+        }
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order.id]);
+  async function handleRefund() {
+    const amount = Math.round((Number(refundAmount) || 0) * 100) / 100;
+    if (!(amount > 0)) {
+      setRefundMsg("Indicá un monto mayor a 0.");
+      return;
+    }
+    if (!refundReason.trim()) {
+      setRefundMsg("Indicá el motivo de la devolución.");
+      return;
+    }
+    setRefundBusy(true);
+    setRefundMsg("");
+    try {
+      const res = await fetch(`/api/vendor/orders/${encodeURIComponent(order.id)}/refund`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount,
+          reason: refundReason.trim(),
+          restock: refundRestock,
+          ...(refundBoxId ? { cashBoxId: refundBoxId } : {}),
+        }),
+      });
+      const d = await res.json().catch(() => null);
+      if (res.ok && d?.ok) {
+        setRefundMsg(`Devolución registrada: $${amount.toLocaleString("es-AR")}.`);
+        setRefundAmount("");
+        setRefundReason("");
+        setShowRefund(false);
+        const r2 = await fetch(`/api/vendor/orders/${encodeURIComponent(order.id)}/refund`).then((r) => r.json()).catch(() => null);
+        if (r2 && Array.isArray(r2.refunds)) setRefundsList(r2.refunds);
+        onRefunded?.();
+      } else {
+        setRefundMsg(d?.error || "No se pudo registrar la devolución.");
+      }
+    } catch {
+      setRefundMsg("No se pudo registrar la devolución. Revisá tu conexión.");
+    } finally {
+      setRefundBusy(false);
+    }
+  }
   useEffect(() => {
     if (!hasGiftItems) {
       setIssued([]);
@@ -1382,6 +1459,83 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
                 <div className="flex items-center justify-between text-xs text-muted-foreground">
                   <span>🏷️ Manual</span>
                   <span>−${Number((order as any).manual_discount).toLocaleString("es-AR")}</span>
+                </div>
+              )}
+              {refundsList.length > 0 && (
+                <div className="space-y-0.5">
+                  {refundsList.map((r: any) => (
+                    <div key={r.id} className="flex items-center justify-between text-xs text-red-600">
+                      <span>↩️ Devolución{r.reason ? ` · ${r.reason}` : ""}</span>
+                      <span>−${Number(r.amount || 0).toLocaleString("es-AR")}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {canRefund && !editing && (
+                <div className="pt-1">
+                  {!showRefund ? (
+                    <button
+                      type="button"
+                      className="text-xs font-medium text-red-600 underline"
+                      onClick={() => { setShowRefund(true); setRefundAmount(String(refundRemaining)); }}
+                    >
+                      ↩️ Devolver plata (quedan ${refundRemaining.toLocaleString("es-AR")})
+                    </button>
+                  ) : (
+                    <div className="space-y-2 rounded-lg border border-border p-2.5">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-muted-foreground">$</span>
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          min="0"
+                          step="0.01"
+                          value={refundAmount}
+                          onChange={(e) => setRefundAmount(e.target.value)}
+                          aria-label="Monto a devolver"
+                          className="flex-1 min-w-0 h-9 rounded-md border border-input bg-background px-2 text-sm"
+                        />
+                      </div>
+                      {refundBoxes.length > 1 && (
+                        <select
+                          value={refundBoxId || ""}
+                          onChange={(e) => setRefundBoxId(e.target.value || null)}
+                          aria-label="Caja desde la que sale la devolución"
+                          className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm"
+                        >
+                          {refundBoxes.map((b: any) => (
+                            <option key={b.id || "default"} value={b.id || ""}>{b.name}</option>
+                          ))}
+                        </select>
+                      )}
+                      <input
+                        type="text"
+                        value={refundReason}
+                        onChange={(e) => setRefundReason(e.target.value)}
+                        placeholder="Motivo (ej: producto en mal estado)"
+                        aria-label="Motivo de la devolución"
+                        maxLength={280}
+                        className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm"
+                      />
+                      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <input
+                          type="checkbox"
+                          checked={refundRestock}
+                          onChange={(e) => setRefundRestock(e.target.checked)}
+                        />
+                        Reponer los ítems al stock
+                      </label>
+                      {refundMsg && <p className="text-xs text-red-600">{refundMsg}</p>}
+                      <div className="grid grid-cols-2 gap-2">
+                        <Button type="button" variant="outline" size="sm" onClick={() => setShowRefund(false)} disabled={refundBusy}>
+                          Cancelar
+                        </Button>
+                        <Button type="button" size="sm" onClick={handleRefund} disabled={refundBusy}>
+                          {refundBusy ? "Guardando..." : "Confirmar devolución"}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

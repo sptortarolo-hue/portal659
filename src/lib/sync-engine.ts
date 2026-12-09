@@ -139,6 +139,7 @@ async function processAction(
         // contra el saldo real de la mesa).
         payments: p.payments,
         bankAccountId: p.bankAccountId,
+        cashBoxId: p.cashBoxId,
       });
       if (r.status === 401) return { done: false, auth: true };
       // Faltan consumiciones por sincronizar: se reintenta más tarde (las
@@ -162,7 +163,7 @@ async function processAction(
           ? { status: p.status, ...(p.cancel_reason ? { cancel_reason: p.cancel_reason } : {}) }
           : a.type === "order_cancel"
             ? { status: "cancelled" }
-            : { payment_status: "paid" };
+            : { payment_status: "paid", ...(p.cashBoxId ? { cashBoxId: p.cashBoxId } : {}) };
       const r = await patchJSON(`/api/vendor/orders/${orderId}`, body);
       if (r.status === 401) return { done: false, auth: true };
       // Reintento ya aplicado (Fase 0 same-state) u OK normal.

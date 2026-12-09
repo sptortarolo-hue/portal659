@@ -29,7 +29,9 @@ export function CashShiftPill({
   onNavigate: (tab: "caja") => void;
   onRequestClose: () => void;
 }) {
-  const { shift, disponible, loading, refresh, recordMovement } = useCashShift(visible);
+  const { shift, disponible, loading, refresh, recordMovement, boxes, cashBoxId, setCashBoxId } = useCashShift(visible);
+  const multiBox = boxes.length > 1;
+  const activeBox = boxes.find((b) => b.id === (cashBoxId ?? shift?.cash_box_id)) || boxes[0] || null;
   const [openOpen, setOpenOpen] = useState(false);
   const [openingAmount, setOpeningAmount] = useState("");
   const [opening, setOpening] = useState(false);
@@ -92,7 +94,7 @@ export function CashShiftPill({
       const res = await fetch("/api/vendor/cash-closing/open", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ opening_amount: amount }),
+        body: JSON.stringify({ opening_amount: amount, cashBoxId: cashBoxId || undefined }),
       });
       const d = await res.json().catch(() => null);
       if (res.ok && d?.ok) {
@@ -127,12 +129,28 @@ export function CashShiftPill({
           title="Abrir caja con fondo inicial"
           className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted transition-colors flex-shrink-0"
         >
-          🔓 Abrir caja
+          🔓 Abrir caja{multiBox && activeBox ? ` · ${activeBox.name}` : ""}
         </button>
         {openOpen && createPortal(
           <div className="fixed inset-0 z-[70] bg-black/50 flex items-center justify-center p-4" onClick={() => !opening && setOpenOpen(false)}>
             <div className="bg-card rounded-2xl p-5 w-full max-w-xs space-y-3" onClick={(e) => e.stopPropagation()}>
-              <h3 className="font-display text-base font-semibold">Abrir caja</h3>
+              <h3 className="font-display text-base font-semibold">
+                Abrir caja{multiBox && activeBox ? ` · ${activeBox.name}` : ""}
+              </h3>
+              {multiBox && (
+                <select
+                  value={cashBoxId || ""}
+                  onChange={(e) => setCashBoxId(e.target.value || null)}
+                  aria-label="Caja a abrir"
+                  className="w-full h-10 rounded-md border border-input bg-background px-2 text-sm"
+                >
+                  {boxes.map((b) => (
+                    <option key={b.id || "default"} value={b.id || ""}>
+                      {b.name}{b.openShift ? " (abierta)" : ""}
+                    </option>
+                  ))}
+                </select>
+              )}
               <div className="flex items-center gap-2">
                 <span className="text-sm text-muted-foreground">$</span>
                 <input
@@ -173,6 +191,7 @@ export function CashShiftPill({
         className="inline-flex items-center gap-1.5 rounded-lg border border-green-300 bg-green-50 px-2.5 py-1.5 text-xs font-bold text-green-700 hover:bg-green-100 transition-colors"
       >
         <span className="inline-block w-1.5 h-1.5 rounded-full bg-current" />
+        {multiBox && shift.cash_box_name && <span className="font-medium">{shift.cash_box_name} ·</span>}
         <span className="tabular-nums">{money(disponible)}</span>
       </button>
       {/* Mini-modal centrado vía portal (no popover absolute: la fila mobile
@@ -236,6 +255,28 @@ export function CashShiftPill({
               </>
             ) : (
               <>
+                {multiBox && (
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Caja de este dispositivo</p>
+                    {boxes.map((b) => (
+                      <button
+                        key={b.id || "default"}
+                        type="button"
+                        onClick={() => { setCashBoxId(b.id); }}
+                        className={`w-full flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-sm ${
+                          (cashBoxId || shift.cash_box_id) === b.id
+                            ? "border-primary bg-primary/10 font-medium"
+                            : "border-border hover:bg-muted"
+                        }`}
+                      >
+                        <span>{b.name}</span>
+                        <span className="text-[11px] text-muted-foreground">
+                          {b.openShift ? "Abierta" : "Cerrada"}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <p className="text-sm font-semibold">Turno abierto</p>
                 <p className="text-xs text-muted-foreground">
                   Desde {fmtTime(shift.opened_at)}

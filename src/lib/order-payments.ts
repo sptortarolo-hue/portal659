@@ -133,6 +133,8 @@ export async function hasOrderPaymentsTable(q: Querier = POOL): Promise<boolean>
 
 export type InsertPaymentsOpts = {
   vendorId: string;
+  /** Caja física del cobro (multi-caja). NULL = sin caja (solo consolidado). */
+  cashBoxId?: string | null;
   /** Pedido portador (mostrador / cierre de mesa). NULL en parciales. */
   orderId?: string | null;
   /** Mesa (cobro parcial y cierre): permite limpiar/consultar por mesa. */
@@ -198,6 +200,7 @@ export async function insertOrderPayments(tx: Tx, opts: InsertPaymentsOpts): Pro
   // Si la migración de multi-cuenta se aplicó, persistimos la cuenta destino
   // (solo transferencia). hasColumn nunca lanza: seguro dentro de la tx.
   const hasBankCol = await hasColumn(tx, "order_payments", "bank_account_id");
+  const hasBoxCol = await hasColumn(tx, "order_payments", "cash_box_id");
 
   for (const p of opts.payments) {
     const tendered =
@@ -234,6 +237,10 @@ export async function insertOrderPayments(tx: Tx, opts: InsertPaymentsOpts): Pro
     if (hasBankCol) {
       cols.push("bank_account_id");
       vals.push(bankAccountId);
+    }
+    if (hasBoxCol) {
+      cols.push("cash_box_id");
+      vals.push(opts.cashBoxId ?? null);
     }
     const placeholders = vals.map((_, i) => `$${i + 1}`).join(", ");
     await tx.query(

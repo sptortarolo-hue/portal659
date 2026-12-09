@@ -14,6 +14,7 @@ import {
   releaseSyncKey,
   storeSyncResult,
 } from "@/lib/sync-idempotency";
+import { resolveRequestedCashBox } from "@/lib/cash-boxes-server";
 import { NextResponse } from "next/server";
 
 const PAYMENT_METHODS = ["efectivo", "transferencia", "tarjeta", "mixto", "whatsapp"] as const;
@@ -44,8 +45,12 @@ export async function POST(request: Request) {
   // vendorId capturado: el narrowing del gate no entra a funciones anidadas.
   const vendorId = gate.vendor.id;
 
-  const body = await request.json();
+  const body = await request.json().catch(() => ({}));
   const { tableId, items, total, paymentMethod, notes } = body;
+  const cashBox = await resolveRequestedCashBox(
+    vendorId,
+    typeof body?.cashBoxId === "string" ? body.cashBoxId : typeof body?.cash_box_id === "string" ? body.cash_box_id : null
+  );
 
   if (!tableId) return NextResponse.json({ error: "Falta la mesa" }, { status: 400 });
   if (!items || !Array.isArray(items) || items.length === 0 || !total) {
@@ -241,6 +246,20 @@ export async function POST(request: Request) {
       hasManualCol = false;
     }
 
+    // Caja física (multi-caja, tolerante sin aplicar).
+    let hasCashBoxCol = false;
+    try {
+      const bc = await tx.queryOne<{ exists: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_name = 'orders' AND column_name = 'cash_box_id'
+         ) AS exists`
+      );
+      hasCashBoxCol = bc?.exists === true;
+    } catch {
+      hasCashBoxCol = false;
+    }
+
     // Acumular en la cuenta abierta de la mesa: si ya existe una orden "new"
     // (pedido de mesa sin cerrar), le sumamos ítems y total (una sola cuenta en
     // vez de un pedido suelto por cada "Agregar consumición").
@@ -289,6 +308,9 @@ export async function POST(request: Request) {
             ? [JSON.stringify(resolved.items), resolved.total, resolved.volumeDiscount, openOrder.id]
             : [JSON.stringify(resolved.items), resolved.total, openOrder.id]
       );
+      if (hasCashBoxCol && order) {
+        await tx.query(`UPDATE orders SET cash_box_id = $1 WHERE id = $2`, [cashBox.id, openOrder.id]);
+      }
       // La cuenta abierta conserva su occurred_at original (momento en que
       // se abrió la mesa); la consumición queda registrada en el sync log.
       if (clientKey && order) {
@@ -314,6 +336,7 @@ export async function POST(request: Request) {
       "table_id", "notes", "pickup_number", "is_preview",
       ...(hasVolumeCol ? ["volume_discount"] : []),
       ...(hasManualCol ? ["manual_discount", "manual_discount_kind", "manual_discount_reason", "manual_discount_value"] : []),
+      ...(hasCashBoxCol ? ["cash_box_id"] : []),
       ...syncCols,
     ];
     const vals: unknown[] = [
@@ -334,6 +357,7 @@ export async function POST(request: Request) {
       previewOrder,
       ...(hasVolumeCol ? [resolved.volumeDiscount] : []),
       ...(hasManualCol ? [resolved.manualDiscount, resolved.manualKind, resolved.manualReason, manualIn?.value ?? null] : []),
+      ...(hasCashBoxCol ? [cashBox.id] : []),
       ...(caps.ordersClientKey ? [clientKey] : []),
       ...(caps.ordersOccurredAt ? [occurredAt] : []),
     ];

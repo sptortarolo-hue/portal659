@@ -109,6 +109,7 @@ import { usePendingSyncCount } from "@/hooks/use-online-status";
 import { clearVendorData, ensurePersisted, getVendorSnapshot, saveVendorSnapshot } from "@/lib/offline-db";
 import { cashPctFromVendor, saveCatalogFromDashboardLoad, saveTablesFromDashboardLoad } from "@/lib/offline-snapshot";
 import { enqueueOrderPatch, isLocalOrderId } from "@/lib/offline-kitchen";
+import { getActiveCashBoxId } from "@/lib/cash-boxes";
 import { syncOutbox } from "@/lib/sync-engine";
 import { useToast } from "@/lib/toast";
 import { DeliveryBoard } from "@/components/vendor/delivery-board";
@@ -1105,7 +1106,7 @@ function VendorDashboardInner() {
     // Offline (F5): se encola el pago con optimista local.
     if (vendor?.id && (isLocalOrderId(orderId) || (typeof navigator !== "undefined" && !navigator.onLine))) {
       try {
-        await enqueueOrderPatch({ vendorId: vendor.id, orderId, kind: "mark_paid" });
+        await enqueueOrderPatch({ vendorId: vendor.id, orderId, kind: "mark_paid", cashBoxId: getActiveCashBoxId() });
       } catch {
         setMsg("Sin conexión: no se pudo encolar el pago");
         return;
@@ -1120,7 +1121,7 @@ function VendorDashboardInner() {
       const res = await fetch(`/api/vendor/orders/${orderId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ payment_status: "paid" }),
+        body: JSON.stringify({ payment_status: "paid", cashBoxId: getActiveCashBoxId() || undefined }),
       });
       const data = await res.json();
       if (data.error) {
@@ -2957,6 +2958,7 @@ function VendorDashboardInner() {
           }}
           blockUnpaid={!!vendor?.block_unpaid_orders}
           onMarkPaid={markOrderPaid}
+          onRefunded={() => { void loadOrdersOnly(); }}
           onApartadoChanged={(updated) => {
             setOrders((prev) => prev.map((o) => (o.id === updated.id ? { ...o, ...updated } : o)));
             setSelectedOrder((prev) => (prev && prev.id === updated.id ? { ...prev, ...updated } as Order : prev));

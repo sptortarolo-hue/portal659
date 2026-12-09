@@ -45,6 +45,8 @@ type Closing = {
   adjusted_net_total?: number;
   adjusted_expected_cash?: number;
   adjusted_cash_difference?: number | null;
+  cash_box_name?: string | null;
+  period_days?: number | null;
 };
 
 const METHOD_ORDER = ["efectivo", "transferencia", "tarjeta", "mixto", "whatsapp", "mercadopago"];
@@ -153,6 +155,9 @@ export default function CierrePrintPage() {
         <div className="grid grid-cols-2 gap-2 text-sm mb-4">
           <p><span className="font-bold">Desde:</span> {fmt(c.since)}</p>
           <p><span className="font-bold">Hasta:</span> {fmt(c.closed_at)}</p>
+          {c.cash_box_name && (
+            <p><span className="font-bold">Caja:</span> {c.cash_box_name}{c.period_days != null && c.period_days > 1 ? ` · abarca ${c.period_days} días` : ""}</p>
+          )}
           {c.closed_by_name && (
             <p><span className="font-bold">Cerrada por:</span> {c.closed_by_name}</p>
           )}

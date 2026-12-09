@@ -1,6 +1,7 @@
 import { gateRequest, gateError } from "@/lib/subscription-gate";
 import { queryOne, queryMany, withTransaction } from "@/lib/db";
 import { getOpenShift } from "@/lib/cash-closing";
+import { resolveRequestedCashBox } from "@/lib/cash-boxes-server";
 import { hasOrderPaymentsTable, insertOrderPayments, isSplitMethod, type SplitMethod } from "@/lib/order-payments";
 import { NextResponse } from "next/server";
 
@@ -145,9 +146,13 @@ export async function POST(
   // se duplica como movimiento: antes la plata entraba dos veces al cierre
   // (movimiento + la venta del cierre de mesa).
   const paymentsTable = await hasOrderPaymentsTable();
+  const cashBox = await resolveRequestedCashBox(
+    gate.vendor.id,
+    typeof body?.cashBoxId === "string" ? body.cashBoxId : typeof body?.cash_box_id === "string" ? body.cash_box_id : null
+  );
   if (paymentMethod === "efectivo" && !paymentsTable) {
     try {
-      const shift = await getOpenShift(gate.vendor.id);
+      const shift = await getOpenShift(gate.vendor.id, cashBox.id);
       if (shift) {
         await queryOne(
           `INSERT INTO cash_movements (vendor_id, shift_id, kind, amount, reason, created_by)
@@ -177,6 +182,7 @@ export async function POST(
         await withTransaction(async (tx) =>
           insertOrderPayments(tx, {
             vendorId: gate.vendor.id,
+            cashBoxId: cashBox.id,
             tableId: id,
             kind: "parcial",
             payments: [{ method: paymentMethod as SplitMethod, amount, tendered: null, bankAccountId: body?.bankAccountId || null }],

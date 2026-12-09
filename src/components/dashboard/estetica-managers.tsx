@@ -9,6 +9,7 @@ import { Card } from "@/components/ui/card";
 import { Modal } from "@/components/ui/modal";
 import { PhotoPicker } from "@/components/ui/photo-picker";
 import { servicePriceLabel } from "@/lib/service-price";
+import { getActiveCashBoxId } from "@/lib/cash-boxes";
 
 type Service = {
   id: string;
@@ -947,7 +948,7 @@ export function EsteticaPacksManager({ onChanged }: { onChanged?: () => void }) 
       const res = await fetch("/api/vendor/service-packs/credits", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "sell", pack_id: sellPackId, customer_phone: phone.trim(), payment_method: packPayMethod }),
+        body: JSON.stringify({ action: "sell", pack_id: sellPackId, customer_phone: phone.trim(), payment_method: packPayMethod, cashBoxId: getActiveCashBoxId() || undefined }),
       });
       const data = await res.json();
       if (data.error) {

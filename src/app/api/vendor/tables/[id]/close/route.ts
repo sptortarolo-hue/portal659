@@ -11,6 +11,7 @@ import { queryOne, queryMany, withTransaction } from "@/lib/db";
 import { cashDiscountForItems, normalizeCashPct } from "@/lib/cash-discount";
 import { resolveOrderPricing, PricingError, type IncomingOrderItem, type ResolvedPricing } from "@/lib/pricing";
 import { getOpenShift } from "@/lib/cash-closing";
+import { resolveRequestedCashBox } from "@/lib/cash-boxes-server";
 import {
   claimSyncKey,
   findMissingSyncKeys,
@@ -33,20 +34,25 @@ export async function POST(
   // vendorId capturado: el narrowing del gate no entra a funciones anidadas.
   const vendorId = gate.vendor.id;
 
-  // Switch "exigir caja abierta": sin turno abierto no se cobra la mesa
-  // (cargar consumiciones sigue permitido; solo el cobro exige turno).
+  const body = await request.json().catch(() => ({}));
+  const cashBox = await resolveRequestedCashBox(
+    gate.vendor.id,
+    typeof body?.cashBoxId === "string" ? body.cashBoxId : typeof body?.cash_box_id === "string" ? body.cash_box_id : null
+  );
+
+  // Switch "exigir caja abierta": sin turno abierto de ESTA caja no se cobra
+  // la mesa (cargar consumiciones sigue permitido; solo el cobro exige turno).
   if (gate.vendor.require_open_shift === true) {
-    const shift = await getOpenShift(gate.vendor.id);
+    const shift = await getOpenShift(gate.vendor.id, cashBox.id);
     if (!shift) {
       return NextResponse.json(
-        { error: "Abrí la caja para cobrar la mesa", code: "shift_required" },
+        { error: `Abrí la caja ${cashBox.name} para cobrar la mesa`, code: "shift_required" },
         { status: 409 }
       );
     }
   }
 
   const { id } = await params;
-  const body = await request.json();
   const paymentMethod = ["efectivo", "transferencia", "tarjeta", "mixto", "whatsapp"].includes(body?.paymentMethod)
     ? body.paymentMethod
     : "efectivo";
@@ -215,6 +221,19 @@ export async function POST(
     hasPromoDiscountCol = pc?.exists === true;
   } catch {
     hasPromoDiscountCol = false;
+  }
+  // Caja física del cierre (multi-caja, tolerante sin aplicar).
+  let hasCashBoxCol = false;
+  try {
+    const bc = await queryOne<{ exists: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_name = 'orders' AND column_name = 'cash_box_id'
+       ) AS exists`
+    );
+    hasCashBoxCol = bc?.exists === true;
+  } catch {
+    hasCashBoxCol = false;
   }
   try {
     const mc = await queryOne<{ exists: boolean }>(
@@ -462,6 +481,9 @@ export async function POST(
       if (hasPromoDiscountCol) {
         await tx.query(`UPDATE orders SET promo_discount = $1 WHERE id = $2`, [d.promoDiscount, orderId]);
       }
+      if (hasCashBoxCol) {
+        await tx.query(`UPDATE orders SET cash_box_id = $1 WHERE id = $2`, [cashBox.id, orderId]);
+      }
       if (hasVolumeCol && hasManualCol) {
         await tx.query(
           `UPDATE orders SET cash_pct = $1, cash_discount = $2, total = $3, items = $4, volume_discount = $5, manual_discount = $6, manual_discount_kind = $7, manual_discount_reason = $8, manual_discount_value = $9 WHERE id = $10`,
@@ -535,6 +557,7 @@ export async function POST(
           // la idempotencia por mesa la da el DELETE por order_id.
           await insertOrderPayments(tx, {
             vendorId,
+            cashBoxId: cashBox.id,
             orderId,
             tableId: table.id,
             payments: [

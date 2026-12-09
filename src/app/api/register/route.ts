@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { withTransaction } from "@/lib/db";
+import { queryOne, withTransaction } from "@/lib/db";
 import { hashPassword } from "@/lib/auth";
 import { sendEmail, welcomeEmail, confirmEmailEmail } from "@/lib/email";
 import { getSiteUrl } from "@/lib/site-url";
@@ -58,15 +58,21 @@ export async function POST(request: Request) {
 
       const userId = rows[0].id;
 
-      const vendorRows = await tx.query<{ slug: string }>(
+      const vendorRows = await tx.query<{ id: string; slug: string }>(
         `INSERT INTO vendors (user_id, store_name, vertical, neighborhood, whatsapp)
          VALUES ($1, $2, $3, 'sicardi', $4)
-         RETURNING slug`,
+         RETURNING id, slug`,
         [userId, storeNameClean, selected, phoneE164]
       );
 
-      return { ...rows[0], slug: vendorRows[0]?.slug || "" };
+      return { ...rows[0], slug: vendorRows[0]?.slug || "", vendorId: vendorRows[0]?.id || null };
     });
+
+    // Arqueo como workflow (Fase 6): los comercios nuevos nacen exigiendo turno
+    // abierto para cobrar. Best-effort fuera de la tx (columna tolerante).
+    if (user.vendorId) {
+      await queryOne(`UPDATE vendors SET require_open_shift = true WHERE id = $1`, [user.vendorId]).catch(() => null);
+    }
 
     // Emails best-effort
     const baseUrl = getSiteUrl(request);

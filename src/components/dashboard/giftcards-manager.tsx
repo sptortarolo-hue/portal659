@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { fmtVence, buildGiftcardWaText, giftcardCardUrl, giftcardWaLink } from "@/lib/gift-card-share";
+import { getActiveCashBoxId } from "@/lib/cash-boxes";
 
 type Giftcard = {
   id: string;
@@ -232,7 +233,7 @@ export function GiftcardsManager({
       const res = await fetch("/api/vendor/giftcards", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "sell", amount: Number(amount), customer_name: buyer.trim() || undefined, expires_at: expires || undefined, payment_method: payMethod }),
+        body: JSON.stringify({ action: "sell", amount: Number(amount), customer_name: buyer.trim() || undefined, expires_at: expires || undefined, payment_method: payMethod, cashBoxId: getActiveCashBoxId() || undefined }),
       });
       const data = await res.json();
       if (data.error) {

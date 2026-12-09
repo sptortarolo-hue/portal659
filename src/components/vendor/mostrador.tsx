@@ -336,7 +336,8 @@ export function Mostrador({
   const [saving, setSaving] = useState(false);
   // Switch "exigir caja abierta": sin turno no se cobra (el servidor lo
   // valida igual: 409). Banner + botones deshabilitados.
-  const { shift: cashShift, requireOpenShift, loading: cashShiftLoading, disponible: cashDisponible } = useCashShift(true);
+  const { shift: cashShift, requireOpenShift, loading: cashShiftLoading, disponible: cashDisponible, cashBoxId, selectedCashBoxId, boxes: cashBoxes } = useCashShift(true);
+  const activeCashBoxName = cashShift?.cash_box_name || cashBoxes.find((b) => b.id === (cashBoxId ?? selectedCashBoxId))?.name || null;
   const shiftBlocked = requireOpenShift && !cashShiftLoading && !cashShift;
   const [msg, setMsg] = useState("");
   // El mensaje vive dentro del sheet mobile: al cambiar, se scrollea a la
@@ -2265,6 +2266,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       // Pago combinado: una fila por medio. El server valida la suma contra
       // el total real; si no cierra, la venta sale con medio único.
       payments: splitToSend,
+      cashBoxId: cashBoxId || selectedCashBoxId || undefined,
       bankAccountId: payment === "transferencia" ? transferAccountId : undefined,
       // Factura C al contado: el opt-in viaja CON el cobro y la emite el
       // servidor. El QR MP (defer) ya factura desde el webhook.
@@ -3967,7 +3969,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         )}
         {shiftBlocked && (
           <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-            🔒 Abrí la caja para cobrar.{" "}
+            🔒 Abrí la caja{cashBoxes.length > 1 && activeCashBoxName ? ` ${activeCashBoxName}` : ""} para cobrar.{" "}
             <button type="button" className="underline font-semibold" onClick={() => window.dispatchEvent(new Event("portal:go-caja"))}>
               Ir a la caja →
             </button>

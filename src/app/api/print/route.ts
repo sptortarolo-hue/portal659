@@ -6,6 +6,7 @@ import { buildStickerForProduct, calibrateSticker } from "@/lib/sticker-server";
 import { readLabelPrinterConfig } from "@/lib/label-spec";
 import { getSiteUrl } from "@/lib/site-url";
 import { computeCashClosing, computeShiftSummary, getOpenShift, lastClosingSince, applyClosingAdjustments, listClosingAdjustments } from "@/lib/cash-closing";
+import { resolveRequestedCashBox } from "@/lib/cash-boxes-server";
 import { resolveVendorPlan } from "@/lib/plans";
 import { fetchOrderPayments } from "@/lib/order-payments";
 import { isOrderBooking } from "@/lib/agenda";
@@ -166,7 +167,8 @@ export async function POST(request: Request) {
               s.opened_at, c.opening_amount, p.full_name AS opened_by_name,
               cb.full_name AS closed_by_name,
               COALESCE(hp.full_name, s.handed_to_name) AS handed_to,
-              c.movements, c.expected_cash
+              c.movements, c.expected_cash,
+              CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'cash_closings' AND column_name = 'cash_box_name') THEN c.cash_box_name ELSE NULL END AS cash_box_name
        FROM cash_closings c
        LEFT JOIN cash_shifts s ON s.id = c.shift_id
        LEFT JOIN profiles p ON p.id = s.opened_by
@@ -204,9 +206,13 @@ export async function POST(request: Request) {
     if (!plan.can("pos")) {
       return NextResponse.json({ ok: false, error: "La caja forma parte del plan Gestión integral", code: "plan_limit" }, { status: 403 });
     }
-    const since = await lastClosingSince(vendor.id);
-    const summary = await computeCashClosing(vendor.id, since);
-    const shift = await getOpenShift(vendor.id);
+    const snapBox = await resolveRequestedCashBox(
+      vendor.id,
+      typeof body?.cashBoxId === "string" ? body.cashBoxId : typeof body?.cash_box_id === "string" ? body.cash_box_id : null
+    );
+    const since = await lastClosingSince(vendor.id, snapBox.id);
+    const summary = await computeCashClosing(vendor.id, since, { cashBoxId: snapBox.id });
+    const shift = await getOpenShift(vendor.id, snapBox.id);
     let opening_amount: number | null = null;
     let opened_at: string | null = null;
     let opened_by_name: string | null = null;

@@ -23,6 +23,7 @@ import { adjustStockForItems, stockItemsForMovement, OutOfStockError, type Stock
 import { logStockMovement } from "@/lib/stock-ledger";
 import { upsertCustomerFromOrder, isRealCustomerPhone } from "@/lib/customers";
 import { getOpenShift } from "@/lib/cash-closing";
+import { resolveRequestedCashBox } from "@/lib/cash-boxes-server";
 import { validateFiadoPhone } from "@/lib/fiados";
 import { toE164 } from "@/lib/phone";
 import {
@@ -53,19 +54,25 @@ export async function POST(request: Request) {
     );
   }
 
-  // Switch "exigir caja abierta": sin turno abierto no se cobra en el
-  // mostrador (tolerante a migración sin aplicar: el flag resuelve false).
+  const body = await request.json().catch(() => ({}));
+  // Multi-caja: la venta se estampa en la caja activa del dispositivo
+  // (fallback: default). Se resuelve antes del gate de turno.
+  const cashBox = await resolveRequestedCashBox(
+    gate.vendor.id,
+    typeof body?.cashBoxId === "string" ? body.cashBoxId : typeof body?.cash_box_id === "string" ? body.cash_box_id : null
+  );
+
+  // Switch "exigir caja abierta": sin turno abierto en ESTA caja no se cobra
+  // en el mostrador (tolerante a migración sin aplicar: el flag resuelve false).
   if (gate.vendor.require_open_shift === true) {
-    const shift = await getOpenShift(gate.vendor.id);
+    const shift = await getOpenShift(gate.vendor.id, cashBox.id);
     if (!shift) {
       return NextResponse.json(
-        { error: "Abrí la caja para cobrar en el mostrador", code: "shift_required" },
+        { error: `Abrí la caja ${cashBox.name} para cobrar en el mostrador`, code: "shift_required" },
         { status: 409 }
       );
     }
   }
-
-  const body = await request.json();
   const {
     items,
     total,
@@ -245,6 +252,7 @@ export async function POST(request: Request) {
   // Columna de promo (migrate-promo-discount.sql, tolerante sin aplicar): la
   // promo se cocinaba en el precio y no quedaba discriminada en ningún total.
   const hasPromoDiscountCol = await hasColumn(POOL_QUERIER, "orders", "promo_discount");
+  const hasCashBoxCol = await hasColumn(POOL_QUERIER, "orders", "cash_box_id");
 
   // Columnas de descuento manual (tolerante a migración sin aplicar).
   const hasManualCol = await hasColumn(POOL_QUERIER, "orders", "manual_discount");
@@ -603,6 +611,7 @@ const entries: Array<[string, unknown]> = [
     ];
     if (hasVolumeCol) entries.push(["volume_discount", volumeDiscount]);
     if (hasPromoDiscountCol) entries.push(["promo_discount", promoDiscount]);
+    if (hasCashBoxCol) entries.push(["cash_box_id", cashBox.id]);
     if (hasManualCol) {
       entries.push(["manual_discount", manualDiscountAmount]);
       entries.push(["manual_discount_kind", manualIn ? manualIn.kind : null]);
@@ -643,6 +652,7 @@ const entries: Array<[string, unknown]> = [
     if (split && order?.id) {
       await insertOrderPayments(tx, {
         vendorId: gate.vendor.id,
+        cashBoxId: cashBox.id,
         orderId: String(order.id),
         payments: split as SplitPayment[],
         clientKey: clientKey ?? null,

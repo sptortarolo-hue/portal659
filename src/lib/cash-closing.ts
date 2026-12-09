@@ -9,6 +9,13 @@ export type ClosingMethodTotals = { count: number; total: number };
 
 export type CashClosingSummary = {
   since: string;
+  /** Caja del resumen (null = consolidado de todas). */
+  cashBoxId?: string | null;
+  /** Reembolsos del período (ya restados del neto). */
+  refundsTotal?: number;
+  refundsCount?: number;
+  /** Cobrado por día civil AR (desglose por día del turno). */
+  byDay?: Array<{ day: string; net: number; cash: number }>;
   ordersCount: number;
   /** VENDIDO del mismo período (por fecha de venta): lo que se vendió, no
    *  lo que entró. La diferencia contra `netTotal` es lo vendido que todavía
@@ -69,9 +76,34 @@ function startOfTodayAr(): string {
  * apertura; si no, el último Z guardado (o el arranque del día civil).
  * Así el resumen "en vivo" de la Caja se ancla al turno cuando lo hay.
  */
-export async function lastClosingSince(vendorId: string): Promise<string> {
-  const shift = await getOpenShift(vendorId);
-  if (shift?.opened_at) return new Date(shift.opened_at).toISOString();
+export async function lastClosingSince(vendorId: string, cashBoxId?: string | null): Promise<string> {
+  if (cashBoxId) {
+    const shift = await getOpenShift(vendorId, cashBoxId);
+    if (shift?.opened_at) return new Date(shift.opened_at).toISOString();
+    try {
+      const hasBoxCol = await hasColumn("cash_closings", "cash_box_id");
+      const last = await queryOne<{ closed_at: string }>(
+        hasBoxCol
+          ? `SELECT closed_at FROM cash_closings WHERE vendor_id = $1 AND cash_box_id = $2 ORDER BY closed_at DESC LIMIT 1`
+          : `SELECT closed_at FROM cash_closings WHERE vendor_id = $1 ORDER BY closed_at DESC LIMIT 1`,
+        hasBoxCol ? [vendorId, cashBoxId] : [vendorId]
+      );
+      if (last?.closed_at) return new Date(last.closed_at).toISOString();
+    } catch {
+      /* sin migración: cae al arranque de hoy */
+    }
+    return startOfTodayAr();
+  }
+  // Consolidado: desde la apertura más antigua entre los turnos abiertos.
+  try {
+    const earliest = await queryOne<{ opened_at: string }>(
+      `SELECT MIN(opened_at) AS opened_at FROM cash_shifts WHERE vendor_id = $1 AND status = 'open'`,
+      [vendorId]
+    );
+    if (earliest?.opened_at) return new Date(earliest.opened_at).toISOString();
+  } catch {
+    /* sin turnos */
+  }
   const last = await queryOne<{ closed_at: string }>(
     `SELECT closed_at FROM cash_closings WHERE vendor_id = $1 ORDER BY closed_at DESC LIMIT 1`,
     [vendorId]
@@ -80,9 +112,11 @@ export async function lastClosingSince(vendorId: string): Promise<string> {
   return startOfTodayAr();
 }
 
-/** Turno de caja abierto (uno por comercio como máximo). */
+/** Turno de caja abierto de una caja (o el primero abierto sin especificar). */
 export type CashShift = {
   id: string;
+  cash_box_id: string | null;
+  cash_box_name: string | null;
   opened_at: string;
   opening_amount: number;
   opened_by: string | null;
@@ -99,6 +133,8 @@ export type CashMovement = {
   created_by: string | null;
   created_by_name: string | null;
   created_at: string;
+  /** Si el movimiento es mitad de un traspaso entre cajas (Fase 8). */
+  transfer_id?: string | null;
 };
 
 /**
@@ -106,25 +142,40 @@ export type CashMovement = {
  * Tolerante a migración sin aplicar: devuelve null y la caja sigue en
  * modo legacy (período desde último Z).
  */
-export async function getOpenShift(vendorId: string): Promise<CashShift | null> {
+export async function getOpenShift(vendorId: string, cashBoxId?: string | null): Promise<CashShift | null> {
   try {
+    const hasBoxCol = await hasColumn("cash_shifts", "cash_box_id");
+    const boxSelect = hasBoxCol ? ", s.cash_box_id" : "";
+    const boxFilter = cashBoxId && hasBoxCol ? " AND s.cash_box_id = $2" : "";
     const row = await queryOne<{
       id: string;
+      cash_box_id?: string | null;
       opened_at: string;
       opening_amount: number;
       opened_by: string | null;
       opened_by_name: string | null;
       status: string;
     }>(
-      `SELECT s.id, s.opened_at, s.opening_amount, s.opened_by, s.status,
+      `SELECT s.id${boxSelect}, s.opened_at, s.opening_amount, s.opened_by, s.status,
               p.full_name AS opened_by_name
        FROM cash_shifts s LEFT JOIN profiles p ON p.id = s.opened_by
-       WHERE s.vendor_id = $1 AND s.status = 'open' LIMIT 1`,
-      [vendorId]
+       WHERE s.vendor_id = $1 AND s.status = 'open'${boxFilter}
+       ORDER BY s.opened_at ASC LIMIT 1`,
+      cashBoxId && hasBoxCol ? [vendorId, cashBoxId] : [vendorId]
     );
     if (!row) return null;
+    let boxName: string | null = null;
+    if (row.cash_box_id) {
+      const b = await queryOne<{ name: string }>(
+        `SELECT name FROM vendor_cash_boxes WHERE id = $1 LIMIT 1`,
+        [row.cash_box_id]
+      ).catch(() => null);
+      boxName = b?.name ?? null;
+    }
     return {
       id: row.id,
+      cash_box_id: row.cash_box_id ?? null,
+      cash_box_name: boxName,
       opened_at: new Date(row.opened_at).toISOString(),
       opening_amount: Number(row.opening_amount) || 0,
       opened_by: row.opened_by,
@@ -136,9 +187,58 @@ export async function getOpenShift(vendorId: string): Promise<CashShift | null> 
   }
 }
 
+/** Todos los turnos abiertos del comercio (uno por caja), para la pill/consolidado. */
+export async function listOpenShifts(vendorId: string): Promise<CashShift[]> {
+  try {
+    const hasBoxCol = await hasColumn("cash_shifts", "cash_box_id");
+    const boxSelect = hasBoxCol ? ", s.cash_box_id" : "";
+    const rows = await queryMany<{
+      id: string;
+      cash_box_id?: string | null;
+      opened_at: string;
+      opening_amount: number;
+      opened_by: string | null;
+      opened_by_name: string | null;
+      status: string;
+    }>(
+      `SELECT s.id${boxSelect}, s.opened_at, s.opening_amount, s.opened_by, s.status,
+              p.full_name AS opened_by_name
+       FROM cash_shifts s LEFT JOIN profiles p ON p.id = s.opened_by
+       WHERE s.vendor_id = $1 AND s.status = 'open'
+       ORDER BY s.opened_at ASC`,
+      [vendorId]
+    );
+    const out: CashShift[] = [];
+    for (const row of rows || []) {
+      let boxName: string | null = null;
+      if (row.cash_box_id) {
+        const b = await queryOne<{ name: string }>(
+          `SELECT name FROM vendor_cash_boxes WHERE id = $1 LIMIT 1`,
+          [row.cash_box_id]
+        ).catch(() => null);
+        boxName = b?.name ?? null;
+      }
+      out.push({
+        id: row.id,
+        cash_box_id: row.cash_box_id ?? null,
+        cash_box_name: boxName,
+        opened_at: new Date(row.opened_at).toISOString(),
+        opening_amount: Number(row.opening_amount) || 0,
+        opened_by: row.opened_by,
+        opened_by_name: row.opened_by_name,
+        status: "open",
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 /** Movimientos del turno, ordenados por creación. */
 export async function listShiftMovements(shiftId: string): Promise<CashMovement[]> {
   try {
+    const hasTransferCol = await hasColumn("cash_movements", "transfer_id");
     const rows = await queryMany<{
       id: string;
       kind: string;
@@ -147,8 +247,9 @@ export async function listShiftMovements(shiftId: string): Promise<CashMovement[
       created_by: string | null;
       created_by_name: string | null;
       created_at: string;
+      transfer_id?: string | null;
     }>(
-      `SELECT m.id, m.kind, m.amount, m.reason, m.created_by, m.created_at,
+      `SELECT m.id, m.kind, m.amount, m.reason, m.created_by, m.created_at${hasTransferCol ? ", m.transfer_id" : ""},
               p.full_name AS created_by_name
        FROM cash_movements m LEFT JOIN profiles p ON p.id = m.created_by
        WHERE m.shift_id = $1 ORDER BY m.created_at ASC`,
@@ -162,6 +263,7 @@ export async function listShiftMovements(shiftId: string): Promise<CashMovement[
       created_by: r.created_by,
       created_by_name: r.created_by_name,
       created_at: new Date(r.created_at).toISOString(),
+      transfer_id: r.transfer_id ?? null,
     }));
   } catch {
     return [];
@@ -173,6 +275,9 @@ export type ShiftSummary = {
   movements: CashMovement[];
   ingresosTotal: number;
   retirosTotal: number;
+  /** Traspasos entre cajas dentro de este turno (ya incluidos en ingresos/retiros). */
+  transferInTotal: number;
+  transferOutTotal: number;
   /** Egresos del libro de Gastos (manual + compras) creados en el período.
    *  Los retiros de caja categorizados (source='caja') ya están en
    *  retirosTotal y no se duplican. */
@@ -192,13 +297,19 @@ export async function computeShiftSummary(
   vendorId: string,
   shift: CashShift
 ): Promise<ShiftSummary> {
-  const sales = await computeCashClosing(vendorId, shift.opened_at);
+  const sales = await computeCashClosing(vendorId, shift.opened_at, { cashBoxId: shift.cash_box_id });
   const movements = await listShiftMovements(shift.id);
   let ingresosTotal = 0;
   let retirosTotal = 0;
+  let transferInTotal = 0;
+  let transferOutTotal = 0;
   for (const m of movements) {
     if (m.kind === "retiro") retirosTotal += m.amount;
     else ingresosTotal += m.amount;
+    if (m.transfer_id) {
+      if (m.kind === "retiro") transferOutTotal += m.amount;
+      else transferInTotal += m.amount;
+    }
   }
   const senasCash = sales.senasByMethod?.["efectivo"]?.total ?? 0;
   const gastosEfectivo = sales.gastosEfectivo ?? 0;
@@ -210,6 +321,8 @@ export async function computeShiftSummary(
     movements,
     ingresosTotal: round2(ingresosTotal),
     retirosTotal: round2(retirosTotal),
+    transferInTotal: round2(transferInTotal),
+    transferOutTotal: round2(transferOutTotal),
     egresosGastos: sales.egresosGastos ?? 0,
     egresosGastosCount: sales.egresosGastosCount ?? 0,
     gastosEfectivo: round2(gastosEfectivo),
@@ -400,15 +513,17 @@ async function hasColumn(table: string, column: string): Promise<boolean> {
  *  Tolerante a migración sin aplicar: si la tabla no existe devuelve ceros. */
 async function fetchPeriodGastos(
   vendorId: string,
-  since: string
+  since: string,
+  cashBoxId?: string | null
 ): Promise<{ total: number; count: number; efectivo: number }> {
   try {
+    const hasBoxCol = cashBoxId ? await hasColumn("expenses", "cash_box_id") : false;
     const rows = await queryMany<{ amount: number; payment_method: string | null }>(
       `SELECT amount, payment_method
        FROM expenses
        WHERE vendor_id = $1 AND created_at >= $2
-         AND source IN ('manual', 'compra')`,
-      [vendorId, since]
+         AND source IN ('manual', 'compra')${hasBoxCol ? " AND cash_box_id = $3" : ""}`,
+      hasBoxCol ? [vendorId, since, cashBoxId] : [vendorId, since]
     );
     let total = 0;
     let efectivo = 0;
@@ -428,12 +543,14 @@ async function fetchPeriodGastos(
 
 export async function computeCashClosing(
   vendorId: string,
-  since: string
+  since: string,
+  opts?: { cashBoxId?: string | null }
 ): Promise<CashClosingSummary> {
+  const cashBoxId = opts?.cashBoxId ?? null;
   // Las ventas del período (neto, descuentos, medios, cuentas, señas MP,
   // ingresos manuales) salen de la fuente única compartida con Estadísticas y
   // Reportes: mismo número en todas las vistas.
-  const t = await salesTotals(vendorId, since);
+  const t = await salesTotals(vendorId, since, undefined, { cashBoxId });
 
   // Señas de apartados cobradas en el rango con saldo aún pendiente: la plata
   // está en el cajón pero el pedido no tiene paid_at todavía. Van aparte para
@@ -442,6 +559,7 @@ export async function computeCashClosing(
   let senasCount = 0;
   const senasByMethod: Record<string, ClosingMethodTotals> = {};
   try {
+    const senasBoxCol = cashBoxId ? await hasColumn("orders", "cash_box_id") : false;
     const srows = await queryMany<{
       payment_method: string | null;
       deposit_amount: number;
@@ -451,8 +569,8 @@ export async function computeCashClosing(
        WHERE vendor_id = $1 AND is_apartado = true AND deposit_status = 'paid'
          AND remainder_paid_at IS NULL AND status != 'cancelled'
          AND COALESCE(is_preview, false) = false
-         AND deposit_paid_at IS NOT NULL AND deposit_paid_at >= $2`,
-      [vendorId, since]
+         AND deposit_paid_at IS NOT NULL AND deposit_paid_at >= $2${senasBoxCol ? " AND cash_box_id = $3" : ""}`,
+      senasBoxCol ? [vendorId, since, cashBoxId] : [vendorId, since]
     );
     for (const s of srows || []) {
       const amount = Number(s.deposit_amount) || 0;
@@ -470,11 +588,15 @@ export async function computeCashClosing(
   }
 
   // Egresos del libro de Gastos (manual + compras) del período.
-  const gastosPeriodo = await fetchPeriodGastos(vendorId, since);
+  const gastosPeriodo = await fetchPeriodGastos(vendorId, since, cashBoxId);
 
   const collected = t.collected;
   return {
     since,
+    cashBoxId,
+    refundsTotal: collected.refunds.total,
+    refundsCount: collected.refunds.count,
+    byDay: collected.byDay,
     ordersCount: collected.count,
     soldNet: t.sold.net,
     grossTotal: round2(collected.net + collected.cashDiscounts),

@@ -10,6 +10,7 @@ import { useBankAccounts, BankAccountPickerModal } from "@/components/vendor/ban
 import { bankAccountLabel, needsAccountPicker } from "@/lib/bank-accounts";
 import { ProductImage } from "@/components/product-image";
 import { shareReceiptImage, shareOutcomeMessage } from "@/lib/share-receipt";
+import { getActiveCashBoxId } from "@/lib/cash-boxes";
 
 export type BookingCobroModalProps = {
   booking: any;
@@ -379,6 +380,7 @@ export function BookingCobroModal({
       payment_method: paymentMethod,
       amount_paid: amount,
       bankAccountId: paymentMethod === "transferencia" ? transferAccountId : undefined,
+      cashBoxId: getActiveCashBoxId() || undefined,
     };
     if (fromPricing) body.final_price = Number(finalPrice);
     if (needCuenta && cuentaItems.length > 0) {

@@ -60,6 +60,9 @@ export async function GET(request: Request) {
               c.discounts_total, c.net_total, c.by_method, c.cash_declared,
               c.cash_difference, c.notes, c.opening_amount, c.movements,
               c.expected_cash, c.shift_id, s.opened_at, p.full_name AS opened_by_name,
+              CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'cash_closings' AND column_name = 'cash_box_id') THEN c.cash_box_id ELSE NULL END AS cash_box_id,
+              CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'cash_closings' AND column_name = 'cash_box_name') THEN c.cash_box_name ELSE NULL END AS cash_box_name,
+              CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'cash_closings' AND column_name = 'declared_by_method') THEN c.declared_by_method ELSE NULL END AS declared_by_method,
               cb.full_name AS closed_by_name,
               COALESCE(hp.full_name, s.handed_to_name) AS handed_to
        FROM cash_closings c
@@ -156,6 +159,7 @@ export async function GET(request: Request) {
   let retiros = 0;
   let adjustmentsTotal = 0;
   const byAccount: Record<string, { label: string; count: number; total: number }> = {};
+  const byCashBox: Record<string, { label: string; count: number; orders: number; net: number; gross: number; discounts: number }> = {};
   for (const r of rows) {
     const adjustmentTotal = Number(r.adjustment_total) || 0;
     adjustmentsTotal += adjustmentTotal;
@@ -207,6 +211,20 @@ export async function GET(request: Request) {
     if (r.opening_amount != null) opening += Number(r.opening_amount) || 0;
     ingresos += Number(r.movements?.ingresos) || 0;
     retiros += Number(r.movements?.retiros) || 0;
+    const boxKey = String(r.cash_box_id || r.cash_box_name || "Principal");
+    if (!byCashBox[boxKey]) {
+      byCashBox[boxKey] = { label: String(r.cash_box_name || "Principal"), count: 0, orders: 0, net: 0, gross: 0, discounts: 0 };
+    }
+    byCashBox[boxKey].count++;
+    byCashBox[boxKey].orders += Number(r.orders_count) || 0;
+    byCashBox[boxKey].net += (Number(r.net_total) || 0) + adjustmentTotal;
+    byCashBox[boxKey].gross += (Number(r.gross_total) || 0) + adjustmentTotal;
+    byCashBox[boxKey].discounts += Number(r.discounts_total) || 0;
+  }
+  for (const d of Object.values(byCashBox)) {
+    d.net = round2(d.net);
+    d.gross = round2(d.gross);
+    d.discounts = round2(d.discounts);
   }
   for (const d of Object.values(byMethod)) d.total = round2(d.total);
   for (const d of Object.values(byAccount)) d.total = round2(d.total);
@@ -218,6 +236,7 @@ export async function GET(request: Request) {
     orders,
     byMethod,
     byAccount,
+    byCashBox,
     gross: round2(gross),
     discounts: round2(discounts),
     net: round2(net),
@@ -258,6 +277,7 @@ export async function GET(request: Request) {
     const diffAdj = r.adjusted_cash_difference != null ? Number(r.adjusted_cash_difference) : diff;
     return {
       cierre: fmtDT(r.closed_at),
+      caja: r.cash_box_name || "Principal",
       abiertaPor: r.opened_by_name || "—",
       entregadaA: r.handed_to || "—",
       pedidos: Number(r.orders_count) || 0,
@@ -355,8 +375,27 @@ export async function GET(request: Request) {
         { header: "Total", key: "total", numFmt: moneyFmt },
       ], accountRows);
     }
+    const cashBoxRows = Object.values(byCashBox).map((d) => ({
+      caja: d.label,
+      cierres: d.count,
+      pedidos: d.orders,
+      neto: d.net,
+      bruto: d.gross,
+      descuentos: d.discounts,
+    }));
+    if (cashBoxRows.length > 0) {
+      table("Por caja", [
+        { header: "Caja", key: "caja", width: 24 },
+        { header: "Cierres", key: "cierres", width: 12 },
+        { header: "Pedidos", key: "pedidos", width: 12 },
+        { header: "Neto", key: "neto", numFmt: moneyFmt },
+        { header: "Bruto", key: "bruto", numFmt: moneyFmt },
+        { header: "Desc. efectivo", key: "descuentos", numFmt: moneyFmt },
+      ], cashBoxRows);
+    }
     table("Detalle", [
       { header: "Cierre", key: "cierre", width: 18 },
+      { header: "Caja", key: "caja", width: 18 },
       { header: "Abierta por", key: "abiertaPor", width: 22 },
       { header: "Entregada a", key: "entregadaA", width: 22 },
       { header: "Pedidos", key: "pedidos", width: 12 },

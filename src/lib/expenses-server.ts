@@ -18,6 +18,8 @@ export async function recordExpense(input: {
   note?: string | null;
   paymentMethod?: string | null;
   createdBy?: string | null;
+  /** Caja física desde la que salió la plata (multi-caja). */
+  cashBoxId?: string | null;
 }): Promise<string | null> {
   const category = normalizeExpenseCategory(input.category) ?? "Varios";
   const amount = Math.round(Number(input.amount) * 100) / 100;
@@ -34,23 +36,34 @@ export async function recordExpense(input: {
       );
       if (dup) return dup.id;
     }
-    const row = await queryOne<{ id: string }>(
-      `INSERT INTO expenses (vendor_id, source, source_id, category, amount, spent_at, supplier, note, payment_method, created_by)
-       VALUES ($1, $2, $3, $4, $5, COALESCE($6::date, CURRENT_DATE), $7, $8, $9, $10)
-       ON CONFLICT DO NOTHING RETURNING id`,
-      [
-        input.vendorId,
-        input.source,
-        input.sourceId || null,
-        category,
-        amount,
-        spentAt,
-        input.supplier?.trim().slice(0, 120) || null,
-        input.note?.trim().slice(0, 280) || null,
-        input.paymentMethod?.trim().slice(0, 40) || null,
-        input.createdBy || null,
-      ]
-    );
+    const hasBoxCol = await queryOne<{ exists: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'expenses' AND column_name = 'cash_box_id') AS exists`
+    ).then((r) => r?.exists === true).catch(() => false);
+    const baseVals: unknown[] = [
+      input.vendorId,
+      input.source,
+      input.sourceId || null,
+      category,
+      amount,
+      spentAt,
+      input.supplier?.trim().slice(0, 120) || null,
+      input.note?.trim().slice(0, 280) || null,
+      input.paymentMethod?.trim().slice(0, 40) || null,
+      input.createdBy || null,
+    ];
+    const row = hasBoxCol
+      ? await queryOne<{ id: string }>(
+          `INSERT INTO expenses (vendor_id, source, source_id, category, amount, spent_at, supplier, note, payment_method, created_by, cash_box_id)
+           VALUES ($1, $2, $3, $4, $5, COALESCE($6::date, CURRENT_DATE), $7, $8, $9, $10, $11)
+           ON CONFLICT DO NOTHING RETURNING id`,
+          [...baseVals, input.cashBoxId || null]
+        )
+      : await queryOne<{ id: string }>(
+          `INSERT INTO expenses (vendor_id, source, source_id, category, amount, spent_at, supplier, note, payment_method, created_by)
+           VALUES ($1, $2, $3, $4, $5, COALESCE($6::date, CURRENT_DATE), $7, $8, $9, $10)
+           ON CONFLICT DO NOTHING RETURNING id`,
+          baseVals
+        );
     // ON CONFLICT DO NOTHING sin RETURNING cuando chocó con el índice único:
     // buscar el existente para devolver su id.
     if (row) return row.id;

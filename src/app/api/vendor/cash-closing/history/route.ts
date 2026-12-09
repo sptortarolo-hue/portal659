@@ -17,15 +17,37 @@ export async function GET(request: Request) {
     );
   }
 
-  const closings = await queryMany<Record<string, any>>(
-    `SELECT id, closed_at, since, orders_count, gross_total, discounts_total, net_total,
-            by_method, cash_declared, cash_difference, notes
-     FROM cash_closings
-     WHERE vendor_id = $1
-     ORDER BY closed_at DESC
-     LIMIT 30`,
-    [gate.vendor.id]
-  );
+  const boxParam = new URL(request.url).searchParams.get("cashBoxId");
+  let closings: Record<string, any>[] = [];
+  try {
+    const hasBoxCol = await queryMany<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_name = 'cash_closings' AND column_name IN ('cash_box_id','cash_box_name','declared_by_method')`
+    ).then((r) => new Set((r || []).map((x) => x.column_name))).catch(() => new Set<string>());
+    const boxSelect = hasBoxCol.has("cash_box_id") ? ", cash_box_id" : "";
+    const nameSelect = hasBoxCol.has("cash_box_name") ? ", cash_box_name" : "";
+    const declaredSelect = hasBoxCol.has("declared_by_method") ? ", declared_by_method" : "";
+    const boxFilter = boxParam && boxParam !== "all" && hasBoxCol.has("cash_box_id") ? " AND cash_box_id = $2" : "";
+    closings = await queryMany<Record<string, any>>(
+      `SELECT id, closed_at, since, orders_count, gross_total, discounts_total, net_total,
+              by_method, cash_declared, cash_difference, notes${boxSelect}${nameSelect}${declaredSelect}
+       FROM cash_closings
+       WHERE vendor_id = $1${boxFilter}
+       ORDER BY closed_at DESC
+       LIMIT 30`,
+      boxFilter ? [gate.vendor.id, boxParam] : [gate.vendor.id]
+    );
+  } catch {
+    closings = await queryMany<Record<string, any>>(
+      `SELECT id, closed_at, since, orders_count, gross_total, discounts_total, net_total,
+              by_method, cash_declared, cash_difference, notes
+       FROM cash_closings
+       WHERE vendor_id = $1
+       ORDER BY closed_at DESC
+       LIMIT 30`,
+      [gate.vendor.id]
+    );
+  }
 
   // Enriquecimiento con el turno (tolerante a migración sin aplicar o a
   // cierres legacy sin turno: esos quedan sin datos de apertura).
@@ -71,9 +93,17 @@ export async function GET(request: Request) {
     list.push(a);
     adjByClosing.set(a.closing_id, list);
   }
-  const enriched = (closings || []).map((c) =>
-    applyClosingAdjustments(c, adjByClosing.get(String(c.id)) || [])
-  );
+  const enriched = (closings || []).map((c) => {
+    const applied = applyClosingAdjustments(c, adjByClosing.get(String(c.id)) || []);
+    // Período que abarca el cierre (el Z multi-día dice cuántos días cubre).
+    const sinceMs = c.since ? new Date(c.since).getTime() : NaN;
+    const closedMs = c.closed_at ? new Date(c.closed_at).getTime() : NaN;
+    const periodDays =
+      Number.isFinite(sinceMs) && Number.isFinite(closedMs)
+        ? Math.max(1, Math.ceil((closedMs - sinceMs) / 86_400_000))
+        : null;
+    return { ...applied, period_days: periodDays };
+  });
 
   return NextResponse.json({ closings: enriched });
 }

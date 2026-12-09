@@ -1,11 +1,12 @@
 import { gateRequest, gateError } from "@/lib/subscription-gate";
 import { queryOne } from "@/lib/db";
 import { getOpenShift } from "@/lib/cash-closing";
+import { resolveRequestedCashBox } from "@/lib/cash-boxes-server";
 import { NextResponse } from "next/server";
 
 /**
  * Apertura de caja: fondo inicial en efectivo + responsable + momento.
- * Un solo turno abierto por comercio (409 si ya hay uno).
+ * Un turno abierto por caja (409 si esa caja ya tiene uno).
  */
 export async function POST(request: Request) {
   const gate = await gateRequest(request, { allowStaff: true });
@@ -26,10 +27,14 @@ export async function POST(request: Request) {
     );
   }
 
-  const existing = await getOpenShift(gate.vendor.id);
+  const box = await resolveRequestedCashBox(
+    gate.vendor.id,
+    typeof body?.cashBoxId === "string" ? body.cashBoxId : typeof body?.cash_box_id === "string" ? body.cash_box_id : null
+  );
+  const existing = await getOpenShift(gate.vendor.id, box.id);
   if (existing) {
     return NextResponse.json(
-      { error: "Ya hay una caja abierta: cerrala antes de abrir otra", code: "shift_open" },
+      { error: `La caja ${box.name} ya está abierta: cerrala antes de abrir otra`, code: "shift_open" },
       { status: 409 }
     );
   }
@@ -38,33 +43,51 @@ export async function POST(request: Request) {
   // Eslabón con el turno anterior (para el pase Juan → María y la
   // verificación al abrir). Tolerante a migración de pase sin aplicar.
   let previousShiftId: string | null = null;
+  let hasShiftBoxCol = false;
   try {
+    const hasBoxCol = await queryOne<{ exists: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'cash_shifts' AND column_name = 'cash_box_id') AS exists`
+    ).then((r) => r?.exists === true).catch(() => false);
     const prev = await queryOne<{ id: string }>(
-      `SELECT id FROM cash_shifts
-       WHERE vendor_id = $1 AND status = 'closed'
-       ORDER BY closed_at DESC NULLS LAST, opened_at DESC LIMIT 1`,
-      [gate.vendor.id]
+      hasBoxCol && box.id
+        ? `SELECT id FROM cash_shifts
+            WHERE vendor_id = $1 AND status = 'closed' AND cash_box_id = $2
+            ORDER BY closed_at DESC NULLS LAST, opened_at DESC LIMIT 1`
+        : `SELECT id FROM cash_shifts
+            WHERE vendor_id = $1 AND status = 'closed'
+            ORDER BY closed_at DESC NULLS LAST, opened_at DESC LIMIT 1`,
+      hasBoxCol && box.id ? [gate.vendor.id, box.id] : [gate.vendor.id]
     );
     previousShiftId = prev?.id || null;
+    hasShiftBoxCol = hasBoxCol;
   } catch {
     previousShiftId = null;
+    hasShiftBoxCol = false;
   }
   let shift;
   try {
-    try {
-      shift = await queryOne<{ id: string; opened_at: string }>(
-        `INSERT INTO cash_shifts (vendor_id, opening_amount, opened_by, previous_shift_id)
-         VALUES ($1, $2, $3, $4) RETURNING id, opened_at`,
-        [gate.vendor.id, Math.round(opening * 100) / 100, userId, previousShiftId]
+    const baseEntries: Array<[string, unknown]> = [
+      ["vendor_id", gate.vendor.id],
+      ["opening_amount", Math.round(opening * 100) / 100],
+      ["opened_by", userId],
+      ["previous_shift_id", previousShiftId],
+    ];
+    if (hasShiftBoxCol && box.id) baseEntries.push(["cash_box_id", box.id]);
+    const tryInsert = async (withPrevious: boolean) => {
+      const entries = withPrevious ? baseEntries : baseEntries.filter(([c]) => c !== "previous_shift_id");
+      const cols = entries.map(([c]) => c);
+      const placeholders = entries.map((_, i) => `$${i + 1}`).join(", ");
+      return queryOne<{ id: string; opened_at: string }>(
+        `INSERT INTO cash_shifts (${cols.join(", ")}) VALUES (${placeholders}) RETURNING id, opened_at`,
+        entries.map(([, v]) => v)
       );
+    };
+    try {
+      shift = await tryInsert(true);
     } catch (e: any) {
       // Migración de pase sin aplicar: apertura sin eslabón.
       if (e?.code !== "42703" && !String(e?.message || "").includes("previous_shift_id")) throw e;
-      shift = await queryOne<{ id: string; opened_at: string }>(
-        `INSERT INTO cash_shifts (vendor_id, opening_amount, opened_by)
-         VALUES ($1, $2, $3) RETURNING id, opened_at`,
-        [gate.vendor.id, Math.round(opening * 100) / 100, userId]
-      );
+      shift = await tryInsert(false);
     }
   } catch {
     return NextResponse.json(

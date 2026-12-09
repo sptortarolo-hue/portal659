@@ -104,6 +104,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "No se pudo crear el comercio" }, { status: 500 });
   }
 
+  // Arqueo como workflow: locales nuevos exigen turno abierto para cobrar.
+  await queryOne(`UPDATE vendors SET require_open_shift = true WHERE id = $1`, [vendor.id]).catch(() => null);
+
   await seedDefaultCategories(vendor.id, vertical);
 
   const res = NextResponse.json({ vendor, ok: true });

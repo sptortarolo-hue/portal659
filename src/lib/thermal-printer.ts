@@ -127,6 +127,8 @@ export type CashClosingPrintData = {
   handed_to?: string | null;
   movements?: { ingresos: number; retiros: number } | null;
   expected_cash?: number | null;
+  /** Caja del cierre (multi-caja): snapshot del nombre al cerrar. */
+  cash_box_name?: string | null;
   /** Ajustes post-cierre: correcciones cargadas después del Z (venta sin
    *  registrar, duplicada o medio equivocado). Se imprimen como bloque aparte
    *  sin tocar los números congelados. */
@@ -1196,6 +1198,15 @@ async function composeCashClose(
   printer.bold(true);
   printer.println(`Desde: ${formatArgDate(new Date(closing.since))} ${formatArgTime(new Date(closing.since))}`);
   printer.println(`Hasta: ${formatArgDate(new Date(closing.closed_at))} ${formatArgTime(new Date(closing.closed_at))}`);
+  {
+    const boxName = String(closing.cash_box_name || "").trim();
+    if (boxName) printer.println(`Caja: ${boxName}`);
+    const days = Math.max(
+      1,
+      Math.ceil((new Date(closing.closed_at).getTime() - new Date(closing.since).getTime()) / 86_400_000)
+    );
+    if (days > 1) printer.println(`Período: ${days} días`);
+  }
   printer.bold(false);
   {
     const closer = String(closing.closed_by_name || "").trim();

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Invariantes de la consolidación VENDIDO vs. COBRADO (Fases 1-4).
+ * Invariantes de la consolidación VENDIDO vs. COBRADO (Fases 1-8).
  * Verifica que las vistas que muestran totales de venta usen UNA sola
  * definición y que los agujeros de datos que generaban las diferencias
  * reportadas por los comercios sigan cerrados.
@@ -149,6 +149,100 @@ ok(
 ok(
   "Estadísticas muestra el puente",
   read("src/components/dashboard/vendor-analytics.tsx").includes("Vendido vs. cobrado del período"),
+);
+
+// 11) Multi-caja (Fase 5): modelo, índice por caja y atribución al cobrar.
+const boxesMig = read("supabase/self-host/migrate-cash-boxes.sql");
+ok(
+  "migración multi-caja crea vendor_cash_boxes y cambia el índice único por caja",
+  boxesMig.includes("CREATE TABLE IF NOT EXISTS public.vendor_cash_boxes") &&
+    boxesMig.includes("uq_cash_shifts_open_box") &&
+    boxesMig.includes("DROP INDEX IF EXISTS public.uq_cash_shifts_open"),
+);
+ok(
+  "un turno abierto por caja (getOpenShift por caja)",
+  cashClosing.includes("export async function getOpenShift(vendorId: string, cashBoxId") &&
+    cashClosing.includes("export async function listOpenShifts"),
+);
+ok(
+  "salesTotals filtra por caja (opts.cashBoxId)",
+  salesTotals.includes("export type SalesTotalsOpts") &&
+    salesTotals.includes("cashBoxId?: string | null") &&
+    salesTotals.includes("o.cash_box_id = $4"),
+);
+ok(
+  "la venta se estampa al cobrar (mostrador, mesa y patch)",
+  read("src/app/api/vendor/pos/order/route.ts").includes('entries.push(["cash_box_id", cashBox.id])') &&
+    read("src/app/api/vendor/tables/[id]/close/route.ts").includes("UPDATE orders SET cash_box_id = $1 WHERE id = $2") &&
+    ordersPatch.includes("updateData.cash_box_id = box.id"),
+);
+ok(
+  "exigir caja abierta se valida por caja en mostrador y mesas",
+  read("src/app/api/vendor/pos/order/route.ts").includes("getOpenShift(gate.vendor.id, cashBox.id)") &&
+    read("src/app/api/vendor/tables/[id]/close/route.ts").includes("getOpenShift(gate.vendor.id, cashBox.id)"),
+);
+ok(
+  "API de ABM de cajas con tope y guardas",
+  existsSync(join(root, "src/app/api/vendor/cash-boxes/route.ts")) &&
+    read("src/lib/cash-boxes-server.ts").includes("MAX_ACTIVE_CASH_BOXES"),
+);
+
+// 12) Arqueo Fudo (Fase 6): por día, medianoche, período y declarado por medio.
+ok(
+  "desglose por día del turno (byDay en totales y en la Caja)",
+  salesTotals.includes("fetchCollectedByDay") &&
+    cajaManager.includes("Cobrado por día"),
+);
+ok(
+  "aviso de turno que cruzó la medianoche",
+  cajaManager.includes("shiftCrossedMidnight") && cajaManager.includes("arDayKey"),
+);
+ok(
+  "el Z declara su período (días) en ticket e historial",
+  read("src/lib/thermal-printer.ts").includes("Período: ${days} días") &&
+    cajaManager.includes("abarca ${c.period_days} días"),
+);
+ok(
+  "declarado por medio al cerrar",
+  read("src/app/api/vendor/cash-closing/route.ts").includes("declaredByMethod") &&
+    cajaManager.includes("declaredByMethod"),
+);
+ok(
+  "comercios nuevos nacen con require_open_shift (registro y alta de local)",
+  read("src/app/api/register/route.ts").includes("SET require_open_shift = true") &&
+    read("src/app/api/vendor/stores/route.ts").includes("SET require_open_shift = true"),
+);
+
+// 13) Reembolsos (Fase 7): ledger, tope por tender y resta en el neto cobrado.
+ok(
+  "existe migrate-payment-refunds.sql",
+  existsSync(join(root, "supabase/self-host/migrate-payment-refunds.sql")),
+);
+ok(
+  "la API de reembolso valida el remanente por medio",
+  read("src/app/api/vendor/orders/[id]/refund/route.ts").includes("remainingByMethod") &&
+    read("src/app/api/vendor/orders/[id]/refund/route.ts").includes("exceeds_paid"),
+);
+ok(
+  "salesTotals resta reembolsos del neto y de cada medio",
+  salesTotals.includes("fetchRefunds") && salesTotals.includes("fromOrdersNet"),
+);
+ok(
+  "el detalle del pedido permite devolver",
+  read("src/components/dashboard/order-detail-modal.tsx").includes("handleRefund") &&
+    read("src/components/dashboard/order-detail-modal.tsx").includes("Devolver plata"),
+);
+
+// 14) Traspasos entre cajas (Fase 8): par atómico con transfer_id.
+ok(
+  "la API de traspaso valida disponible y ambas cajas abiertas",
+  read("src/app/api/vendor/cash-closing/transfer/route.ts").includes("insufficient_cash") &&
+    read("src/app/api/vendor/cash-closing/transfer/route.ts").includes("INSERT INTO cash_transfers"),
+);
+ok(
+  "el traspaso no alimenta Gastos y suma cero en el consolidado (movimientos con transfer_id)",
+  cashClosing.includes("transferInTotal") &&
+    !read("src/app/api/vendor/cash-closing/transfer/route.ts").includes("recordExpense"),
 );
 
 const failed = checks.filter((c) => !c.ok);

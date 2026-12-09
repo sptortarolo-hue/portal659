@@ -404,6 +404,13 @@ export function Mostrador({
     persistMostradorView(v);
   }
   const posMode = view === "pos";
+  // En POS se oculta la sidebar del dashboard (hay rail propio adentro);
+  // la barra superior del sitio queda visible, sin duplicar controles.
+  useEffect(() => {
+    if (!posMode) return;
+    document.body.classList.add("pos-shell-lite");
+    return () => { document.body.classList.remove("pos-shell-lite"); };
+  }, [posMode]);
   // En POS las opciones de Descuento y Monto arrancan desplegadas y bien
   // separadas; Giftcard queda cerrada. La vista clásica conserva sus estados.
   useEffect(() => {
@@ -3381,6 +3388,133 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       </>
     );
 
+    // Paneles de descuento/monto manual para la columna izquierda en POS
+    // (abajo de las teclas, como el prototipo). En clásico quedan en el pie.
+    const discountPanelPos = discountOpen && (
+      <div id="pos-descuento" className="rounded-xl border border-[var(--ts-warning)]/40 bg-[var(--ts-warning)]/10 p-2.5">
+        <button
+          type="button"
+          onClick={() => setDiscountOpen((v) => !v)}
+          className="mb-1.5 flex w-full items-center justify-between gap-2 text-left text-[11px] font-semibold text-[var(--ts-warning)]"
+        >
+          🏷️ Descuento — se aplica al total ($ o % y motivo)
+          <span aria-hidden>{discountOpen ? "▲" : "▼"}</span>
+        </button>
+        <div className="flex gap-1.5">
+          <div className="flex rounded-lg border border-input overflow-hidden flex-shrink-0">
+            {(["amount", "percent"] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setDiscountKind(k)}
+                className={`h-9 px-3 text-xs font-semibold ${discountKind === k ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+              >
+                {k === "amount" ? "$" : "%"}
+              </button>
+            ))}
+          </div>
+          <input
+            ref={discountValueRef}
+            type="number"
+            inputMode="decimal"
+            min="0"
+            value={discountValue}
+            onChange={(e) => setDiscountValue(e.target.value)}
+            placeholder={discountKind === "percent" ? "%" : "$"}
+            className="flex-1 min-w-0 h-9 px-3 text-xs rounded-lg border border-input bg-background tabular-nums"
+          />
+          {(discountValue || discountReason) && (
+            <button
+              type="button"
+              onClick={clearManualDiscount}
+              title="Quitar descuento"
+              className="h-9 px-2.5 rounded-lg bg-muted hover:bg-accent text-xs font-medium text-muted-foreground flex-shrink-0"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+        <input
+          type="text"
+          value={discountReason}
+          onChange={(e) => setDiscountReason(e.target.value)}
+          placeholder="Motivo (ej: cliente frecuente)"
+          maxLength={120}
+          className="w-full h-9 px-3 text-xs rounded-lg border border-input bg-background mt-1.5"
+        />
+        {payment === "fiado" && discountValNum > 0 && (
+          <p className="text-[11px] text-amber-700">📓 El descuento manual no aplica al fiado.</p>
+        )}
+      </div>
+    );
+    const manualPanelPos = manualOpen && (
+      <div className="rounded-xl border border-[var(--color-primary)]/40 bg-[var(--color-primary)]/10 p-2.5">
+        <button
+          type="button"
+          onClick={() => setManualOpen((v) => !v)}
+          className="mb-1.5 flex w-full items-center justify-between gap-2 text-left text-[11px] font-semibold text-[var(--color-primary)]"
+        >
+          ＋ Monto manual — agrega una línea sin producto
+          <span aria-hidden>{manualOpen ? "▲" : "▼"}</span>
+        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <input
+            ref={manualNameRef}
+            type="text"
+            value={manualName}
+            onChange={(e) => setManualName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              if (e.repeat) return;
+              // Concepto escrito: el cursor sigue al $ (F4 ya aterriza ahí).
+              manualPriceRef.current?.focus();
+            }}
+            placeholder="Monto manual (ej: Varios)"
+            className="flex-1 min-w-[120px] h-8 px-2.5 text-xs rounded-lg border border-input bg-background"
+          />
+          <input
+            ref={manualPriceRef}
+            type="number"
+            inputMode="decimal"
+            min="0"
+            value={manualPrice}
+            onChange={(e) => {
+              setManualPrice(e.target.value);
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              if (e.repeat) return;
+              // Enter con monto: agrega la línea y el cursor VUELVE al
+              // buscador. El cobro por teclado es F2/F8.
+              if (addManualLine()) searchRef.current?.focus();
+            }}
+            placeholder="$"
+            aria-label="Monto manual ($)"
+            title="Enter: agregar y volver a escanear · F2: cobrar"
+            className="w-20 h-8 px-2 text-xs rounded-lg border border-input bg-background"
+          />
+          <button
+            type="button"
+            onClick={addManualLine}
+            className="h-8 px-2.5 rounded-lg bg-muted hover:bg-accent text-xs font-medium"
+          >
+            ＋ Monto
+          </button>
+          <button
+            type="button"
+            title="Guardar esta línea como producto del catálogo"
+            onClick={() => openQuickCreate({ name: manualName.trim(), price: manualPrice, fromManual: true })}
+            disabled={!manualName.trim() && !manualPrice}
+            className="h-8 px-2 rounded-lg bg-muted hover:bg-accent text-xs font-medium disabled:opacity-50"
+          >
+            💾 Grabar
+          </button>
+        </div>
+      </div>
+    );
+
     // Pie fijo: totales + Cobrar siempre visibles (desktop y sheet mobile).
     const orderFooter = (
       <>
@@ -3583,8 +3717,8 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                     </div>
                   )}
 
-                {discountOpen && (
-                  <div id={posMode ? "pos-descuento" : undefined} className={posMode ? "mt-2 rounded-xl border border-[var(--ts-warning)]/40 bg-[var(--ts-warning)]/10 p-2.5" : "mt-2 space-y-2"}>
+                {!posMode && discountOpen && (
+                  <div className="mt-2 space-y-2">
                       {posMode && (
                         <button
                           type="button"
@@ -3643,8 +3777,8 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                     </div>
                   )}
 
-                {manualOpen && (
-                  <div className={posMode ? "mt-2 rounded-xl border border-[var(--color-primary)]/40 bg-[var(--color-primary)]/10 p-2.5" : "mt-2 space-y-2"}>
+                {!posMode && manualOpen && (
+                  <div className="mt-2 space-y-2">
                       {posMode && (
                         <button
                           type="button"
@@ -4138,7 +4272,12 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     onChargeQr: () => charge(true, "mercadopago", true),
     qrDisabled: items.length === 0 || saving || shiftBlocked,
     fiscalArmed: fiscalReady && withFiscal,
-    viewSwitch: <MostradorViewSwitch view={view} onChange={changeView} />,
+    leftExtrasSlot: (
+      <div className="grid items-start gap-2 sm:grid-cols-2">
+        {discountPanelPos}
+        {manualPanelPos}
+      </div>
+    ),
     searchSlot: posSearchBar,
     scanAndCommandSlot: posCommandSlot,
     saleDetailsFields,

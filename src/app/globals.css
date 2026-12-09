@@ -422,3 +422,9 @@ html.dark {
     display: none;
   }
 }
+
+/* Modo POS: sin sidebar del dashboard (el rail propio del POS la reemplaza);
+   la barra superior del sitio queda visible y sincronizada. */
+body.pos-shell-lite [data-vendor-sidebar] {
+  display: none !important;
+}

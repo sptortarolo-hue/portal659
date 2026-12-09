@@ -1,14 +1,13 @@
 "use client";
 
 /**
- * PosView — vista "Mostrador POS" a pantalla completa (como el prototipo v2).
- *
- * Solo se monta en modo POS (la vista clásica no pasa por acá): ocupa todo
- * el viewport con rail de íconos + topbar propios por encima del shell del
- * dashboard. Al volver a Clásico, el shell normal reaparece intacto.
- * Reutiliza los mismos estados/handlers de `Mostrador`: no agrega nada nuevo.
+ * PosView — vista "Mostrador POS" (densa/visual + atajos), pantalla del
+ * prototipo v2 dentro del área de contenido del dashboard: rail de íconos
+ * propio a la izquierda y la barra superior sigue siendo la del sitio
+ * (controles operativos sincronizados, sin duplicar). La vista clásica no
+ * pasa por acá. Reutiliza los mismos estados/handlers de `Mostrador`.
  */
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   Menu,
   Home,
@@ -52,12 +51,12 @@ export type PosSale = {
   qrDisabled?: boolean;
   /** Facturación armada (check Facturar + fiscal listo): badge FACTURA C en el header. */
   fiscalArmed?: boolean;
-  /** Switch Clásico/POS del Mostrador (para salir del modo pantalla completa). */
-  viewSwitch?: ReactNode;
   /** Buscador/escáner arriba del panel (sobre el ticket, como el prototipo). */
   searchSlot?: ReactNode;
   /** Resultados de búsqueda o referencia de teclas; en clásico, catálogo. */
   scanAndCommandSlot: ReactNode;
+  /** Tarjetas bajo las teclas en la columna izquierda (descuento/monto manual). */
+  leftExtrasSlot?: ReactNode;
   saleDetailsFields: ReactNode;
   orderFooter: ReactNode;
 };
@@ -85,37 +84,10 @@ export function PosView(s: PosSale) {
   const sel = selIndex >= 0 ? s.items[selIndex] : undefined;
   const initial = (s.storeName || "M").trim().charAt(0).toUpperCase();
 
-  // Slug del micrositio para el link "Micrositio ↗" de la topbar (best-effort).
-  const [slug, setSlug] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    fetch("/api/vendor/me")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!alive || !d) return;
-        const v = d.vendor || d.vendors?.[0] || d;
-        if (v?.slug) setSlug(v.slug);
-      })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, []);
-
-  const fecha = new Date()
-    .toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long" })
-    .replace(/^./, (c) => c.toUpperCase());
-
-  const logoBox = (sizeClass: string) =>
-    s.storeLogo ? (
-      <ProductImage src={s.storeLogo} name={s.storeName || ""} alt={s.storeName || ""} className={`${sizeClass} rounded-lg object-cover`} />
-    ) : (
-      <span className={`flex ${sizeClass} flex-shrink-0 items-center justify-center rounded-lg bg-primary font-bold text-primary-foreground`} style={{ fontSize: 15 }} aria-hidden>
-        {initial}
-      </span>
-    );
-
   return (
-    <div className="fixed inset-0 z-50 flex overflow-hidden bg-background text-foreground">
-      {/* Rail de íconos (solo POS, como el prototipo; clásico usa el sidebar normal) */}
+    <div className="flex h-[calc(100vh-7rem)] min-h-[420px] overflow-hidden rounded-xl border border-border bg-background text-foreground">
+      {/* Rail de íconos propio del modo POS (el dashboard oculta su sidebar
+          con body.pos-shell-lite; la barra superior del sitio queda visible). */}
       <aside className="hidden w-[68px] flex-shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-border bg-card py-2 md:flex" aria-label="Navegación del panel">
         {RAIL_ITEMS.map(({ label, href, Icon, active }) => (
           <a
@@ -140,41 +112,6 @@ export function PosView(s: PosSale) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Topbar propia del modo POS (prototipo): logo + comercio | Mostrador + fecha | switch + caja + menú */}
-        <header className="flex h-14 flex-shrink-0 items-center gap-3 border-b border-border bg-card px-3">
-          {logoBox("h-9 w-9")}
-          <div className="min-w-0 leading-tight">
-            <p className="truncate text-sm font-bold">{s.storeName || "Mostrador"}</p>
-            {slug && (
-              <a href={`/tienda/${slug}`} target="_blank" rel="noreferrer" className="text-[11px] font-medium text-primary hover:underline">
-                Micrositio ↗
-              </a>
-            )}
-          </div>
-          <div className="mx-1 hidden h-8 w-px bg-border sm:block" aria-hidden />
-          <div className="hidden leading-tight sm:block">
-            <p className="text-sm font-bold">Mostrador</p>
-            <p className="text-[11px] text-muted-foreground">{fecha}</p>
-          </div>
-          <div className="ml-auto flex items-center gap-2">
-            {s.viewSwitch}
-            <span
-              className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold sm:inline-flex ${
-                s.caja?.active ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" : "border-border bg-muted text-muted-foreground"
-              }`}
-            >
-              <span className={`h-2 w-2 rounded-full ${s.caja?.active ? "bg-emerald-500" : "bg-muted-foreground/50"}`} aria-hidden />
-              {s.caja?.active ? "Caja abierta" : s.caja?.requireOpenShift ? "Caja cerrada" : "Caja"}
-            </span>
-            <a href="/vendor/dashboard?tab=hoy" className="flex items-center gap-2 rounded-full py-1 pl-1 pr-2 text-sm font-semibold text-foreground hover:bg-muted">
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-[12px] font-bold text-primary-foreground" aria-hidden>
-                {initial}
-              </span>
-              <span className="hidden lg:inline">Menú</span>
-            </a>
-          </div>
-        </header>
-
         <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
           {s.searchSlot}
 
@@ -249,6 +186,7 @@ export function PosView(s: PosSale) {
                 </button>
               </div>
               <div className="min-h-0 flex-1 overflow-auto">{s.scanAndCommandSlot}</div>
+              {s.leftExtrasSlot}
             </section>
 
             <aside className="flex min-w-0 flex-[3] flex-col gap-2 overflow-auto">

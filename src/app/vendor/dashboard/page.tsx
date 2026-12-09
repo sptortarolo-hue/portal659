@@ -1450,6 +1450,37 @@ function VendorDashboardInner() {
 
   const effectivePlan = resolveVendorPlan(vendor, plans);
 
+  // Controles operativos del header, compartidos con la topbar del modo POS
+  // a pantalla completa (mismo estado vía props de esta página).
+  const headerControls = vendor ? (
+    <>
+      {!isEmployee && (
+        <>
+          <OpenToggle vendor={vendor} onSaved={(v) => setVendor(v)} />
+          {(isComercio || isModa) && (vendor.delivery_options || "ambos") !== "retiro" && (
+            <DeliveryToggle vendor={vendor} onSaved={(v) => setVendor(v)} />
+          )}
+          {isGastro && <PrepTimeControl vendor={vendor} onSaved={(v) => setVendor(v)} />}
+          {(isGastro || ((isComercio || isModa) && effectivePlan.can("printer"))) && (
+            <PrinterStatus
+              vendor={vendor}
+              onOpenConfig={() => {
+                handleConfigSection("impresora");
+                window.dispatchEvent(new Event("portal:open-printer-config"));
+                window.setTimeout(() => {
+                  document.getElementById("printer-config")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }, 120);
+              }}
+            />
+          )}
+        </>
+      )}
+      {effectivePlan.can("pos") && (
+        <CashShiftPill visible vendorId={vendor.id} onNavigate={handleTabChange} onRequestClose={requestCashClose} />
+      )}
+    </>
+  ) : null;
+
   // Alta rápida: mismo formulario de escritura (`/api/vendor/offers`) en todos
   // los verticales con catálogo. Se monta sola en el tab del menú lateral.
   const quickCaptureContent = vendor ? (
@@ -2030,34 +2061,7 @@ function VendorDashboardInner() {
               {/* Controles operativos en desktop ancho (fila 1). En anchos
                   intermedios bajan a la fila 2 para no recortar "Compartir". */}
               <div className="hidden xl:flex items-center gap-3">
-                {!isEmployee && (
-                  <>
-                <OpenToggle vendor={vendor} onSaved={(v) => setVendor(v)} />
-                {(isComercio || isModa) && (vendor.delivery_options || "ambos") !== "retiro" && (
-                  <DeliveryToggle vendor={vendor} onSaved={(v) => setVendor(v)} />
-                )}
-                {isGastro && (
-                  <PrepTimeControl vendor={vendor} onSaved={(v) => setVendor(v)} />
-                )}
-                {(isGastro || ((isComercio || isModa) && effectivePlan.can("printer"))) && (
-                  <PrinterStatus vendor={vendor} onOpenConfig={() => {
-                    handleConfigSection("impresora");
-                    window.dispatchEvent(new Event("portal:open-printer-config"));
-                    window.setTimeout(() => {
-                      document.getElementById("printer-config")?.scrollIntoView({ behavior: "smooth", block: "start" });
-                    }, 120);
-                  }} />
-                )}
-                  </>
-                )}
-                {effectivePlan.can("pos") && (
-                  <CashShiftPill
-                    visible
-                    vendorId={vendor.id}
-                    onNavigate={handleTabChange}
-                    onRequestClose={requestCashClose}
-                  />
-                )}
+                {headerControls}
               </div>
               <Button size="sm" onClick={openShare} className="flex-shrink-0">
                 <Share className="h-4 w-4 sm:mr-1.5" />
@@ -2072,34 +2076,7 @@ function VendorDashboardInner() {
             {/* Fila 2: controles operativos hasta xl (empleado: solo caja).
                 Con flex-wrap nada queda fuera de pantalla: "Abrir caja" se ve. */}
             <div className="flex xl:hidden flex-wrap items-center gap-2 pt-2">
-              {!isEmployee && (
-                <>
-              <OpenToggle vendor={vendor} onSaved={(v) => setVendor(v)} />
-              {(isComercio || isModa) && (vendor.delivery_options || "ambos") !== "retiro" && (
-                <DeliveryToggle vendor={vendor} onSaved={(v) => setVendor(v)} />
-              )}
-              {isGastro && (
-                <PrepTimeControl vendor={vendor} onSaved={(v) => setVendor(v)} />
-              )}
-              {(isGastro || ((isComercio || isModa) && effectivePlan.can("printer"))) && (
-                <PrinterStatus vendor={vendor} onOpenConfig={() => {
-                  handleConfigSection("impresora");
-                  window.dispatchEvent(new Event("portal:open-printer-config"));
-                  window.setTimeout(() => {
-                    document.getElementById("printer-config")?.scrollIntoView({ behavior: "smooth", block: "start" });
-                  }, 120);
-                }} />
-              )}
-                </>
-              )}
-              {effectivePlan.can("pos") && (
-                <CashShiftPill
-                  visible
-                  vendorId={vendor.id}
-                  onNavigate={handleTabChange}
-                  onRequestClose={requestCashClose}
-                />
-              )}
+              {headerControls}
             </div>
           </div>
         </div>

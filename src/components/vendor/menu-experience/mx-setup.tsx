@@ -95,6 +95,7 @@ export function MxSetup() {
   const [error, setError] = useState("");
   const [notAvailable, setNotAvailable] = useState(false);
   const [slug, setSlug] = useState<string | null>(null);
+  const [storeName, setStoreName] = useState<string | null>(null);
   const [mx, setMx] = useState<MxState>(DEFAULTS);
   const [plan, setPlan] = useState<MxPlanState>({});
   const [ready, setReady] = useState<boolean | null>(null);
@@ -122,6 +123,7 @@ export function MxSetup() {
         const me = await fetch("/api/vendor/me", { cache: "no-store" }).then((r) => r.json()).catch(() => ({}));
         const vendorSlug = me?.vendor?.slug ?? null;
         setSlug(vendorSlug);
+        setStoreName(typeof me?.vendor?.store_name === "string" ? me.vendor.store_name : null);
         const vertical = String(me?.vendor?.vertical ?? "").toLowerCase();
         if (vertical && vertical !== "gastronomia") {
           setNotAvailable(true);
@@ -385,21 +387,21 @@ export function MxSetup() {
       ) : null}
 
       <Card variant="default" padding="sm" className="mb-4">
-        <div className="flex gap-2 overflow-x-auto">
+        <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:overflow-x-auto">
           {STEPS.map((s, i) => (
             <button
               key={s.id}
               type="button"
               onClick={() => setStep(s.id)}
               aria-current={step === s.id}
-              className={`flex shrink-0 items-center gap-2 rounded-full border px-3 py-2 text-sm ${
+              className={`flex min-w-0 items-center gap-2 rounded-full border px-3 py-2 text-sm ${
                 step === s.id ? "border-primary bg-primary/10 font-semibold" : "border-border text-muted-foreground"
               }`}
             >
-              <span className="grid h-5 w-5 place-items-center rounded-full bg-primary/15 text-[11px] font-bold">
+              <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-primary/15 text-[11px] font-bold">
                 {i + 1}
               </span>
-              {s.label}
+              <span className="min-w-0 truncate">{s.label}</span>
             </button>
           ))}
         </div>
@@ -440,7 +442,7 @@ export function MxSetup() {
           ) : null}
 
           {step === "catalogo" ? (
-            <section className="grid gap-4">
+            <section className="grid min-w-0 gap-4">
               <Card variant="default" padding="md">
                 <h2 className="ts-title text-xl">2. Armá tu carta</h2>
                 <p className="ts-body mt-1 text-muted-foreground">
@@ -460,7 +462,7 @@ export function MxSetup() {
           ) : null}
 
           {step === "secciones" ? (
-            <section className="grid gap-4">
+            <section className="grid min-w-0 gap-4">
               <Card variant="default" padding="md">
                 <h2 className="ts-title text-xl">3. Secciones de la carta</h2>
                 <p className="ts-body mt-1 text-muted-foreground">
@@ -485,7 +487,7 @@ export function MxSetup() {
           ) : null}
 
           {step === "diseno" ? (
-            <section className="grid gap-4">
+            <section className="grid min-w-0 gap-4">
               <Card variant="default" padding="lg">
                 <h2 className="ts-title text-xl">4. Elegí el diseño</h2>
                 <p className="ts-body mt-1 text-muted-foreground">
@@ -679,7 +681,7 @@ export function MxSetup() {
           ) : null}
 
           {step === "mesas" ? (
-            <section className="grid gap-4">
+            <section className="grid min-w-0 gap-4">
               <Card variant="default" padding="md">
                 <h2 className="ts-title text-xl">5. Creá las mesas y sus QR</h2>
                 <p className="ts-body mt-1 text-muted-foreground">
@@ -688,6 +690,7 @@ export function MxSetup() {
               </Card>
               <MxTableQrManager
                 slug={slug}
+                storeName={storeName}
                 canMesas={Boolean(plan.canMesas)}
                 onReadyChange={setQrReady}
                 onTablesChange={setTablesCount}
@@ -696,7 +699,7 @@ export function MxSetup() {
           ) : null}
 
           {step === "publicar" ? (
-            <section className="grid gap-4">
+            <section className="grid min-w-0 gap-4">
               <Card variant="default" padding="lg">
                 <h2 className="ts-title text-xl">6. Revisá y publicá</h2>
                 <p className="ts-body mt-1 text-muted-foreground">

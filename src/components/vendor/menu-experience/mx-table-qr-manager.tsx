@@ -13,6 +13,8 @@ type Table = {
 
 type Props = {
   slug: string | null;
+  /** Nombre visible del comercio (para la impresión); si falta, se usa el slug. */
+  storeName?: string | null;
   canMesas: boolean;
   onReadyChange?: (readyCount: number) => void;
   onTablesChange?: (count: number) => void;
@@ -24,7 +26,11 @@ type QrResult = {
   tableToken?: string | null;
 };
 
-export function MxTableQrManager({ slug, canMesas, onReadyChange, onTablesChange }: Props) {
+function qrStorageKey(slug: string): string {
+  return `portal659_mx_qrs_${slug}`;
+}
+
+export function MxTableQrManager({ slug, storeName, canMesas, onReadyChange, onTablesChange }: Props) {
   const [tables, setTables] = useState<Table[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -71,6 +77,21 @@ export function MxTableQrManager({ slug, canMesas, onReadyChange, onTablesChange
     const t = setTimeout(() => setMsg(""), 3500);
     return () => clearTimeout(t);
   }, [msg]);
+
+  // QRs generados: persisten en este navegador por comercio+mesa. Sin esto,
+  // cambiar de paso o recargar los "perdía" y parecía que nunca se generaron.
+  useEffect(() => {
+    if (!slug) return;
+    try {
+      const raw = window.localStorage.getItem(qrStorageKey(slug));
+      if (raw) setQrs(JSON.parse(raw) as Record<string, QrResult>);
+    } catch { /* sin storage: queda en memoria */ }
+  }, [slug]);
+
+  useEffect(() => {
+    if (!slug) return;
+    try { window.localStorage.setItem(qrStorageKey(slug), JSON.stringify(qrs)); } catch { /* privado/cuota */ }
+  }, [qrs, slug]);
 
   async function createTable() {
     if (!canMesas) return;
@@ -133,12 +154,12 @@ export function MxTableQrManager({ slug, canMesas, onReadyChange, onTablesChange
     }
   }
 
-  async function generate(table: Table) {
+  async function generate(table: Table, opts?: { silentBusy?: boolean }) {
     if (!slug) {
       setError("El comercio todavía no tiene slug público.");
       return;
     }
-    setBusy(true);
+    if (!opts?.silentBusy) setBusy(true);
     setError("");
     try {
       const res = await fetch(`/api/vendor/menu-experience/qr?table=${encodeURIComponent(table.id)}&tableToken=1`, { cache: "no-store" });
@@ -148,11 +169,11 @@ export function MxTableQrManager({ slug, canMesas, onReadyChange, onTablesChange
         return;
       }
       setQrs((prev) => ({ ...prev, [table.id]: { url: data.url as string, dataUrl: data.dataUrl as string, tableToken: data.tableToken ?? null } }));
-      setMsg(`QR listo para ${table.name}.`);
+      if (!opts?.silentBusy) setMsg(`QR listo para ${table.name}.`);
     } catch {
       setError(`No se pudo generar el QR de ${table.name}.`);
     } finally {
-      setBusy(false);
+      if (!opts?.silentBusy) setBusy(false);
     }
   }
 
@@ -162,8 +183,9 @@ export function MxTableQrManager({ slug, canMesas, onReadyChange, onTablesChange
     setError("");
     try {
       for (const t of tables) {
-        await generate(t);
+        await generate(t, { silentBusy: true });
       }
+      setMsg("QRs listos para imprimir.");
     } finally {
       setBusy(false);
     }
@@ -379,7 +401,7 @@ export function MxTableQrManager({ slug, canMesas, onReadyChange, onTablesChange
           <div className="grid grid-cols-2 gap-8 p-8">
             {tables.filter((t) => qrs[t.id]).map((t) => (
               <div key={`print-${t.id}`} className="grid place-items-center gap-4 rounded-lg border p-6 text-center">
-                <p className="text-lg font-bold">{slug || "Comercio"}</p>
+                <p className="text-lg font-bold">{storeName || slug || "Comercio"}</p>
                 <p className="text-sm">Escaneá y pedí desde tu mesa</p>
                 <p className="text-2xl font-black">{t.name}</p>
                 {/* eslint-disable-next-line @next/next/no-img-element */}

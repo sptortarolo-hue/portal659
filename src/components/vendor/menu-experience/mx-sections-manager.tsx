@@ -183,9 +183,9 @@ export function MxSectionsManager({ products, overrides, sections, disabled = fa
   }
 
   return (
-    <Card className="p-4 space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+    <Card className="min-w-0 p-4 space-y-4">
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
           <h3 className="font-semibold">Secciones de la carta</h3>
           <p className="text-sm text-muted-foreground">
             Agrupá los productos como los leen tus clientes. No cambia el catálogo ni los precios: es la carta que se ve en el menú.
@@ -218,7 +218,7 @@ export function MxSectionsManager({ products, overrides, sections, disabled = fa
 
       <div className="space-y-3">
         {rows.map((s, i) => (
-          <div key={s.id} className="rounded-lg border border-border p-3 space-y-3">
+          <div key={s.id} className="min-w-0 rounded-lg border border-border p-3 space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-muted-foreground">{i + 1}</span>
               <Input

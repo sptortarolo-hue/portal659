@@ -207,7 +207,8 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering, 
         notes={source.notes}
         total={source.subtotal}
         mesaName={mesaName ?? null}
-        onClose={() => { setShowWaiterList(false); setOpen(false); }}
+        storeName={vendor.storeName}
+        onClose={() => setShowWaiterList(false)}
       />
     );
   }

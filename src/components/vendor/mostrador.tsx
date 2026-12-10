@@ -3797,7 +3797,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
           {/* Total prominente (siempre visible). En POS va apilado tipo
               display de caja: etiqueta arriba en chico y el monto ocupando
               todo el ancho a 54px; la clásica conserva su fila. */}
-          <div className={posMode ? "flex flex-col gap-0.5 rounded-xl border border-border bg-background/60 px-3 py-1.5" : "flex items-center justify-between"}>
+          <div className={posMode ? "flex flex-col gap-1 rounded-xl border border-border bg-background/60 px-3 pt-1.5 pb-2" : "flex items-center justify-between"}>
             <span className={posMode ? "text-xs font-bold uppercase tracking-widest text-muted-foreground" : "text-base font-semibold"}>
               Total
               {posMode && (
@@ -3809,7 +3809,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             <span
               className={
                 posMode
-                  ? "font-display text-[54px] font-bold leading-none tabular-nums text-right"
+                  ? "font-display text-[44px] font-bold leading-[1.05] tabular-nums text-right"
                   : "font-display font-bold text-xl tabular-nums"
               }
             >

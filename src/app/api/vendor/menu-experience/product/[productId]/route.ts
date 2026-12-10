@@ -29,32 +29,50 @@ export async function PATCH(request: Request, ctx: { params: Promise<{ productId
 
   try {
     if (!(await hasTable(poolTx(), "menu_experience_product"))) throw new MxMigrationError();
+
+    // PATCH semántico: campo ausente = no tocar; `null` explícito = limpiar.
+    // (Antes se pisaban badge/foto/ingredientes/sort al togglear otro campo.)
+    const has = (k: string) => Object.prototype.hasOwnProperty.call(body, k);
+    const existing = await queryOne<Record<string, unknown>>(
+      `SELECT featured, recommended, badge, sort, hidden_in_mx, hero_image_url, hero_video_url, gallery_json, ingredients, allergens
+         FROM menu_experience_product WHERE vendor_id = $1 AND product_id = $2 LIMIT 1`,
+      [vendorId, productId]
+    );
+    const strOrNull = (v: unknown) => (typeof v === "string" ? v : null);
+    const merged = {
+      featured: has("featured") && typeof body.featured === "boolean" ? body.featured : existing?.featured === true,
+      recommended: has("recommended") && typeof body.recommended === "boolean" ? body.recommended : existing?.recommended === true,
+      badge: has("badge") ? strOrNull(body.badge) : (existing?.badge as string | null) ?? null,
+      sort: has("sort") && typeof body.sort === "number" ? body.sort : Number(existing?.sort ?? 0) || 0,
+      hiddenInMx:
+        (has("hiddenInMx") && typeof body.hiddenInMx === "boolean" ? body.hiddenInMx : null) ??
+        (has("hidden_in_mx") && typeof body.hidden_in_mx === "boolean" ? body.hidden_in_mx : existing?.hidden_in_mx === true),
+      heroImageUrl: has("heroImageUrl") ? strOrNull(body.heroImageUrl) : has("hero_image_url") ? strOrNull(body.hero_image_url) : (existing?.hero_image_url as string | null) ?? null,
+      heroVideoUrl: has("heroVideoUrl") ? strOrNull(body.heroVideoUrl) : has("hero_video_url") ? strOrNull(body.hero_video_url) : (existing?.hero_video_url as string | null) ?? null,
+      galleryJson: has("galleryJson") ? body.galleryJson ?? null : existing?.gallery_json ?? null,
+      ingredients: has("ingredients") ? strOrNull(body.ingredients) : (existing?.ingredients as string | null) ?? null,
+      allergens: has("allergens") && Array.isArray(body.allergens)
+        ? body.allergens.filter((x): x is string => typeof x === "string")
+        : Array.isArray(existing?.allergens) ? (existing.allergens as string[]) : [],
+    };
+
     const row = await queryOne<Record<string, unknown>>(
       `INSERT INTO menu_experience_product
          (vendor_id, product_id, featured, recommended, badge, sort, hidden_in_mx, hero_image_url, hero_video_url, gallery_json, ingredients, allergens, updated_at)
-       VALUES ($1,$2,COALESCE($3,false),COALESCE($4,false),$5,COALESCE($6,0),COALESCE($7,false),$8,$9,$10::jsonb,$11,COALESCE($12,'{}'::text[]),now())
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,now())
        ON CONFLICT (vendor_id, product_id) DO UPDATE SET
-         featured=COALESCE(EXCLUDED.featured, menu_experience_product.featured),
-         recommended=COALESCE(EXCLUDED.recommended, menu_experience_product.recommended),
-         badge=EXCLUDED.badge, sort=COALESCE(EXCLUDED.sort, menu_experience_product.sort),
-         hidden_in_mx=COALESCE(EXCLUDED.hidden_in_mx, menu_experience_product.hidden_in_mx),
+         featured=EXCLUDED.featured, recommended=EXCLUDED.recommended, badge=EXCLUDED.badge,
+         sort=EXCLUDED.sort, hidden_in_mx=EXCLUDED.hidden_in_mx,
          hero_image_url=EXCLUDED.hero_image_url, hero_video_url=EXCLUDED.hero_video_url,
-         gallery_json=COALESCE(EXCLUDED.gallery_json, menu_experience_product.gallery_json),
-         ingredients=EXCLUDED.ingredients, allergens=COALESCE(EXCLUDED.allergens, menu_experience_product.allergens),
+         gallery_json=EXCLUDED.gallery_json, ingredients=EXCLUDED.ingredients, allergens=EXCLUDED.allergens,
          updated_at=now()
        RETURNING *`,
       [
         vendorId, productId,
-        typeof body.featured === "boolean" ? body.featured : null,
-        typeof body.recommended === "boolean" ? body.recommended : null,
-        typeof body.badge === "string" ? body.badge : null,
-        typeof body.sort === "number" ? body.sort : null,
-        typeof body.hiddenInMx === "boolean" ? body.hiddenInMx : (typeof body.hidden_in_mx === "boolean" ? body.hidden_in_mx : null),
-        typeof body.heroImageUrl === "string" ? body.heroImageUrl : (typeof body.hero_image_url === "string" ? body.hero_image_url : null),
-        typeof body.heroVideoUrl === "string" ? body.heroVideoUrl : (typeof body.hero_video_url === "string" ? body.hero_video_url : null),
-        body.galleryJson != null ? JSON.stringify(body.galleryJson) : null,
-        typeof body.ingredients === "string" ? body.ingredients : null,
-        Array.isArray(body.allergens) ? body.allergens.filter((x): x is string => typeof x === "string") : null,
+        merged.featured, merged.recommended, merged.badge, merged.sort, merged.hiddenInMx,
+        merged.heroImageUrl, merged.heroVideoUrl,
+        merged.galleryJson != null ? JSON.stringify(merged.galleryJson) : null,
+        merged.ingredients, merged.allergens,
       ]
     );
     return NextResponse.json({ product: row });

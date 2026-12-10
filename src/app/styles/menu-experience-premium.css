@@ -778,6 +778,75 @@
   color: var(--mx-primary, #ff6b4a);
 }
 
+/* -------- piezas estructurales genéricas (antes sólo Azahar) -------- */
+.mx-root .mx-table-pill {
+  position: fixed;
+  top: calc(10px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  background: var(--mx-primary, #101623);
+  color: var(--mx-on-primary, #fff);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 800;
+  pointer-events: none;
+}
+
+.mx-root .mx-table-alert {
+  margin: calc(10px + env(safe-area-inset-top)) auto 0;
+  max-width: 640px;
+  padding: .7rem 1rem;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--mx-accent, #b93a1d) 45%, transparent);
+  background: color-mix(in srgb, var(--mx-accent, #b93a1d) 10%, var(--mx-surface, #fff));
+  color: var(--mx-text);
+  font-size: .85rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.mx-root .mx-empty {
+  text-align: center;
+  padding: 2.5rem 1rem;
+  color: var(--mx-muted);
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+}
+
+.mx-root .mx-empty-title {
+  font-size: 1.1rem;
+  color: var(--mx-text);
+  font-family: var(--mx-font-display, inherit);
+  font-weight: 700;
+}
+
+.mx-root .mx-text-action {
+  border: 0;
+  background: transparent;
+  color: var(--mx-accent, var(--mx-primary));
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 0.9rem;
+  min-height: 44px;
+  padding: 0 4px;
+}
+
+.mx-root .mx-home-cta {
+  max-width: 720px;
+  margin: 1.5rem auto 0;
+  padding: 2rem 1.25rem 2.5rem;
+  text-align: center;
+}
+
+.mx-root .mx-home-cta h2 { font-size: clamp(1.5rem, 5vw, 2.1rem); margin: 4px 0 8px; }
+.mx-root .mx-home-cta p { color: var(--mx-muted); margin: 0 0 16px; line-height: 1.5; }
+
 /* -------- spotlight de categoría -------- */
 .mx-root .mx-category-spotlight {
   position: relative;

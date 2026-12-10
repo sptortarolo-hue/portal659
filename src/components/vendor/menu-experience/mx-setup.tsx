@@ -5,6 +5,7 @@ import { ArrowRight, Check, Image as ImageIcon, Save, Sparkles } from "lucide-re
 import { Button, Card, Input } from "@/components/panel-ui";
 import type { MxCardStyle, MxDensity, MxProductOverride, MxTemplate } from "@/lib/menu-experience";
 import { mxPresetFor } from "@/lib/mx-presets";
+import { ProductImage } from "@/components/product-image";
 import { MxCatalogManager, type MxCatalogProduct } from "./mx-catalog-manager";
 import { MxSectionsManager } from "./mx-sections-manager";
 import { MxTableQrManager } from "./mx-table-qr-manager";
@@ -47,8 +48,9 @@ type MxState = {
 const DEFAULT_ORDERING: OrderingMethods = { pickup: false, delivery: false, mesa: true, mostrador: false };
 
 const DEFAULTS: MxState = {
+  // Borrador seguro: nada nace publicado. Publicar es un acto explícito.
   enabled: true,
-  published: true,
+  published: false,
   mode: "ordering",
   template: "immersive-hybrid",
   cardStyle: "overlay",
@@ -93,6 +95,7 @@ export function MxSetup() {
   const [mx, setMx] = useState<MxState>(DEFAULTS);
   const [plan, setPlan] = useState<MxPlanState>({});
   const [ready, setReady] = useState<boolean | null>(null);
+  const [navReady, setNavReady] = useState<boolean | null>(null);
   const [open, setOpen] = useState(false);
   const [overrides, setOverrides] = useState<Record<string, MxProductOverride>>({});
   const [products, setProducts] = useState<MxCatalogProduct[]>([]);
@@ -130,6 +133,7 @@ export function MxSetup() {
           return;
         }
         setReady(cfg.ready ?? null);
+        setNavReady(cfg.navReady ?? null);
         setOpen(Boolean(cfg.open));
         setPlan(cfg.plan || {});
         setOverrides(cfg.overrides || {});
@@ -147,6 +151,12 @@ export function MxSetup() {
           const offersRes = await fetch("/api/vendor/offers", { cache: "no-store" });
           const offersData = await offersRes.json().catch(() => ({}));
           setProducts((offersData.offers || []) as MxCatalogProduct[]);
+          // Conteo de mesas para el checklist sin tener que abrir el paso Mesas.
+          const tablesRes = await fetch("/api/vendor/tables", { cache: "no-store" }).catch(() => null);
+          if (tablesRes?.ok) {
+            const tablesData = await tablesRes.json().catch(() => ({}));
+            setTablesCount(Array.isArray(tablesData.tables) ? tablesData.tables.length : 0);
+          }
         }
       } catch {
         setError("No se pudo cargar la carta QR.");
@@ -169,8 +179,24 @@ export function MxSetup() {
 
   const hasHeroMedia = Boolean(mx.hero.video_url || mx.hero.image_url || mx.hero.poster_url || mx.brand?.cover_url);
   const mesa = mx.orderingMethods.mesa;
-  const mostrador = mx.orderingMethods.mostrador;
   const mode = mx.mode;
+
+  /** Cada ítem del checklist lleva a su paso (sin depender de la memoria). */
+  function goToStepForCheck(id: string) {
+    const map: Record<string, StepId> = {
+      enabled: "tipo",
+      published: "publicar",
+      mode: "tipo",
+      plan: "tipo",
+      catalog: "catalogo",
+      tables: "mesas",
+      qrs: "mesas",
+      online: "tipo",
+      hours: "publicar",
+      hero: "diseno",
+    };
+    setStep(map[id] ?? "tipo");
+  }
 
   function updateMx(next: Partial<MxState>) {
     setMx((prev) => ({ ...prev, ...next }));
@@ -216,16 +242,15 @@ export function MxSetup() {
   async function applyPreset(template: MxTemplate) {
     const p = mxPresetFor(template);
     updateMx({ template, cardStyle: p.cardStyle, density: p.density });
-    setMsg("Plantilla aplicada. Guardá para publicarla.");
+    await save({ template, cardStyle: p.cardStyle, density: p.density });
   }
 
-  async function chooseKind(kind: "salon" | "mostrador" | "solo") {
+  async function chooseKind(kind: "salon" | "solo") {
+    // La Carta QR es sólo para mesas del salón. El mostrador es el POS.
     const methods: OrderingMethods =
       kind === "salon"
         ? { pickup: false, delivery: false, mesa: true, mostrador: false }
-        : kind === "mostrador"
-          ? { pickup: false, delivery: false, mesa: false, mostrador: true }
-          : { pickup: false, delivery: false, mesa: false, mostrador: false };
+        : { pickup: false, delivery: false, mesa: false, mostrador: false };
     const mode: MxMode = kind === "solo" ? "menu_only" : "ordering";
     updateMx({ mode, orderingMethods: methods });
     await save({ mode, orderingMethods: methods });
@@ -313,6 +338,27 @@ export function MxSetup() {
         </Card>
       ) : null}
 
+      {!loading && !mx.published && visibleProducts > 0 ? (
+        <Card variant="flat" padding="md" className="mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="ts-body-strong">Tu carta ya se armó sola con tus productos</p>
+              <p className="ts-body mt-1 text-muted-foreground">
+                {visibleProducts} {visibleProducts === 1 ? "producto visible" : "productos visibles"}. Mirala y, si te gusta, publicala: los cambios de precio o stock se reflejan sin reimprimir nada.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {previewUrl ? (
+                <a href={previewUrl} target="_blank" rel="noopener noreferrer">
+                  <Button variant="secondary">Ver mi carta</Button>
+                </a>
+              ) : null}
+              <Button onClick={() => setStep("publicar")}>Revisar y publicar</Button>
+            </div>
+          </div>
+        </Card>
+      ) : null}
+
       <Card variant="default" padding="sm" className="mb-4">
         <div className="flex gap-2 overflow-x-auto">
           {STEPS.map((s, i) => (
@@ -347,52 +393,24 @@ export function MxSetup() {
                 Después podés cambiar esto. La opción recomendada para salón es pedido por mesa.
               </p>
 
-              <div className="mt-4 grid gap-3 md:grid-cols-3">
+              <div className="mt-4 grid gap-3 md:grid-cols-2">
                 <Choice
                   active={mode === "ordering" && mesa}
-                  title="Carta QR para mesas"
-                  description="El cliente escanea, mira el menú y pide desde su mesa."
+                  title="Pedir en la mesa"
+                  description="El cliente escanea el QR de su mesa, pide desde ahí y el pedido te llega al panel."
                   action="Recomendado"
                   onClick={() => chooseKind("salon")}
                 />
                 <Choice
-                  active={mode === "ordering" && mostrador && !mesa}
-                  title="Carta QR para mostrador"
-                  description="Pedidos sin mesa, para retirar o coordinar."
-                  onClick={() => chooseKind("mostrador")}
-                />
-                <Choice
                   active={mode === "menu_only"}
-                  title="Solo carta visual"
-                  description="El cliente mira el menú, pero no pide desde la carta."
+                  title="Sólo para mirar"
+                  description="El cliente arma su lista en el celular y te la muestra. Nada se envía: el mozo toma la nota."
                   onClick={() => chooseKind("solo")}
                 />
               </div>
-
-              <div className="mt-6 grid gap-3">
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={mesa}
-                    onChange={(e) => updateMethods({ mesa: e.target.checked })}
-                  />
-                  Mantener pedido por mesa / QR
-                </label>
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={mostrador}
-                    onChange={(e) => updateMethods({ mostrador: e.target.checked })}
-                  />
-                  Mantener pedido por mostrador
-                </label>
-                <div className="flex justify-end">
-                  <Button onClick={() => save()} disabled={saving}>
-                    <Save className="h-4 w-4" />
-                    {saving ? "Guardando…" : "Guardar tipo"}
-                  </Button>
-                </div>
-              </div>
+              <p className="ts-body mt-3 text-muted-foreground">
+                La Carta QR es para las mesas del salón: el mostrador se sigue cobrando desde el POS, como siempre.
+              </p>
             </Card>
           ) : null}
 
@@ -458,6 +476,7 @@ export function MxSetup() {
                         mx.template === t.id ? "border-primary bg-primary/10" : "border-border hover:border-primary/50"
                       }`}
                     >
+                      <TemplatePreview templateId={t.id} products={products} />
                       <p className="ts-body-strong">{t.label}</p>
                       <p className="ts-body mt-1 text-muted-foreground">{t.hint}</p>
                     </button>
@@ -500,9 +519,14 @@ export function MxSetup() {
                 </div>
                 {(mx.navMode ?? "lista") === "carta" && (
                   <p className="ts-body mt-3 rounded-md bg-muted/40 px-3 py-2 text-sm">
-                    Probala en tu celular: en el pie de la carta queda el botón para volver, y también funciona el botón atrás del navegador.
+                    Probala en tu celular: arriba de la categoría queda el botón para volver, y también funciona el botón atrás del navegador.
                   </p>
                 )}
+                {(mx.navMode ?? "lista") === "carta" && navReady === false ? (
+                  <p className="ts-body mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                    Falta aplicar <code>supabase/self-host/migrate-menu-experience-nav.sql</code>: hasta entonces la carta sigue en modo lista aunque lo elijas acá.
+                  </p>
+                ) : null}
               </Card>
 
               <Card variant="default" padding="lg">
@@ -528,42 +552,17 @@ export function MxSetup() {
                     <UploadBox label="Subir video" accept="video/mp4,video/webm,video/quicktime" loading={uploading.video_url} onChange={(f) => uploadMedia(f, "hero_video", "video_url")} />
                     <UploadBox label="Subir poster" accept="image/*" loading={uploading.poster_url} onChange={(f) => uploadMedia(f, "poster", "poster_url")} />
                   </div>
-                  <Input
-                    value={mx.hero.image_url ?? ""}
-                    onChange={(e) => updateHero({ image_url: e.target.value || null })}
-                    placeholder="URL de foto (opcional)"
-                  />
-                  <Input
-                    value={mx.hero.video_url ?? ""}
-                    onChange={(e) => updateHero({ video_url: e.target.value || null })}
-                    placeholder="URL de video (opcional)"
-                  />
-                  <Input
-                    value={mx.hero.poster_url ?? ""}
-                    onChange={(e) => updateHero({ poster_url: e.target.value || null })}
-                    placeholder="URL de poster (opcional)"
-                  />
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="grid gap-1 text-sm">
-                      Oscurecimiento portada (0–1)
-                      <Input
-                        type="number"
-                        min={0}
-                        max={1}
-                        step={0.05}
-                        value={String(mx.hero.overlay ?? 0.45)}
-                        onChange={(e) => updateHero({ overlay: Number(e.target.value) || 0 })}
-                      />
-                    </label>
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={mx.hero.align === "center"}
-                        onChange={(e) => updateHero({ align: e.target.checked ? "center" : "left" })}
-                      />
-                      Centrar texto de portada
-                    </label>
-                  </div>
+                  <p className="ts-body text-muted-foreground">
+                    Si no subís portada, usamos la foto de tu local. El oscurecimiento es automático para que el texto siempre se lea.
+                  </p>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={mx.hero.align === "center"}
+                      onChange={(e) => updateHero({ align: e.target.checked ? "center" : "left" })}
+                    />
+                    Centrar texto de portada
+                  </label>
                 </div>
               </Card>
 
@@ -628,30 +627,42 @@ export function MxSetup() {
                 published={mx.published}
                 mode={mx.mode}
                 mesa={mesa}
-                mostrador={mostrador}
                 open={open}
                 plan={plan}
                 tablesCount={tablesCount}
                 visibleProducts={visibleProducts}
                 qrReady={qrReady}
                 hasHeroMedia={hasHeroMedia}
+                onFix={goToStepForCheck}
               />
 
               <Card variant="default" padding="md">
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <label className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" checked={mx.enabled} onChange={(e) => updateMx({ enabled: e.target.checked })} />
-                    Carta habilitada
-                  </label>
-                  <label className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" checked={mx.published} onChange={(e) => updateMx({ published: e.target.checked })} />
-                    Publicar
-                  </label>
-                  <div className="flex justify-end">
-                    <Button onClick={() => save()} disabled={saving}>
-                      <Sparkles className="h-4 w-4" />
-                      {saving ? "Publicando…" : "Guardar y publicar"}
-                    </Button>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="ts-body-strong">
+                      {mx.enabled && mx.published ? "Tu carta está publicada" : "Tu carta todavía está en borrador"}
+                    </p>
+                    <p className="ts-body mt-1 text-muted-foreground">
+                      {mx.enabled && mx.published
+                        ? "Los clientes ya ven esta carta en el link público y en los QR. Si cambiás un precio o un producto, se actualiza solo."
+                        : "Sólo vos podés verla en Vista previa. Al publicar, queda visible para tus clientes."}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {mx.published ? (
+                      <Button
+                        variant="secondary"
+                        onClick={() => save({ published: false })}
+                        disabled={saving}
+                      >
+                        Pausar publicación
+                      </Button>
+                    ) : (
+                      <Button onClick={() => save({ enabled: true, published: true })} disabled={saving}>
+                        <Sparkles className="h-4 w-4" />
+                        {saving ? "Publicando…" : "Publicar mi carta"}
+                      </Button>
+                    )}
                   </div>
                 </div>
               </Card>
@@ -733,6 +744,70 @@ export function MxSetup() {
         </>
       )}
     </main>
+  );
+}
+
+/**
+ * Miniatura de la plantilla con los productos REALES del comercio: se elige
+ * viendo cómo queda, no imaginando el nombre ("Inmersiva" no dice nada).
+ */
+function TemplatePreview({ templateId, products }: { templateId: MxTemplate; products: MxCatalogProduct[] }) {
+  const money = (n: number | string) => `$${Number(n ?? 0).toLocaleString("es-AR")}`;
+  const real = products.filter((p) => p.available !== false).slice(0, 3);
+  const firstPhoto = real.find((p) => p.image_url) ?? real[0] ?? null;
+
+  if (!real.length) {
+    return (
+      <div className="mb-3 grid h-24 content-center gap-2 rounded-lg bg-muted/30 p-3" aria-hidden="true">
+        <div className="h-3 w-2/3 rounded bg-muted-foreground/20" />
+        <div className="h-3 w-1/2 rounded bg-muted-foreground/15" />
+        <div className="h-3 w-3/5 rounded bg-muted-foreground/10" />
+      </div>
+    );
+  }
+
+  if (templateId === "immersive-hybrid") {
+    return (
+      <div className="relative mb-3 h-24 overflow-hidden rounded-lg bg-muted" aria-hidden="true">
+        {firstPhoto?.image_url ? (
+          <ProductImage src={firstPhoto.image_url} name={firstPhoto.name} category={firstPhoto.category} alt="" className="absolute inset-0 h-full w-full object-cover" />
+        ) : null}
+        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-2 pt-6">
+          <p className="truncate text-xs font-bold text-white">{firstPhoto?.name}</p>
+          <p className="text-[11px] text-white/80">{firstPhoto ? money(firstPhoto.promo_price ?? firstPhoto.price) : ""}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (templateId === "fast-kitchen") {
+    return (
+      <div className="mb-3 grid h-24 grid-cols-2 gap-1.5 overflow-hidden rounded-lg bg-muted/20 p-1.5" aria-hidden="true">
+        {real.slice(0, 4).map((p) => (
+          <div key={p.id} className="overflow-hidden rounded-md bg-card">
+            {p.image_url ? <ProductImage src={p.image_url} name={p.name} category={p.category} alt="" className="h-10 w-full object-cover" /> : <div className="h-10 bg-muted" />}
+            <p className="truncate px-1.5 py-1 text-[10px] font-semibold">{p.name}</p>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  // editorial / minimal: filas con nombre y precio (editorial sin tarjeta).
+  return (
+    <div className={`mb-3 grid h-24 content-start gap-1.5 overflow-hidden rounded-lg p-2 ${templateId === "editorial" ? "bg-card" : "bg-muted/20"}`} aria-hidden="true">
+      {real.map((p) => (
+        <div key={p.id} className={`flex items-center gap-2 ${templateId === "editorial" ? "border-b border-border/60 py-1" : ""}`}>
+          {templateId === "minimal" ? (
+            p.image_url
+              ? <ProductImage src={p.image_url} name={p.name} category={p.category} alt="" className="h-7 w-7 rounded-md object-cover" />
+              : <div className="h-7 w-7 rounded-md bg-muted" />
+          ) : null}
+          <p className="min-w-0 flex-1 truncate text-[11px] font-semibold">{p.name}</p>
+          <p className="text-[11px] text-muted-foreground">{money(p.promo_price ?? p.price)}</p>
+        </div>
+      ))}
+    </div>
   );
 }
 

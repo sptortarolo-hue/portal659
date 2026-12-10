@@ -189,8 +189,8 @@ export function MxHome({
 
         <div className="mx-hero-overlay" aria-hidden="true" />
 
-        <div className="mx-hero-content">
-          <div className="mx-hero-brand">
+        <div className="mx-hero-content" style={hero.align === "center" ? { textAlign: "center" } : undefined}>
+          <div className="mx-hero-brand" style={hero.align === "center" ? { justifyContent: "center" } : undefined}>
             {logo ? (
               <span className="mx-hero-logo">
                 {azahar ? <MxImage src={logo} name={storeName} alt={storeName} className="w-full h-full" eager /> : <ProductImage src={logo} name={storeName} alt={storeName} className="w-full h-full" eager />}
@@ -209,7 +209,7 @@ export function MxHome({
           <h1 className="mx-hero-title">{heroTitle}</h1>
           {heroSubtitle && <p className="mx-hero-sub">{heroSubtitle}</p>}
 
-          <div className="mx-hero-meta">
+          <div className="mx-hero-meta" style={hero.align === "center" ? { justifyContent: "center" } : undefined}>
             {open === true && <span className="mx-chip mx-chip-open">Abierto ahora</span>}
             {open === false && <span className="mx-chip mx-chip-closed">Cerrado ahora</span>}
             {todayHoursText && (
@@ -220,7 +220,7 @@ export function MxHome({
             )}
           </div>
 
-          <div className="mx-hero-actions">
+          <div className="mx-hero-actions" style={hero.align === "center" ? { justifyContent: "center" } : undefined}>
             <button onClick={onEnterMenu} className="mx-primary-action mx-hero-cta">
               {heroCta}
               <ArrowRight size={18} aria-hidden="true" />

@@ -13,6 +13,9 @@ import { MxImage } from "./mx-image";
 
 type Section = { name: string; items: any[] };
 
+/** Categoría virtual de la vista carta: todo el menú (sin filtrar). */
+const MX_TODO_CAT = "__todo__";
+
 /**
  * Contexto interno: la tarjeta de producto se dibuja en dos vistas (lista y
  * carta), así que en vez de pasar 10 props por todos lados vive acá.
@@ -122,10 +125,15 @@ export function MxExplore({
   function prefersReduced() { return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
 
   // Botón "atrás" del navegador: dentro de una categoría, volver a la grilla
-  // (mismo patrón que la ficha de producto).
+  // (mismo patrón que la ficha de producto). OJO: cerrar la ficha también
+  // dispara popstate PERO el estado alcanzado sigue siendo el de esta
+  // categoría ({mxCat}) — ahí NO hay que cerrar la categoría, sólo la ficha.
   useEffect(() => {
     if (!drill) return;
-    const onPop = () => setOpenCat(null);
+    const onPop = (e: PopStateEvent) => {
+      const st = e.state as { mxCat?: string } | null;
+      if (!st?.mxCat) setOpenCat(null);
+    };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [drill]);
@@ -197,7 +205,7 @@ function scrollToSection(name: string | null) {
           <input
             value={query}
             onChange={(e) => { setQuery(e.target.value); setFilterCat(null); setActiveCat(null); }}
-            placeholder="Buscar café, desayuno, merienda…"
+            placeholder={azahar ? "Buscar café, desayuno, merienda…" : "Buscar en el menú…"}
             aria-label="Buscar en el menú"
           />
           {query && (
@@ -216,17 +224,26 @@ function scrollToSection(name: string | null) {
               <button type="button" className="mx-drill-back" onClick={leaveCat}>
                 <ArrowLeft size={16} aria-hidden="true" /> Volver
               </button>
-              <h2 className="mx-drill-title">{openCat}</h2>
+              <h2 className="mx-drill-title">{openCat === MX_TODO_CAT ? "Todo el menú" : openCat}</h2>
               <span className="mx-drill-count">
-                {(sections.find((s) => norm(s.name) === norm(openCat))?.items || []).length}{" "}
-                {(sections.find((s) => norm(s.name) === norm(openCat))?.items || []).length === 1 ? "producto" : "productos"}
+                {openCat === MX_TODO_CAT
+                  ? sections.reduce((n, s) => n + (s.items?.length || 0), 0)
+                  : (sections.find((s) => norm(s.name) === norm(openCat))?.items || []).length}{" "}
+                {(openCat === MX_TODO_CAT
+                  ? sections.reduce((n, s) => n + (s.items?.length || 0), 0)
+                  : (sections.find((s) => norm(s.name) === norm(openCat))?.items || []).length) === 1 ? "producto" : "productos"}
               </span>
             </div>
             <div className="mx-menu-content">
-              {sections
-                .filter((s) => norm(s.name) === norm(openCat))
+              {(openCat === MX_TODO_CAT ? sections : sections.filter((s) => norm(s.name) === norm(openCat)))
                 .map((s, si) => (
                   <section key={`drill-${s.name}-${si}`} data-section={s.name} className="mx-section" aria-label={s.name}>
+                    {openCat === MX_TODO_CAT ? (
+                      <div className="mx-section-heading">
+                        <div><h2>{s.name}</h2></div>
+                        <span className="mx-section-count">{s.items.length} {s.items.length === 1 ? "producto" : "productos"}</span>
+                      </div>
+                    ) : null}
                     <div className="mx-product-grid">
                       {s.items.map((p) => (
                         <ProductCard key={String(p.id)} p={p} />
@@ -239,7 +256,7 @@ function scrollToSection(name: string | null) {
         ) : (
           <div className="mx-menu-content">
             <nav className="mx-cat-grid" aria-label="Categorías de la carta">
-              <button type="button" className="mx-cat-tile mx-cat-tile-all" onClick={() => scrollToSection(null)}>
+              <button type="button" className="mx-cat-tile mx-cat-tile-all" onClick={() => enterCat(MX_TODO_CAT)}>
                 <span className="mx-cat-tile-icon" aria-hidden="true"><List size={20} /></span>
                 <span className="mx-cat-tile-name">Todo el menú</span>
                 <span className="mx-cat-tile-count">{sections.reduce((n, s) => n + (s.items?.length || 0), 0)} productos</span>
@@ -325,32 +342,10 @@ function scrollToSection(name: string | null) {
             >
               <div className="mx-section-heading">
                 <div>
-                  {filterCat && <p className="mx-section-kicker">Categoría seleccionada</p>}
                   <h2>{s.name}</h2>
                 </div>
                 <span className="mx-section-count">{s.items.length} {s.items.length === 1 ? "producto" : "productos"}</span>
               </div>
-              {filterCat && norm(filterCat) === norm(s.name) && (() => {
-                const spotlightPhoto = s.items.find((p) => p.image_url)?.image_url;
-                const spotlightName = s.items.find((p) => p.image_url)?.name || s.items[0]?.name;
-                return (
-                  <div className="mx-category-spotlight" aria-label={`Detalle de la categoría ${s.name}`}>
-                    <div className="mx-category-spotlight-media">
-                      {spotlightPhoto ? <MxImage src={String(spotlightPhoto)} name={String(spotlightName || s.name)} alt="" category={s.name} /> : <MxNoPhoto name={s.name} category={s.name} />}
-                    </div>
-                    <div className="mx-category-spotlight-copy">
-                      <span className="mx-section-kicker">Categoría</span>
-                      <h3>{s.name}</h3>
-                      <p>{s.items.length} {s.items.length === 1 ? "producto disponible" : "productos disponibles"}. Elegí uno para ver toda su información.</p>
-                      <ul className="mx-category-products" aria-label="Productos destacados de la categoría">
-                        {s.items.slice(0, 3).map((p) => <li key={String(p.id)}>{p.name}</li>)}
-                      </ul>
-                      <button type="button" className="mx-secondary-action" onClick={() => scrollToSection(null)}>Ver todo el menú</button>
-                    </div>
-                  </div>
-                );
-              })()}
-
               <div className="mx-product-grid">
                 {s.items.map((p) => (
                   <ProductCard key={p.id} p={p} />

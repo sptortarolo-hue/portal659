@@ -521,3 +521,32 @@ export const MX_PUBLIC_PRODUCT_OMIT = [
   "cost_last", "cost_avg", "packaging_cost", "packaging_lines", "margin_list_id",
   "supplier_id", "cost", "price_source", "pricing_skipped",
 ] as const;
+
+/**
+ * Claves que NUNCA salen en el payload público, en ningún nivel de
+ * anidamiento (las presentaciones hijas viajan adentro del producto).
+ * La carta no dibuja presentaciones: no se envían.
+ */
+const PUBLIC_SENSITIVE_KEYS = new Set<string>([
+  ...MX_PUBLIC_PRODUCT_OMIT,
+  "_comboDefs", "_comboVariants",
+  "presentations",
+]);
+
+function stripSensitiveDeep(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripSensitiveDeep);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (PUBLIC_SENSITIVE_KEYS.has(k)) continue;
+      out[k] = stripSensitiveDeep(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** Producto público: sin costos/proveedor/margen en ningún nivel anidado. */
+export function sanitizePublicProduct(p: Record<string, unknown>): Record<string, unknown> {
+  return stripSensitiveDeep(p) as Record<string, unknown>;
+}

@@ -29,7 +29,9 @@ function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initial
   const mxList = useMxList();
   const { vendor, mx, products, sections, promos, categories, featuredIds, overrides, ordering, vertical, open, table, methods, hours } = model;
   const navMode = (model.navMode ?? mx.navMode ?? "lista") as "lista" | "carta";
-  const [view, setView] = useState<View>("home");
+  // QR de mesa válido → directo al menú (ya está sentado: quiere pedir).
+  // La portada queda para el QR genérico / links compartidos.
+  const [view, setView] = useState<View>(table ? "menu" : "home");
   const [openProduct, setOpenProduct] = useState<any | null>(null);
   const { count: orderCount } = useCart();
 
@@ -45,10 +47,10 @@ function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initial
   const coverUrl = mx.brand.cover_url ?? (vendor.image_url as string | null) ?? null;
   const overridesTyped = overrides as Record<string, MxProductOverride>;
   const activeMethods = methods ?? { pickup: true, delivery: true, mesa: false, mostrador: true };
-  // Mesa y pedido sin mesero son canales independientes. El servidor vuelve a validar ambos.
+  // La Carta QR es sólo para mesas del salón: sin QR de mesa no hay pedido
+  // (a lo sumo, la lista informativa en modo menu_only). El servidor revalida.
   const hasMesaTable = activeMethods.mesa && !!table;
-  const canOrderWithoutMesa = activeMethods.mostrador === true;
-  const effectiveOrdering = ordering && (hasMesaTable || canOrderWithoutMesa);
+  const effectiveOrdering = ordering && hasMesaTable;
   // Carta sola: no hay pedido, pero sí lista informativa para mostrársela al mozo.
   const informative = mx.mode === "menu_only";
   const canAddToOrder = ordering || informative;
@@ -146,6 +148,13 @@ function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initial
             {mesaNameLabel(table.name)}
           </div>
         )}
+
+        {/* QR de mesa que no identificó la mesa: avisar, nunca degradar en silencio. */}
+        {!table && model.context?.table ? (
+          <div className="mx-table-alert" role="status">
+            Este QR no identificó tu mesa. Pedíle al mozo o escaneá el QR que está en tu mesa.
+          </div>
+        ) : null}
 
         <MxBottomNav
           view={view === "search" ? "search" : view}

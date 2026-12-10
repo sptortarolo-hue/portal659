@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { gateRequest, gateError } from "@/lib/subscription-gate";
 import { upsertMxConfig, loadMxConfig, loadMxProductOverrides, MxMigrationError, mxTablesReady, type MxWriteInput } from "@/lib/menu-experience-server";
 import { mxVerticalEnabled, sanitizeMxSections } from "@/lib/menu-experience";
-import { queryMany } from "@/lib/db";
+import { queryMany, queryOne } from "@/lib/db";
 import { catalogPublicFor, resolveVendorPlan, vendorSellsOnline } from "@/lib/plans";
 import { isStoreOpen } from "@/lib/open-hours";
 import type { Plan } from "@/types/database";
@@ -32,10 +32,14 @@ export async function GET(request: Request) {
     hours: mx.hoursOverride ?? (vendor.hours as string | null) ?? null,
     open_override: (vendor.open_override as boolean | null) ?? null,
   });
+  const navCol = await queryOne<{ exists: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'menu_experience' AND column_name = 'nav_mode') AS exists`
+  ).catch(() => null);
   return NextResponse.json({
     mx,
     overrides,
     ready: await mxTablesReady(),
+    navReady: navCol?.exists === true,
     open,
     vendorId: vendor.id,
     plan: {

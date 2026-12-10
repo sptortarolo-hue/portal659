@@ -8,12 +8,13 @@
 import { queryOne, queryMany, hasTable, hasColumn, type Tx } from "@/lib/db";
 import { getPool } from "@/lib/db";
 import { loadCartaData, type CartaData } from "@/lib/carta-data";
-import { catalogPublicFor, vendorSellsOnline, resolveVendorPlan, type EffectivePlan } from "@/lib/plans";
+import { catalogPublicFor, resolveVendorPlan, type EffectivePlan } from "@/lib/plans";
 import type { Plan, Vendor } from "@/types/database";
 import { isStoreOpen } from "@/lib/open-hours";
+import { canPreviewVendor, isPreviewTokenValid, type PreviewActor, type PreviewVendor } from "@/lib/preview";
 import {
-  resolveMxConfig, defaultMxConfig, mxOrderedCategories, mxFeaturedIds, mxOrderingEnabled, MX_PUBLIC_PRODUCT_OMIT,
-  sanitizeMxSections, MX_SECTION_OTHERS, MX_NAV_DEFAULT,
+  resolveMxConfig, defaultMxConfig, mxOrderedCategories, mxFeaturedIds,
+  sanitizeMxSections, MX_SECTION_OTHERS, MX_NAV_DEFAULT, sanitizePublicProduct,
   type MenuExperienceConfig, type MxProductOverride, type MxProduct, type MxContext, type MxNavMode,
 } from "@/lib/menu-experience";
 
@@ -25,6 +26,44 @@ export class MxMigrationError extends Error {
 
 export class MxNotFoundError extends Error {
   constructor(message = "Comercio no encontrado") { super(message); this.name = "MxNotFoundError"; }
+}
+
+/** La carta existe pero está en borrador/pausada: no es pública. */
+export class MxNotPublishedError extends Error {
+  constructor() { super("La carta todavía no está publicada"); this.name = "MxNotPublishedError"; }
+}
+
+/** Token de preview usable (`?preview=1` solo vale con sesión dueña/admin). */
+export function mxPreviewTokenParam(raw: string | string[] | null | undefined): string | null {
+  const t = Array.isArray(raw) ? raw[0] : raw;
+  return typeof t === "string" && t.trim() && t.trim() !== "1" ? t.trim() : null;
+}
+
+/**
+ * ¿Quién puede ver una carta NO publicada? Dueño, admin o token de preview
+ * válido del comercio. Nunca un `?preview=1` anónimo: eso filtraba cualquier
+ * borrador (y comercios ocultos) a quien adivinara la URL.
+ */
+export function isMxPreviewAuthorized(
+  vendor: Record<string, unknown>,
+  actor: PreviewActor,
+  tokenParam?: string | null
+): boolean {
+  if (actor?.isAdmin) return true;
+  const ownerId = typeof vendor.user_id === "string" ? vendor.user_id : null;
+  if (actor && ownerId && actor.userId === ownerId) return true;
+  const token = mxPreviewTokenParam(tokenParam ?? undefined);
+  if (!token) return false;
+  return isPreviewTokenValid(vendor as unknown as PreviewVendor, token);
+}
+
+/** Visibilidad del comercio (pública/privada/oculta) con el mismo criterio que el micrositio. */
+export function canViewMxVendor(vendor: Record<string, unknown>, actor: PreviewActor, tokenParam?: string | null): boolean {
+  return canPreviewVendor({
+    vendor: vendor as unknown as PreviewVendor,
+    actor,
+    tokenParam: mxPreviewTokenParam(tokenParam ?? undefined),
+  });
 }
 
 /** Simple pool-as-tx shim para `hasTable`/`hasColumn`. */
@@ -102,11 +141,39 @@ export async function loadMxProductOverrides(vendorId: string): Promise<Record<s
 /* Sanitizar producto público: NUNCA cost_* / margin / supplier / mp   */
 /* ------------------------------------------------------------------ */
 
-export function sanitizePublicProduct(p: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...p };
-  for (const k of MX_PUBLIC_PRODUCT_OMIT) delete out[k];
-  delete (out as { _comboDefs?: unknown })._comboDefs;
-  delete (out as { _comboVariants?: unknown })._comboVariants;
+// La sanitización vive en el módulo puro (testeable sin Next/pg).
+export { sanitizePublicProduct };
+
+/** Allowlist de variante pública: la carta usa precio/stock/color/talle, nada de costos. */
+const PUBLIC_VARIANT_KEYS = [
+  "id", "product_id", "color", "talle", "price", "promo", "stock", "sku", "position",
+] as const;
+
+function pickPublicVariant(v: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of PUBLIC_VARIANT_KEYS) if (k in v) out[k] = v[k];
+  return out;
+}
+
+/** Allowlist de imagen pública. */
+const PUBLIC_IMAGE_KEYS = ["id", "product_id", "image_url", "color", "position"] as const;
+
+function pickPublicImage(v: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of PUBLIC_IMAGE_KEYS) if (k in v) out[k] = v[k];
+  return out;
+}
+
+function sanitizeByProduct<T extends Record<string, unknown>>(
+  map: Record<string, unknown[]> | undefined,
+  visibleIds: Set<string>,
+  pick: (row: Record<string, unknown>) => T
+): Record<string, T[]> {
+  const out: Record<string, T[]> = {};
+  for (const [pid, rows] of Object.entries(map || {})) {
+    if (!visibleIds.has(pid)) continue;
+    out[pid] = (rows || []).map((r) => pick(r as Record<string, unknown>));
+  }
   return out;
 }
 
@@ -166,20 +233,30 @@ export type MxPublicModel = {
 export async function buildMxPublicModel(opts: {
   vendor: MxVendorRow;
   context: MxContext;
-  /** true = preview autenticado (no exigir published) */
+  /**
+   * Preview AUTORIZADO (dueño/admin/token válido), ya resuelto por el caller
+   * con `isMxPreviewAuthorized`. Un simple `?preview=1` anónimo NO alcanza.
+   * `preview` (legacy) se ignora a propósito: era la puerta del filtro.
+   */
+  previewAuthorized?: boolean;
   preview?: boolean;
 }): Promise<MxPublicModel> {
   const vendor = opts.vendor;
   const vertical = (vendor.vertical as string | null) ?? null;
   const vendorId = vendor.id;
   const mx = await loadMxConfig(vendorId, vertical);
+
+  // Publicar tiene que significar algo: sin enabled+published sólo entra
+  // quien está autorizado a previsualizar.
+  if (!(mx.enabled && mx.published) && opts.previewAuthorized !== true) {
+    throw new MxNotPublishedError();
+  }
   const plans = await queryMany<Plan>(`SELECT * FROM plans ORDER BY sort ASC`).catch(() => [] as Plan[]);
 
   const isPublicListing = (vendor as { visibility?: string | null }).visibility === "public" ||
     ((vendor as { visibility?: unknown }).visibility == null && (vendor as { visible?: boolean | null }).visible !== false);
   const catalogPublic = catalogPublicFor({ ...(vendor as unknown as Vendor), visible: isPublicListing }, plans || []);
   const plan = resolveVendorPlan(vendor as unknown as Vendor, plans || []) as EffectivePlan;
-  const sells = vendorSellsOnline(vendor as never, plans || []);
 
   const carta = await loadCartaData(vendorId, /*isCatalog*/ vertical === "moda" || vertical === "comercio", catalogPublic);
   const overrides = await loadMxProductOverrides(vendorId);
@@ -231,31 +308,49 @@ export async function buildMxPublicModel(opts: {
         return ai - bi;
       });
   }
-  const promos = (carta.promos || []).filter((item) => visibleProducts.has(String(item.id)));
+  // Promos: los productos YA sanitizados/visibles (nunca el objeto crudo del catálogo).
+  const promos = (carta.promos || [])
+    .map((item) => visibleProducts.get(String(item.id)))
+    .filter((p): p is MxProduct => Boolean(p));
 
-  // `menu_only` es carta de visor puro: nunca ordering (la lista para el mozo
-  // es informativa y vive del lado del cliente). Los tres caminos de abajo lo
-  // respetan, incluido `mesaOnly`, que antes lo ignoraba.
-  const orderingAllowed = mx.mode !== "menu_only";
-  const mesaOnly = orderingAllowed && mx.orderingMethods.mesa === true &&
-    mx.orderingMethods.pickup === false &&
-    mx.orderingMethods.delivery === false &&
-    mx.orderingMethods.mostrador === false;
-  // `mesa` es servicio en salón: no depende de `accepts_online_orders`. Los otros
-  // canales sí dependen de venta online y de su `orderingMethods` habilitado.
-  // Importante: activar `mostrador` ya no debe desactivar una mesa existente.
-  const onlineOrdering = orderingAllowed && mxOrderingEnabled({ mode: mx.mode, canCart: sells, vendorSellsOnline: sells, enabled: mx.enabled, published: mx.published, vertical });
-  const mesaOrdering = orderingAllowed && mx.orderingMethods.mesa === true &&
+  // Mapas por producto: sólo visibles y con allowlist (variantes/imágenes sin costos).
+  const visibleIds = new Set(visibleProducts.keys());
+  const modifiersByProduct = sanitizeByProduct(carta.modifiersByProduct, visibleIds, (r) => ({
+    id: r.id as string,
+    product_id: r.product_id as string,
+    group_name: r.group_name as string,
+    options: (r.options as unknown[]) ?? [],
+    required: r.required === true,
+    max_selections: r.max_selections as number,
+    min_selections: (r.min_selections as number | null) ?? null,
+    is_variant: r.is_variant === true,
+    price_mode: (r.price_mode as string | null) ?? null,
+    position: r.position as number,
+  }));
+  const variantsByProduct = sanitizeByProduct(carta.variantsByProduct, visibleIds, pickPublicVariant);
+  const imagesByProduct = sanitizeByProduct(carta.imagesByProduct, visibleIds, pickPublicImage);
+
+  // Overrides públicos: sólo visibles y sólo los campos de presentación.
+  const publicOverrides: Record<string, MxProductOverride> = {};
+  for (const p of products) {
+    const o = overrides[String(p.id)];
+    if (o) publicOverrides[String(p.id)] = publicOverride(o) as unknown as MxProductOverride;
+  }
+
+  // ALCANCE DE LA CARTA QR: sólo venta en mesas del salón. No hay mostrador,
+  // pickup ni delivery en MX (eso es el POS / el micrositio). `menu_only` es
+  // carta de visor + lista informativa para el mozo: nunca ordering.
+  const mesaOrdering = mx.mode !== "menu_only" && mx.orderingMethods.mesa === true &&
     mx.enabled === true && mx.published === true && plan.can("mesas") === true;
   const orderingHours = mx.hoursOverride ?? (vendor.hours as string | null) ?? null;
   const storeOpen = isStoreOpen({ hours: orderingHours, open_override: (vendor.open_override as boolean | null) ?? null });
   const acceptOrdersWhenClosed = (vendor as { accept_orders_when_closed?: boolean }).accept_orders_when_closed === true;
-  const ordering = (onlineOrdering || mesaOnly || mesaOrdering) && (storeOpen || acceptOrdersWhenClosed);
+  const ordering = mesaOrdering && (storeOpen || acceptOrdersWhenClosed);
   const methods = {
-    pickup: mx.orderingMethods.pickup && (vendor.delivery_options == null || String(vendor.delivery_options).includes("retiro") || String(vendor.delivery_options) === "ambos"),
-    delivery: mx.orderingMethods.delivery && (vendor.delivery_options == null || String(vendor.delivery_options).includes("domicilio") || String(vendor.delivery_options) === "ambos"),
+    pickup: false,
+    delivery: false,
     mesa: mx.orderingMethods.mesa && plan.can("mesas") === true,
-    mostrador: mx.orderingMethods.mostrador === true && plan.can("pos") === true && sells,
+    mostrador: false,
   };
 
   const table = await validateMxTable(vendorId, opts.context.table, opts.context.tableToken);
@@ -279,10 +374,10 @@ export async function buildMxPublicModel(opts: {
     sections,
     promos,
     featuredIds: [...featuredIds],
-    modifiersByProduct: carta.modifiersByProduct,
-    variantsByProduct: carta.variantsByProduct,
-    imagesByProduct: carta.imagesByProduct,
-    overrides,
+    modifiersByProduct,
+    variantsByProduct,
+    imagesByProduct,
+    overrides: publicOverrides,
     table,
     context: opts.context,
   };
@@ -353,10 +448,11 @@ export async function upsertMxConfig(vendorId: string, input: MxWriteInput, vert
     [
       vendorId, merged.enabled, merged.published, merged.mode, merged.template, merged.cardStyle, merged.density,
       JSON.stringify(merged.orderingMethods),
-      ...(hasNavMode ? [merged.navMode] : []),
       JSON.stringify(merged.sections), JSON.stringify(merged.featured),
       JSON.stringify(merged.categoryOrder), JSON.stringify(merged.promoIds), JSON.stringify(merged.hero),
       JSON.stringify(merged.theme), JSON.stringify(merged.brand), merged.hoursOverride, JSON.stringify(merged.qr), merged.locale,
+      // nav_mode va AL FINAL ($19): insertarlo en el medio corre todos los $n.
+      ...(hasNavMode ? [merged.navMode] : []),
     ]
   );
   return loadMxConfig(vendorId, vertical);

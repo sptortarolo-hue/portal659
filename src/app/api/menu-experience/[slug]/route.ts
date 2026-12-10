@@ -5,8 +5,10 @@ import type { Plan } from "@/types/database";
 import { withRateLimit } from "@/lib/api-wrapper";
 import { parseMxContext, mxVerticalEnabled } from "@/lib/menu-experience";
 import {
-  loadVendorBySlug, buildMxPublicModel, MxNotFoundError,
+  loadVendorBySlug, buildMxPublicModel, MxNotFoundError, MxNotPublishedError,
+  isMxPreviewAuthorized, canViewMxVendor, mxPreviewTokenParam,
 } from "@/lib/menu-experience-server";
+import { getPreviewActor } from "@/lib/preview";
 
 export const dynamic = "force-dynamic";
 
@@ -20,25 +22,30 @@ export const GET = withRateLimit(async (request: Request, context: { params: Pro
   const sp: Record<string, string | string[] | undefined> = {};
   url.searchParams.forEach((v, k) => { sp[k] = v; });
   const ctx = parseMxContext(sp);
-  const preview = url.searchParams.get("preview") != null;
+  const previewToken = mxPreviewTokenParam(url.searchParams.get("preview"));
 
   const vendor = await loadVendorBySlug(slug);
   if (!vendor) return NextResponse.json({ error: "Comercio no encontrado" }, { status: 404 });
   if (!mxVerticalEnabled(vendor.vertical)) return NextResponse.json({ error: "MENU EXPERIENCE no disponible en este rubro" }, { status: 404 });
 
-  const vis = (vendor as { visibility?: string | null }).visibility;
-  const visible = (vendor as { visible?: boolean | null }).visible;
-  const isPublicListing = vis === "public" || (vis == null && visible !== false);
-  if (!isPublicListing && !preview) return NextResponse.json({ error: "Comercio no encontrado" }, { status: 404 });
+  // Misma regla que el micrositio: público libre; privado/oculto sólo
+  // dueño/admin/token. Y la carta en borrador, sólo preview autorizado.
+  const actor = await getPreviewActor();
+  if (!canViewMxVendor(vendor as unknown as Record<string, unknown>, actor, previewToken)) {
+    return NextResponse.json({ error: "Comercio no encontrado" }, { status: 404 });
+  }
+  const previewAuthorized = isMxPreviewAuthorized(vendor as unknown as Record<string, unknown>, actor, previewToken);
 
   const plans = await queryMany<Plan>(`SELECT * FROM plans ORDER BY sort ASC`).catch(() => [] as Plan[]);
-  const catalogPublic = catalogPublicFor({ ...vendor, visible: isPublicListing } as never, plans || []);
+  const catalogPublic = catalogPublicFor({ ...vendor, visible: true } as never, plans || []);
 
   try {
-    const model = await buildMxPublicModel({ vendor, context: ctx, preview });
+    const model = await buildMxPublicModel({ vendor, context: ctx, previewAuthorized });
     return NextResponse.json({ ...model, catalogPublic });
   } catch (e) {
-    if (e instanceof MxNotFoundError) return NextResponse.json({ error: "Comercio no encontrado" }, { status: 404 });
+    if (e instanceof MxNotFoundError || e instanceof MxNotPublishedError) {
+      return NextResponse.json({ error: "Comercio no encontrado" }, { status: 404 });
+    }
     throw e;
   }
 }, { maxRequests: 60 });

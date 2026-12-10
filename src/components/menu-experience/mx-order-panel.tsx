@@ -27,6 +27,7 @@ type Props = {
 /** Línea tal como la dibuja el panel (carrito o lista MX: misma forma). */
 type Line = {
   offerId: string;
+  variantId?: string | null;
   name: string;
   qty: number;
   price: number;
@@ -49,7 +50,7 @@ type ItemsSource = {
 
 const money = (n: number) => `$${Number(n || 0).toLocaleString("es-AR")}`;
 
-/** Pedido de mesa (QR), pedido sin mesero o lista informativa de la carta sola. */
+/** Pedido de mesa (QR) o lista informativa de la carta sola. */
 export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering, informative = false }: Props) {
   const cart = useCart();
   const mxList = useMxList();
@@ -63,8 +64,23 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering, 
         items: mxList.items as unknown as Line[],
         count: mxList.count,
         subtotal: mxList.total,
-        setQty: (line, qty) => mxList.setQty(line.offerId, qty, (line.modifiers as MxListModifier[]) ?? null),
-        removeItem: (line) => mxList.removeItem(line.offerId, (line.modifiers as MxListModifier[]) ?? null),
+        setQty: (line, qty) =>
+          mxList.setQty(
+            {
+              offerId: line.offerId,
+              variantId: line.variantId ?? null,
+              modifiers: (line.modifiers as MxListModifier[]) ?? [],
+              unit: line.unit ?? null,
+            },
+            qty
+          ),
+        removeItem: (line) =>
+          mxList.removeItem({
+            offerId: line.offerId,
+            variantId: line.variantId ?? null,
+            modifiers: (line.modifiers as MxListModifier[]) ?? [],
+            unit: line.unit ?? null,
+          }),
         clear: mxList.clear,
         notes: mxList.notes,
         setNotes: mxList.setNotes,
@@ -138,7 +154,8 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering, 
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           vendorSlug: vendor.slug,
-          mode: isMesa ? "mesa" : "mostrador",
+          // La Carta QR es sólo mesas del salón (el panel sólo se monta con mesa).
+          mode: "mesa",
           tableId: isMesa ? tableId : null,
           tableToken: isMesa ? tableToken ?? null : null,
           customerName: name.trim() || null,
@@ -158,7 +175,7 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering, 
         orderNumber: data.orderNumber ?? null,
         pickupNumber: data.pickupNumber ?? null,
         status: "new",
-        method: isMesa ? "mesa" : "mostrador",
+        method: "mesa",
       });
       source.clear(); setOpen(false);
       orderKeyRef.current = null;
@@ -199,7 +216,7 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering, 
       )}
 
       {open && (
-        <div className="mx-root mx-order-modal" style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(0,0,0,.5)", display: "flex", alignItems: "flex-end", justifyContent: "center" }} role="dialog" aria-modal="true" aria-label={informative ? "Lista para el mozo" : isMesa ? "Pedido de mesa" : "Pedido sin mesero"}>
+        <div className="mx-root mx-order-modal" style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(0,0,0,.5)", display: "flex", alignItems: "flex-end", justifyContent: "center" }} role="dialog" aria-modal="true" aria-label={informative ? "Lista para el mozo" : "Pedido de mesa"}>
           <div style={{ position: "absolute", inset: 0 }} onClick={() => setOpen(false)} aria-hidden="true" />
           <div className="mx-order-sheet" style={{ position: "relative", background: "var(--mx-background)", color: "var(--mx-text)", borderRadius: "20px 20px 0 0", maxWidth: 640, width: "100%", maxHeight: "92vh", overflowY: "auto", padding: "1rem 1.1rem 1.4rem" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
@@ -212,7 +229,7 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering, 
             <p className="mx-muted" style={{ fontSize: 12, marginBottom: 8 }}>
               {informative
                 ? "Armá lo que te gustaría pedir y mostráselo al mozo. Esto no es un pedido: no se envía a la cocina."
-                : `${isMesa ? "Pedido para tu mesa." : "Pedido sin mesero; el local lo prepara para vos."} El precio y la disponibilidad se revalidan al confirmar.`}
+                : "Pedido para tu mesa. El local confirma precio y disponibilidad al recibirlo."}
             </p>
 
             {lines.length === 0 ? <p className="mx-muted" style={{ padding: "1rem 0" }}>Sin ítems.</p> : lines.map((i, idx) => (
@@ -260,11 +277,9 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering, 
             {error && <p style={{ color: "#e11d48", fontSize: 13, marginTop: 8 }} role="alert">{error}</p>}
 
             <button onClick={submit} disabled={sending || source.items.length === 0} className="mx-bg-primary mx-order-trigger" style={{ marginTop: 12, width: "100%", padding: "0.9rem", borderRadius: 14, fontWeight: 700, border: 0, cursor: sending ? "wait" : "pointer", opacity: sending || source.items.length === 0 ? 0.6 : 1 }}>
-              {sending ? "Enviando…" : informative ? "Mostrarle mi lista al mozo" : isMesa ? "Confirmar pedido a la mesa" : "Confirmar pedido sin mesero"}
+              {sending ? "Enviando…" : informative ? "Mostrarle mi lista al mozo" : "Confirmar pedido a la mesa"}
             </button>
-            {!informative && (
-              <p className="mx-muted" style={{ fontSize: 11, marginTop: 8, textAlign: "center" }}>El local revalida precio y disponibilidad.{mesaName ? ` ${mesaNameLabel(mesaName)}.` : ""}</p>
-            )}
+{}
           </div>
         </div>
       )}

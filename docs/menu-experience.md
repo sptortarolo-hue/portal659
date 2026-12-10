@@ -1,23 +1,46 @@
-# MENU EXPERIENCE — IMMERSIVE HYBRID · BOTH
+# MENU EXPERIENCE — Carta QR de salón (`/menu/[slug]`)
 
-Módulo independiente `/menu/[slug]`. No duplica catálogo ni lógica comercial. No toca `order-service`, `pricing`, `stock`, `menu-studio`, `/tienda`, `/carta`, `/checkout`.
+Módulo independiente `/menu/[slug]` **sólo para gastronomía** y **sólo para vender en las mesas del salón**. No duplica catálogo ni lógica comercial: reusa `products`/`tables`/`orders` reales. No toca `order-service` como camino de pedido (tiene endpoint propio), sí reusa `resolveOrderPricing`.
+
+## Alcance (cerrado)
+
+- **Pedido por mesa QR** (`mode: ordering` legacy `both`): el QR lleva `?table=<id>&tableToken=<JWT>`. El token es la credencial física de la mesa: **sin vencimiento** (válido mientras la mesa exista); borrar la mesa lo revoca. Sin mesa identificada no hay pedido: la carta se mira.
+- **Sólo carta visual** (`mode: menu_only`): el cliente arma una **lista informativa** para mostrársela al mozo. Vive en su propio almacenamiento (`portal659_mx_list_<vendorId>`, TTL 24 h) y **nunca** pasa por el carrito del micrositio ni crea pedidos.
+- **Mostrador/pickup/delivery NO son canales MX**: el mostrador se opera desde el POS. El endpoint rechaza `mode:mostrador` con 403.
+
+## Publicación (significa algo)
+
+La carta completa sólo se sirve si `enabled && published`. En borrador/pausada, el público ve el estado amable “todavía no publicó su menú” (con botón de WhatsApp) y la API responde 404. El preview NO es un `?preview=1` libre: vale con sesión del dueño/admin o token de preview válido del comercio (`vendors.preview_token`). La visibilidad del comercio (pública/privada/oculta) sigue el mismo criterio que el micrositio (`canPreviewVendor`).
 
 ## Acceso
-- **Cliente**: `/menu/{slug}` ej `/menu/azahar`, QR, `?table=`, `?mesa=`, `?src=`, `?mode=`, `?campaign=`, `?ref=`, `?category=`, `?product=`, `?preview=`.
-- **Comercio**: `/vendor/dashboard` → **MENU EXPERIENCE** → `/vendor/menu-experience`. `gateRequest`, no `delivery`, no `staff`. Preview `?preview=1`, publicar.
-- **QR**: `GET /api/vendor/menu-experience/qr`. No invalida QR `/carta` + `/tienda`.
 
-## Modos
-`mode = menu_only | ordering | both` (default `both`). **MENU ONLY** sin carrito/envío/confirmación. **MENU+ORDERING/BOTH** reusa `useCart` + `POST /api/orders` + `POST /api/payments`. Server revalida precio/stock/cantidad/mods/combo con `resolveOrderPricing` + `createOrder`. **Mesa** `tables.id + vendor_id` server; `can('mesas')`. (F8 mesa public ordering `POST /api/menu-experience/order` pendiente; hoy mesa QR muestra mesa + `ordering_methods.mesa`, app ordering reusa `/api/orders`.)
+- **Cliente**: `/menu/{slug}` ej `/menu/azahar`, QR de mesa con `?table=&tableToken=`, `?product=` para abrir una ficha, `?preview=<token>` para previsualizar.
+- **Comercio**: `/vendor/dashboard` → **MENU EXPERIENCE** → `/vendor/menu-experience` (`gateRequest`; sin delivery/staff). Wizard de 6 pasos: Tipo → Catálogo → Secciones → Diseño → Mesas y QR → Publicar.
+- **QR**: `GET /api/vendor/menu-experience/qr?table=<id>&tableToken=1` (token permanente por mesa). El cartel genérico (`/vendor/carta-qr`, destino `menu`) apunta a la carta sin mesa: promete mirar/armar la lista, no pedir.
+
+## Presentación (todo presentación, nada de catálogo)
+
+- **Templates**: `immersive-hybrid` · `editorial` · `minimal` · `fast-kitchen` (+ `cardStyle`/`density` por preset). Azahar conserva identidad scoped `.mx-azahar`; el resto usa `mx.theme` del comercio.
+- **Navegación** (`nav_mode`): `lista` (buscador global + chips + secciones apiladas con scroll-spy) o `carta` (grilla de categorías → productos, con volver por botón y por atrás del navegador). La búsqueda es siempre global.
+- **Secciones propias** (`menu_experience.sections`): agrupamiento de presentación ajeno a las categorías del POS. Cada producto aparece una sola vez; lo no asignado cae en el bucket **“Otros”** (nunca desaparece). Sin secciones propias, la carta usa las categorías del catálogo.
+- **Ficha**: variantes/modificadores reales del catálogo; el servidor revalida precio/stock/mods al pedir (`resolveOrderPricing`).
+- **Payload público**: allowlist para variantes/imágenes y sanitización recursiva de productos (sin `cost_*`/proveedor/margen en ningún nivel; sin presentaciones; overrides sólo de productos visibles y sólo campos de presentación).
+
+## Pedido de mesa
+
+`POST /api/menu-experience/order` (rate-limit 10/min): revalida mesa con token, plan `mesas`, horario, productos ocultos en MX e idempotencia por `client_key` (tolerante). Crea `orders.channel='mesa'` con `table_id`, marca la mesa `ocupada`, campana + push al dueño y descuentos (`cash/promo/volume`) persistidos. **No reserva stock** (descuenta al cerrar la mesa, como el flujo de mesas actual) y no genera ficha CRM (el teléfono de mesa no es del cliente). El pago se define al cerrar la mesa; en el panel MX sólo se registra el medio elegido (no cobra online).
 
 ## Datos
-Reusa `vendors`, `products`, `vendor_categories`, `product_variants`, `product_images`, `product_modifiers`/`modifier_groups`, `combo_items`, `orders`, `tables`. Nuevo `menu_experience*` sólo presentación; `products.ingredients`/`products.allergens` nullable. **No `cost_*`, `mp_*`, `fiscal_*`, `preview_token`, `print_token`.**
 
-## Migración
-`supabase/self-host/migrate-menu-experience.sql`. **No se aplica desde acá.** `docker exec -i portal659-db psql -U portal659 -d portal659 < …`. Tolerante `hasTable` + 503 nombrando el archivo.
+Reusa `vendors`, `products`, `vendor_categories`, `product_variants`, `product_images`, `product_modifiers`/`modifier_groups`, `combo_items` (sólo lectura de precio al pedir), `orders`, `tables`. Nuevo `menu_experience*` sólo presentación; `products.ingredients`/`products.allergens` nullable. **Nunca** `cost_*`, `mp_*`, `fiscal_*`, `preview_token`, `print_token`, supplier ni márgenes en el payload público.
+
+## Migraciones
+
+- `supabase/self-host/migrate-menu-experience.sql` (tablas MX) — sin ella el panel avisa y la carta no se puede guardar.
+- `supabase/self-host/migrate-menu-experience-nav.sql` (`nav_mode`) — tolerante: sin ella el upsert guarda sin la columna, la carta queda en `lista` y el panel lo avisa.
+- Aplicar contra el contenedor: `docker exec -i portal659-db psql -U portal659 -d portal659 < supabase/self-host/<archivo>.sql`. **No se aplican desde acá.**
 
 ## Verificación
-`npx tsc --noEmit`, `npm run build`, `npm test`, `node scripts/check-menu-experience.mjs`. Mobile, `prefers-reduced-motion`, regresión `order-service`/`pricing`/`cart`/`mesas`.
 
-## Fases
-F1 auditoría · F2 arquitectura · F3 prototipo · F4 catálogo/API · F5 fichas · F6 carrito/pedidos · F7 admin · F8 QR · F9 pruebas. No todas a la vez. Referencia `azahar`.
+`npx tsc --noEmit` · `npm run build` · `npm test` · `node scripts/check-menu-experience.mjs` · `node scripts/check-cartel.ts`.
+E2E locales (Playwright, móvil 390×844 + desktop 1440×900): pedido de mesa real, lista informativa sin tocar el carrito ni crear pedidos, navegación por niveles (grilla → categoría → ficha → volver por botón y por atrás), secciones propias + bucket “Otros”, y 17 caminos negativos del endpoint (cerrado, sin token, token ajeno/alterado, producto oculto, `menu_only`, payload inválido).

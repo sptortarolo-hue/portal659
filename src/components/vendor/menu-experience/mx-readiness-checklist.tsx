@@ -25,13 +25,14 @@ type Props = {
   published: boolean;
   mode: "menu_only" | "ordering" | "both";
   mesa: boolean;
-  mostrador: boolean;
   open: boolean;
   plan: MxPlanState;
   tablesCount: number;
   visibleProducts: number;
   qrReady: number;
   hasHeroMedia: boolean;
+  /** Lleva al paso que resuelve cada ítem (si el padre lo provee). */
+  onFix?: (checkId: string) => void;
 };
 
 export function MxReadinessChecklist({
@@ -39,15 +40,15 @@ export function MxReadinessChecklist({
   published,
   mode,
   mesa,
-  mostrador,
   open,
   plan,
   tablesCount,
   visibleProducts,
   qrReady,
   hasHeroMedia,
+  onFix,
 }: Props) {
-  const canOrder = mode !== "menu_only" && (mesa || mostrador);
+  const canOrder = mode !== "menu_only" && mesa;
 
   const checks: Check[] = [
     {
@@ -64,73 +65,68 @@ export function MxReadinessChecklist({
     },
     {
       id: "mode",
-      label: "Pedido configurado",
+      label: "Pedido en la mesa",
       detail: canOrder
-        ? mesa && mostrador
-          ? "Pedido por mesa y mostrador."
-          : mesa
-            ? "Pedido por mesa QR."
-            : "Pedido por mostrador."
-        : "Elegí mesa o mostrador, o dejá la carta en solo menú.",
-      ok: mode === "menu_only" ? true : mesa || mostrador,
+        ? "El cliente pide desde su mesa con el QR."
+        : mode === "menu_only"
+          ? "Carta para mirar, con lista para mostrarle al mozo."
+          : "Elegí pedir en la mesa, o dejá la carta en sólo para mirar.",
+      ok: mode === "menu_only" ? true : mesa,
       warning: mode === "menu_only",
     },
     {
       id: "plan",
       label: "Plan compatible",
       detail: mesa && !plan.canMesas
-        ? "Mesa QR requiere plan Gestión integral."
-        : mostrador && !plan.canPos
-          ? "Mostrador requiere plan Gestión integral."
-          : mesa || mostrador
-            ? "El plan habilita el canal elegido."
-            : "Solo menú no requiere plan de pedidos.",
-      ok: mesa && !plan.canMesas ? false : mostrador && !plan.canPos ? false : true,
+        ? "Pedir en la mesa requiere plan Gestión integral."
+        : mesa
+          ? "El plan habilita el pedido en la mesa."
+          : "Sólo para mirar no requiere plan de pedidos.",
+      ok: mesa && !plan.canMesas ? false : true,
     },
     {
       id: "catalog",
       label: "Catálogo con productos",
-      detail: `${visibleProducts} platos visibles en la carta.`,
-      ok: visibleProducts > 0,
+      detail: plan.catalogPublic === false
+        ? "Tu plan no publica el catálogo: la carta se ve vacía hasta contratar un plan pago."
+        : `${visibleProducts} platos visibles en la carta.`,
+      ok: visibleProducts > 0 && plan.catalogPublic !== false,
     },
-    {
-      id: "tables",
-      label: "Mesas cargadas",
-      detail: mesa ? `${tablesCount} mesas creadas.` : "No aplica para mostrador.",
-      ok: mesa ? tablesCount > 0 : true,
-      warning: !mesa,
-    },
-    {
-      id: "qrs",
-      label: "QR listos",
-      detail: mesa ? `${qrReady} QRs generados.` : "No aplica para mostrador.",
-      ok: mesa ? qrReady > 0 : true,
-      warning: !mesa,
-    },
-    {
-      id: "online",
-      label: "Venta online",
-      detail: mostrador
-        ? plan.sellsOnline && plan.catalogPublic
-          ? "El comercio acepta pedidos online."
-          : "Mostrador necesita catálogo público y venta online activa."
-        : "No aplica para pedido por mesa.",
-      ok: mostrador ? Boolean(plan.sellsOnline && plan.catalogPublic) : true,
-      warning: !mostrador,
-    },
+    ...(mesa
+      ? [
+          {
+            id: "tables",
+            label: "Mesas cargadas",
+            detail: `${tablesCount} mesas creadas.`,
+            ok: tablesCount > 0,
+          } as Check,
+          {
+            id: "qrs",
+            label: "QR listos",
+            detail: qrReady > 0 ? `${qrReady} QRs generados en esta visita.` : "Los QR se generan al instante desde Mesas y QR: no bloquean la publicación.",
+            // Nunca bloquea: el QR se genera cuando se imprime; contar los de esta sesión castigaba al recargar.
+            ok: true,
+            warning: qrReady === 0,
+          } as Check,
+        ]
+      : []),
     {
       id: "hours",
       label: "Horario / carta activa",
-      detail: open ? "El comercio está abierto." : "Está cerrado ahora: la carta se ve, pero no toma pedidos.",
-      ok: open,
-      warning: true,
+      detail: open
+        ? "El comercio está abierto."
+        : "Está cerrado ahora: la carta se ve, pero no toma pedidos. Podés publicar igual.",
+      // Nunca bloquea: cerrado se publica igual y abre solo en horario.
+      ok: true,
+      warning: !open,
     },
     {
       id: "hero",
       label: "Portada lista",
       detail: hasHeroMedia ? "La carta tiene foto o video." : "Podés sumar una foto o video para la portada.",
-      ok: hasHeroMedia,
-      warning: true,
+      // Nunca bloquea: sin portada la carta usa el logo/foto del local.
+      ok: true,
+      warning: !hasHeroMedia,
     },
   ];
 
@@ -172,6 +168,15 @@ export function MxReadinessChecklist({
               <div className="min-w-0 flex-1">
                 <p className="ts-body-strong">{c.label}</p>
                 <p className="ts-body text-muted-foreground">{c.detail}</p>
+                {onFix && (!c.ok || c.warning) ? (
+                  <button
+                    type="button"
+                    onClick={() => onFix(c.id)}
+                    className="ts-body mt-1 font-semibold text-primary underline-offset-2 hover:underline"
+                  >
+                    {c.ok ? "Revisar" : "Ir a resolverlo"}
+                  </button>
+                ) : null}
               </div>
               <Badge tone={!c.ok ? "danger" : c.warning ? "warning" : "success"}>
                 {!c.ok ? "Falta" : c.warning ? "Revisar" : "OK"}

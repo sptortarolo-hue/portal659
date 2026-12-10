@@ -37,7 +37,13 @@ export type MxListItem = {
   image?: string | null;
 };
 
-export type MxListState = { items: MxListItem[]; notes: string };
+export type MxListState = { items: MxListItem[]; notes: string; savedAt?: number };
+
+/** La lista vence a las 24 h (mismo criterio que los borradores del panel). */
+export const MX_LIST_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** Clave de línea: todo lo que identifica a una línea (para add/setQty/remove). */
+export type MxListLineKey = Pick<MxListItem, "offerId" | "variantId" | "modifiers" | "unit">;
 
 type MxListApi = {
   items: MxListItem[];
@@ -45,8 +51,8 @@ type MxListApi = {
   setNotes: (notes: string) => void;
   /** Devuelve true si abrió una línea nueva (false = sumó a una existente). */
   addItem: (item: MxListItem) => boolean;
-  setQty: (offerId: string, qty: number, modifiers?: MxListModifier[] | null, variantId?: string | null) => void;
-  removeItem: (offerId: string, modifiers?: MxListModifier[] | null, variantId?: string | null) => void;
+  setQty: (key: MxListLineKey, qty: number) => void;
+  removeItem: (key: MxListLineKey) => void;
   clear: () => void;
   count: number;
   total: number;
@@ -58,14 +64,22 @@ function storageKey(vendorId: string): string {
   return `portal659_mx_list_${vendorId}`;
 }
 
-/** Firma de línea: mismo producto + variante + mismas opciones = misma línea. */
-function signature(i: MxListItem): string {
+/**
+ * Firma ÚNICA de línea (add/setQty/remove la comparten: antes cada una firmaba
+ * distinto y las líneas con variante/unidad quedaban inmutables).
+ */
+export function mxListLineSignature(i: MxListLineKey): string {
   return JSON.stringify([
     String(i.offerId),
     i.variantId ?? null,
-    (i.modifiers || []).map((m) => [m.group, m.label]),
+    // Orden independiente: las mismas opciones en otro orden son la misma línea.
+    (i.modifiers || []).map((m) => [m.group, m.label]).sort((a, b) => `${a[0]}|${a[1]}`.localeCompare(`${b[0]}|${b[1]}`)),
     i.unit ?? null,
   ]);
+}
+
+function signature(i: MxListItem): string {
+  return mxListLineSignature(i);
 }
 
 function loadList(vendorId: string): MxListState {
@@ -74,6 +88,10 @@ function loadList(vendorId: string): MxListState {
     const raw = window.localStorage.getItem(storageKey(vendorId));
     if (!raw) return EMPTY;
     const parsed = JSON.parse(raw) as Partial<MxListState>;
+    if (typeof parsed?.savedAt === "number" && Date.now() - parsed.savedAt > MX_LIST_TTL_MS) {
+      window.localStorage.removeItem(storageKey(vendorId));
+      return EMPTY;
+    }
     const items = Array.isArray(parsed?.items) ? parsed.items : [];
     return {
       items: items
@@ -90,7 +108,7 @@ function saveList(vendorId: string, state: MxListState): void {
   if (typeof window === "undefined") return;
   try {
     if (!state.items.length && !state.notes) window.localStorage.removeItem(storageKey(vendorId));
-    else window.localStorage.setItem(storageKey(vendorId), JSON.stringify(state));
+    else window.localStorage.setItem(storageKey(vendorId), JSON.stringify({ ...state, savedAt: Date.now() }));
   } catch {
     /* privado / sin cuota: la lista queda solo en memoria */
   }
@@ -126,8 +144,8 @@ export function MxListProvider({ vendorId, children }: { vendorId: string; child
     return created;
   }, []);
 
-  const setQty = useCallback((offerId: string, qty: number, modifiers?: MxListModifier[] | null, variantId?: string | null) => {
-    const sig = JSON.stringify([String(offerId), variantId ?? null, (modifiers || []).map((m) => [m.group, m.label])]);
+  const setQty = useCallback((key: MxListLineKey, qty: number) => {
+    const sig = mxListLineSignature(key);
     setState((prev) => ({
       ...prev,
       items: qty > 0
@@ -136,8 +154,8 @@ export function MxListProvider({ vendorId, children }: { vendorId: string; child
     }));
   }, []);
 
-  const removeItem = useCallback((offerId: string, modifiers?: MxListModifier[] | null, variantId?: string | null) => {
-    const sig = JSON.stringify([String(offerId), variantId ?? null, (modifiers || []).map((m) => [m.group, m.label])]);
+  const removeItem = useCallback((key: MxListLineKey) => {
+    const sig = mxListLineSignature(key);
     setState((prev) => ({ ...prev, items: prev.items.filter((i) => signature(i) !== sig) }));
   }, []);
 

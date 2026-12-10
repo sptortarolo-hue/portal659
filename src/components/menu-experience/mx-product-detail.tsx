@@ -244,10 +244,10 @@ export function MxProductDetail({
             <>
               <p className="mx-sheet-context">
                 {informative
-                  ? "Sumar a tu lista para mostrársela al mozo. Esto no es un pedido."
+                  ? "Sumar a tu lista para mostrársela al mozo."
                   : isMesa
-                  ? `Sumar a la ${mesaNameLabel(mesaName)}. El local revalida precio y disponibilidad.`
-                  : "Sumar a tu pedido. El local revalida precio y disponibilidad."}
+                  ? `Sumar a la ${mesaNameLabel(mesaName)}.`
+                  : "Sumar a tu pedido."}
               </p>
               {variants.length > 0 ? (
                 <div className="mx-sheet-add">

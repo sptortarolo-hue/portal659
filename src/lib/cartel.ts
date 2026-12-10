@@ -103,10 +103,12 @@ const CARTEL_COPY: Record<string, Partial<Record<CartelTarget, CartelCopy>> & { 
       badge: "0% comisión",
     },
     menu: {
-      title: "Escaneá y pedí desde tu mesa",
+      // QR genérico (vidriera/entrada): no lleva mesa, así que no promete pedido.
+      // El pedido por mesa va en el QR de cada mesa (token + mesa precargada).
+      title: "Escaneá y mirá la carta",
       subtitle: "La carta completa, siempre actualizada",
-      steps: [step("Escaneá con la cámara", "Escaneá"), step("Elegí tu plato", "Elegí"), step("Pedí desde la mesa", "Pedí")],
-      badge: "Sin mesero",
+      steps: [step("Escaneá con la cámara", "Escaneá"), step("Mirá el menú", "Mirá"), step("Armá tu lista", "Lista")],
+      badge: "Siempre actualizada",
     },
   },
   comercio: {

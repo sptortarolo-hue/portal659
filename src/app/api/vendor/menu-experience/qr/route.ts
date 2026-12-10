@@ -38,7 +38,7 @@ export async function GET(request: Request) {
       const { signMxTableToken } = await import("@/lib/mx-table-token");
       tableToken = await signMxTableToken(gate.vendor.id, table);
       target.searchParams.set("tableToken", tableToken);
-    } catch { /* sin JWT_SECRET: QR sin token, server revalida table */ }
+    } catch { /* sin JWT_SECRET: el QR sale sin token y la carta no identifica la mesa (revisar el server) */ }
   }
 
   const dataUrl = await QRCode.toDataURL(target.toString(), { width: 1200, margin: 3, errorCorrectionLevel: "H" });

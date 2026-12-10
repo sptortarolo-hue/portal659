@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { MpQrModal } from "@/components/vendor/mp-qr-modal";
 import { PosSuccessModal, type PosSuccessData } from "@/components/vendor/pos-success-modal";
+import { PosPayModal } from "@/components/vendor/pos-pay-modal";
 import { ModifierPicker } from "@/components/offers/modifier-picker";
 import { ProductPickCard } from "@/components/vendor/product-pick-card";
 import { CustomerPicker, type LookupCustomer } from "@/components/vendor/customer-picker";
@@ -284,10 +285,27 @@ export function Mostrador({
   const [discountKind, setDiscountKind] = useState<"amount" | "percent">("amount");
   const [discountValue, setDiscountValue] = useState("");
   const [discountReason, setDiscountReason] = useState("");
+  // Motivo del descuento: opcional, se muestra solo si se pide (el flujo F3
+  // es valor + Enter; el motivo no debe robarte una línea ni el foco).
+  const [discountReasonOpen, setDiscountReasonOpen] = useState(false);
+  // Descuentos aplicados con F3/Enter: cada entrada es única y se acumula
+  // con las demás ($ y % en cualquier orden), calculadas una sobre lo que
+  // deja la anterior. El borrador en curso se suma en vivo al final.
+  const [discountEntries, setDiscountEntries] = useState<
+    { id: string; kind: "amount" | "percent"; value: number; reason: string }[]
+  >([]);
+  // Modal de cobro (POS): elige medio de pago y confirma; el panel solo lo abre.
+  const [payModalOpen, setPayModalOpen] = useState(false);
+  // El modal se cierra solo cuando el cobro progresó: venta realizada (modal
+  // de éxito) o QR de MP abierto para acreditar por webhook.
+  useEffect(() => {
+    if (successData || qrOpen) setPayModalOpen(false);
+  }, [successData, qrOpen]);
   const clearManualDiscount = useCallback(() => {
     setDiscountValue("");
     setDiscountReason("");
     setDiscountKind("amount");
+    setDiscountEntries([]);
   }, []);
   const clearSaleForm = useCallback(() => {
     clearDraft(vendorId, "mostrador");
@@ -319,6 +337,7 @@ export function Mostrador({
     setFiscalReceptorCond("6");
     setCashAmount("");
     setSplitPayments([]);
+    setPayModalOpen(false);
     setSheetOpen(false);
     setSaving(false);
   }, [vendorId, clearManualDiscount]);
@@ -404,13 +423,6 @@ export function Mostrador({
     persistMostradorView(v);
   }
   const posMode = view === "pos";
-  // En POS se oculta la sidebar del dashboard (hay rail propio adentro);
-  // la barra superior del sitio queda visible, sin duplicar controles.
-  useEffect(() => {
-    if (!posMode) return;
-    document.body.classList.add("pos-shell-lite");
-    return () => { document.body.classList.remove("pos-shell-lite"); };
-  }, [posMode]);
   // En POS las opciones de Descuento y Monto arrancan desplegadas y bien
   // separadas; Giftcard queda cerrada. La vista clásica conserva sus estados.
   useEffect(() => {
@@ -499,6 +511,26 @@ export function Mostrador({
   // Ref del buscador de productos: tras agregar con Enter el foco vuelve acá
   // (flujo escáner, solo puntero fino para no levantar el teclado en mobile).
   const searchRef = useRef<HTMLInputElement | null>(null);
+  // F3/Enter: aplica el descuento en curso como una entrada más (se acumula
+  // con las anteriores, $ o %) y devuelve el cursor al buscador.
+  const applyDiscountEntry = useCallback(() => {
+    const v = Number(discountValue) || 0;
+    if (v > 0) {
+      setDiscountEntries((prev) => [
+        ...prev,
+        {
+          id: `d-${Date.now()}-${prev.length}`,
+          kind: discountKind,
+          value: discountKind === "percent" ? Math.min(v, 100) : v,
+          reason: discountReason.trim(),
+        },
+      ]);
+      setDiscountValue("");
+      setDiscountReason("");
+      setDiscountKind("percent");
+    }
+    requestAnimationFrame(() => searchRef.current?.focus());
+  }, [discountValue, discountKind, discountReason]);
   // Dirección de entrega: foco tras definir cliente en un envío.
   const addrRef = useRef<HTMLInputElement | null>(null);
   // % descuento en efectivo del comercio (0 = sin descuento).
@@ -675,15 +707,27 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   });
   const posDeliveryFee = method === "delivery" ? posResolvedDelivery.fee : 0;
   const posOutOfAreaFlag = method === "delivery" && posResolvedDelivery.outOfArea;
-  // Descuento manual en vivo (espejo; el servidor recalcula y manda): $ o %
-  // sobre el neto de mercadería, capado a la base. No aplica al fiado.
+  // Descuento manual en vivo (espejo; el servidor recalcula y manda): se
+  // acumulan las entradas aplicadas (F3 + Enter) y el borrador en curso,
+  // cada una sobre lo que deja la anterior. No aplica al fiado.
   const discountBase = Math.max(0, netSubtotal);
   const discountValNum = Number(discountValue) || 0;
+  const discountStack: { id: string; kind: "amount" | "percent"; value: number; reason: string }[] = [
+    ...discountEntries,
+    ...(discountValNum > 0
+      ? [{ id: "draft", kind: discountKind, value: discountValNum, reason: discountReason }]
+      : []),
+  ];
   const manualDiscountAmount =
-    payment !== "fiado" && discountValNum > 0
-      ? discountKind === "percent"
-        ? Math.min(discountBase, Math.round((discountBase * Math.min(discountValNum, 100)) * 100) / 10000)
-        : Math.min(discountBase, Math.round(discountValNum * 100) / 100)
+    payment !== "fiado"
+      ? discountStack.reduce((acc, d) => {
+          const remaining = Math.max(0, discountBase - acc);
+          const amt =
+            d.kind === "percent"
+              ? Math.min(remaining, Math.round(remaining * Math.min(d.value, 100) * 100) / 10000)
+              : Math.min(remaining, Math.round(d.value * 100) / 100);
+          return Math.round((acc + amt) * 100) / 100;
+        }, 0)
       : 0;
   const payableTotal = Math.max(0, Math.round((netSubtotal - activeCashDiscount + posDeliveryFee - giftcardAmount - manualDiscountAmount) * 100) / 100);
   // "¿Con cuánto paga?" (efectivo): `ok` = el monto escrito alcanza el total
@@ -1601,6 +1645,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     fiscalReceptorNro: string; fiscalReceptorNombre: string;
     fiscalReceptorCond: string; posManualFee: string; sheetOpen: boolean;
     discountKind: "amount" | "percent"; discountValue: string; discountReason: string;
+    discountEntries?: { id: string; kind: "amount" | "percent"; value: number; reason: string }[];
     cashAmount: string; splitPayments: SplitRow[];
   };
   // Restaurar una sola vez al montar (si hay borrador con ítems).
@@ -1635,6 +1680,17 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         if (d.discountKind === "percent" || d.discountKind === "amount") setDiscountKind(d.discountKind);
         setDiscountValue(d.discountValue || "");
         setDiscountReason(d.discountReason || "");
+        setDiscountEntries(
+          Array.isArray(d.discountEntries)
+            ? d.discountEntries.filter(
+                (x) =>
+                  x &&
+                  (x.kind === "amount" || x.kind === "percent") &&
+                  Number.isFinite(Number(x.value)) &&
+                  Number(x.value) > 0
+              )
+            : []
+        );
         setRestored(true);
       }
     } catch { /* borrador corrupto: se ignora */ }
@@ -1651,12 +1707,12 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         items, customerName, customerPhone, customerAddress, posReferences,
         payment, method, notes, withFiscal, fiscalReceptorTipo,
         fiscalReceptorNro, fiscalReceptorNombre, fiscalReceptorCond, posManualFee,
-        sheetOpen, discountKind, discountValue, discountReason,
+        sheetOpen, discountKind, discountValue, discountReason, discountEntries,
         cashAmount, splitPayments,
       } satisfies SaleDraft);
     }, 400);
     return () => clearTimeout(t);
-  }, [items, customerName, customerPhone, customerAddress, posReferences, payment, method, notes, withFiscal, fiscalReceptorTipo, fiscalReceptorNro, fiscalReceptorNombre, fiscalReceptorCond, posManualFee, sheetOpen, discountKind, discountValue, discountReason, cashAmount, splitPayments, vendorId]);
+  }, [items, customerName, customerPhone, customerAddress, posReferences, payment, method, notes, withFiscal, fiscalReceptorTipo, fiscalReceptorNro, fiscalReceptorNombre, fiscalReceptorCond, posManualFee, sheetOpen, discountKind, discountValue, discountReason, discountEntries, cashAmount, splitPayments, vendorId]);
   function discardDraft() {
     clearDraft(vendorId, "mostrador");
     setItems([]);
@@ -1856,6 +1912,18 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   chargeStateRef.current = { method, hasItems: items.length > 0, saving, blocked: shiftBlocked };
   const chargeFnRef = useRef(charge);
   chargeFnRef.current = charge;
+  // Confirmación del modal de cobro (POS): mismo camino que el botón viejo,
+  // con el comprobante fiscal elegido en el modal.
+  const confirmPosCharge = () => {
+    if (items.length === 0 || saving || shiftBlocked || paymentBlocked) return;
+    if (payment === "qr") {
+      charge(true, "mercadopago", true, withFiscal);
+      return;
+    }
+    charge(true, undefined, undefined, withFiscal);
+  };
+  const confirmPosChargeRef = useRef(confirmPosCharge);
+  confirmPosChargeRef.current = confirmPosCharge;
   // Doble F9 para restablecer la venta (evita borrar una venta por accidente).
   const lastClearRef = useRef(0);
 
@@ -2010,6 +2078,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   // SIEMPRE su acción nativa (F3 = buscar, F5 = recargar). Las teclas que sí
   // escriben (Supr, +, −, flechas) se ignoran dentro de un campo.
   const posOverlayOpen = !!(
+    payModalOpen ||
     weighOpen ||
     sheetOpen ||
     methodModal ||
@@ -2038,14 +2107,28 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       // Cualquier tecla que no sea F9 desarma el doble F9 (no borrar por error).
       if (key !== "F9") lastClearRef.current = 0;
 
-      // F2: cobrar con ticket (sin comprobante fiscal), aunque el check
-      // "Facturar" esté tildado: es el atajo de caja rápida. No exige
-      // finePointer ni venta directa: es el atajo general del mostrador.
+      // Con el modal de cobro abierto: F2 confirma; el resto de atajos no
+      // corre detrás del modal (Escape lo cierra desde el propio Modal).
+      if (payModalOpen) {
+        if (key === "F2") {
+          e.preventDefault();
+          confirmPosChargeRef.current();
+        }
+        return;
+      }
+
+      // F2: en POS abre el modal de cobro (ahí se elige medio y comprobante);
+      // en clásico cobra directo con ticket. Es el atajo general del mostrador.
       if (key === "F2") {
         e.preventDefault();
         if (posOverlayOpen) return;
         const st = chargeStateRef.current;
-        if (st.hasItems && !st.saving && !st.blocked && !paymentBlocked) chargeFnRef.current(true, undefined, undefined, false);
+        if (!st.hasItems || st.saving || st.blocked || paymentBlocked) return;
+        if (posMode) {
+          setPayModalOpen(true);
+          return;
+        }
+        chargeFnRef.current(true, undefined, undefined, false);
         return;
       }
 
@@ -2057,12 +2140,17 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         return;
       }
 
-      // F3: abrir/cerrar el panel de descuento y enfocar el importe.
+      // F3: abre el descuento, aterriza en el valor con % por defecto; Enter
+      // lo aplica (se acumula con los anteriores) y vuelve al buscador.
       if (key === "F3") {
         e.preventDefault();
         if (posOverlayOpen) return;
-        setDiscountOpen((v) => !v);
-        requestAnimationFrame(() => discountValueRef.current?.focus());
+        setDiscountOpen(true);
+        setDiscountKind("percent");
+        requestAnimationFrame(() => {
+          discountValueRef.current?.focus();
+          discountValueRef.current?.select();
+        });
         return;
       }
 
@@ -2080,11 +2168,12 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         return;
       }
 
-      // F8: cobrar con comprobante fiscal (Factura C), mismos guards que F2.
-      // Facturar requiere tenerlo configurado.
+      // F8: en POS desaparece (el comprobante se elige dentro del modal de
+      // cobro); en clásico cobra con Factura C, mismos guards que F2.
       if (key === "F8") {
         e.preventDefault();
         if (posOverlayOpen) return;
+        if (posMode) return;
         if (!fiscalReady) {
           setMsg("Con comprobante fiscal requiere facturación configurada (Config → Fiscal)");
           return;
@@ -2173,9 +2262,16 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     const st = chargeStateRef.current;
     switch (action) {
       case "cobrar":
-        if (st.hasItems && !st.saving && !st.blocked && !paymentBlocked) chargeFnRef.current(true, undefined, undefined, false);
+        if (!st.hasItems || st.saving || st.blocked || paymentBlocked) break;
+        if (posMode) setPayModalOpen(true);
+        else chargeFnRef.current(true, undefined, undefined, false);
         break;
       case "fiscal":
+        if (posMode) {
+          // En POS el comprobante fiscal se elige en el modal de cobro.
+          setPayModalOpen(true);
+          break;
+        }
         if (!fiscalReady) {
           setMsg("Con comprobante fiscal requiere facturación configurada (Config → Fiscal)");
           break;
@@ -2183,8 +2279,12 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         if (st.hasItems && !st.saving && !st.blocked && !paymentBlocked) chargeFnRef.current(true, undefined, undefined, true);
         break;
       case "descuento":
-        setDiscountOpen((v) => !v);
-        requestAnimationFrame(() => discountValueRef.current?.focus());
+        setDiscountOpen(true);
+        setDiscountKind("percent");
+        requestAnimationFrame(() => {
+          discountValueRef.current?.focus();
+          discountValueRef.current?.select();
+        });
         break;
       case "monto":
         if (!manualOpen) setManualOpen(true);
@@ -2308,7 +2408,15 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       deliveryManualFee: isDelivery && posOutOfAreaFlag && Number(posManualFee) > 0 ? Number(posManualFee) : undefined,
       giftcardCode: giftcardAmount > 0 && giftcardCodeValue.trim() ? giftcardCodeValue.trim() : undefined,
       manualDiscount: manualDiscountAmount > 0 && payment !== "fiado"
-        ? { kind: discountKind, value: Number(discountValue), reason: discountReason.trim() || undefined }
+        ? {
+            // Las entradas apiladas se mandan como un único monto (la suma ya
+            // calculada acá con la misma regla que el server aplica al $).
+            kind: "amount" as const,
+            value: manualDiscountAmount,
+            reason:
+              discountStack.map((d) => d.reason.trim()).filter(Boolean).join(" · ").slice(0, 120) ||
+              undefined,
+          }
         : undefined,
       notes: notes.trim() || null,
       // "¿Con cuánto paga?" (efectivo, opcional): lo valida el servidor contra
@@ -3101,7 +3209,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                 onHighlight={setPosSearchHighlight}
               />
             )
-            : <PosShortcutsReference onAction={handleShortcutAction} />
+            : null
           : catalogCards}
       {scanning && (
         <div className="fixed inset-0 z-[70] bg-black/80 flex flex-col items-center justify-center gap-3 p-4" onClick={stopScan}>
@@ -3391,11 +3499,11 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     // Paneles de descuento/monto manual para la columna izquierda en POS
     // (abajo de las teclas, como el prototipo). En clásico quedan en el pie.
     const discountPanelPos = discountOpen && (
-      <div id="pos-descuento" className="rounded-xl border border-[var(--ts-warning)]/40 bg-[var(--ts-warning)]/10 p-2.5">
+      <div id="pos-descuento" className="rounded-xl border border-[var(--ts-warning)]/40 bg-[var(--ts-warning)]/10 p-2">
         <button
           type="button"
           onClick={() => setDiscountOpen((v) => !v)}
-          className="mb-1.5 flex w-full items-center justify-between gap-2 text-left text-[11px] font-semibold text-[var(--ts-warning)]"
+          className="mb-1 flex w-full items-center justify-between gap-2 text-left text-[11px] font-semibold text-[var(--ts-warning)]"
         >
           🏷️ Descuento — se aplica al total ($ o % y motivo)
           <span aria-hidden>{discountOpen ? "▲" : "▼"}</span>
@@ -3420,39 +3528,82 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             min="0"
             value={discountValue}
             onChange={(e) => setDiscountValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+              // Enter aplica el descuento como entrada acumulada y vuelve al
+              // buscador (mismo ritmo que F4 con el monto manual).
+              e.preventDefault();
+              if (e.repeat) return;
+              applyDiscountEntry();
+            }}
             placeholder={discountKind === "percent" ? "%" : "$"}
-            className="flex-1 min-w-0 h-9 px-3 text-xs rounded-lg border border-input bg-background tabular-nums"
+            className="flex-1 min-w-0 h-8 px-2.5 text-xs rounded-lg border border-input bg-background tabular-nums"
           />
           {(discountValue || discountReason) && (
             <button
               type="button"
               onClick={clearManualDiscount}
               title="Quitar descuento"
-              className="h-9 px-2.5 rounded-lg bg-muted hover:bg-accent text-xs font-medium text-muted-foreground flex-shrink-0"
+              className="h-8 px-2.5 rounded-lg bg-muted hover:bg-accent text-xs font-medium text-muted-foreground flex-shrink-0"
             >
               ✕
             </button>
           )}
         </div>
-        <input
-          type="text"
-          value={discountReason}
-          onChange={(e) => setDiscountReason(e.target.value)}
-          placeholder="Motivo (ej: cliente frecuente)"
-          maxLength={120}
-          className="w-full h-9 px-3 text-xs rounded-lg border border-input bg-background mt-1.5"
-        />
+        {discountReasonOpen || discountReason ? (
+          <input
+            type="text"
+            value={discountReason}
+            onChange={(e) => setDiscountReason(e.target.value)}
+            placeholder="Motivo (ej: cliente frecuente)"
+            maxLength={120}
+            className="w-full h-8 px-2.5 text-xs rounded-lg border border-input bg-background mt-1.5"
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setDiscountReasonOpen(true)}
+            className="mt-1 text-[10px] font-medium text-muted-foreground underline-offset-2 hover:underline"
+          >
+            ＋ motivo (opcional)
+          </button>
+        )}
+        {discountEntries.length > 0 && (
+          <div className="mt-1.5 space-y-1">
+            {discountEntries.map((d, idx) => (
+              <div
+                key={d.id}
+                className="flex items-center justify-between gap-2 rounded-md bg-background/70 px-2 py-1 text-[11px]"
+              >
+                <span className="min-w-0 truncate">
+                  <span className="font-semibold">{idx + 1}.</span>{" "}
+                  {d.kind === "percent" ? `${d.value}%` : `$${d.value.toLocaleString("es-AR")}`}
+                  {d.reason ? ` · ${d.reason}` : ""}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`Quitar descuento ${idx + 1}`}
+                  title="Quitar"
+                  onClick={() => setDiscountEntries((prev) => prev.filter((x) => x.id !== d.id))}
+                  className="flex-shrink-0 text-muted-foreground hover:text-red-600"
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         {payment === "fiado" && discountValNum > 0 && (
           <p className="text-[11px] text-amber-700">📓 El descuento manual no aplica al fiado.</p>
         )}
       </div>
     );
     const manualPanelPos = manualOpen && (
-      <div className="rounded-xl border border-[var(--color-primary)]/40 bg-[var(--color-primary)]/10 p-2.5">
+      <div className="rounded-xl border border-[var(--color-primary)]/40 bg-[var(--color-primary)]/10 p-2">
         <button
           type="button"
           onClick={() => setManualOpen((v) => !v)}
-          className="mb-1.5 flex w-full items-center justify-between gap-2 text-left text-[11px] font-semibold text-[var(--color-primary)]"
+          className="mb-1 flex w-full items-center justify-between gap-2 text-left text-[11px] font-semibold text-[var(--color-primary)]"
         >
           ＋ Monto manual — agrega una línea sin producto
           <span aria-hidden>{manualOpen ? "▲" : "▼"}</span>
@@ -3516,14 +3667,145 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     );
 
     // Pie fijo: totales + Cobrar siempre visibles (desktop y sheet mobile).
+    // Controles del medio de cobro: en clásico viven en el pie; en POS
+    // viajan al modal de cobro (el pie solo muestra monto manual y descuento).
+    const payControls = (
+      <>
+              {/* Modalidad de pago (fija arriba del cobro) */}
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {PAYMENT_OPTIONS.filter((o) => !(adjustContext?.closingId && o.key === "fiado")).map((o) => (
+                  <button
+                    key={o.key}
+                    onClick={() => {
+                      setPayment(o.key);
+                      if (o.key === "fiado") {
+                        setClientOpen(true);
+                        if (finePointer && method !== "direct") setMethodModal(method as "pickup" | "delivery");
+                      }
+                    }}
+                    className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                      payment === o.key ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                    }`}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setPayment("qr")}
+                  className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                    payment === "qr" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                  }`}
+                >
+                  📱 Con QR
+                </button>
+              </div>
+              {payment === "qr" && (
+                <p className="pt-1 text-[11px] leading-snug text-muted-foreground">
+                  📱 Al cobrar se genera el QR de Mercado Pago por el total.
+                </p>
+              )}
+              {payment === "transferencia" && needsAccountPicker(bankAccounts) && (
+                <div className="flex items-center gap-2 pt-1">
+                  {transferAccountId ? (
+                    <button
+                      type="button"
+                      onClick={() => setAccountPickerOpen(true)}
+                      className="rounded-full border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted"
+                    >
+                      🏦 {bankAccountLabel((bankAccounts || []).find((a: any) => a.id === transferAccountId))} · cambiar
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setAccountPickerOpen(true)}
+                      className="rounded-full border border-destructive/40 bg-destructive/10 px-2.5 py-1 text-[11px] font-bold text-destructive hover:bg-destructive/20"
+                    >
+                      ⚠️ Elegir cuenta
+                    </button>
+                  )}
+                </div>
+              )}
+              {payment === "transferencia" && !needsAccountPicker(bankAccounts) && (bankAccounts || []).filter((a: any) => a.active).length === 1 && (
+                <div className="pt-1 text-[10px] text-muted-foreground">
+                  🏦 {(bankAccounts || []).filter((a: any) => a.active)[0]?.label}
+                </div>
+              )}
+              {mpConfigured && items.length > 0 && (
+                <button
+                  onClick={() => charge(true, "mercadopago", true)}
+                  disabled={saving || shiftBlocked}
+                  className="w-full rounded-lg py-2 text-xs font-semibold border border-primary bg-primary/5 text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
+                >
+                  💳 Cobrar con QR de Mercado Pago
+                </button>
+              )}
+              {payment === "fiado" && (
+                <p className="text-[11px] text-amber-700">
+                  📓 El fiado requiere nombre y celular del cliente (bloque Cliente).
+                </p>
+              )}
+
+              {/* Fiscal: check embebido + receptor colapsable */}
+              {fiscalReady && (
+                <div className="space-y-1.5 pt-1">
+                  {withFiscal && (
+                    <FiscalSaleFields
+                      withFiscal={withFiscal}
+                      onWithFiscal={setWithFiscal}
+                      receptor={{ tipo: fiscalReceptorTipo, nro: fiscalReceptorNro, nombre: fiscalReceptorNombre, cond: fiscalReceptorCond }}
+                      onReceptor={(r) => {
+                        setFiscalReceptorTipo(r.tipo);
+                        setFiscalReceptorNro(r.nro);
+                        setFiscalReceptorNombre(r.nombre);
+                        setFiscalReceptorCond(r.cond);
+                      }}
+                      payableTotal={payableTotal}
+                    />
+                  )}
+                </div>
+              )}
+
+              {/* "¿Con cuánto paga?" (efectivo): el vuelto en vivo antes de cobrar. */}
+              {payment === "efectivo" && (
+                <CashTender
+                  total={payableTotal}
+                  value={cashAmount}
+                  onChange={setCashAmount}
+                  disabled={saving}
+                  compact
+                />
+              )}
+              {/* Pago combinado: desglose por medio con el saldo en vivo. */}
+              {payment === "mixto" && (
+                <PaymentSplit
+                  total={payableTotal}
+                  rows={splitPayments}
+                  onChange={setSplitPayments}
+                  subject="la venta"
+                  disabled={saving}
+                  compact
+                  accounts={bankAccounts}
+                />
+              )}
+      </>
+    );
+
     const orderFooter = (
       <>
-        <div className={posMode ? "space-y-2 pt-1" : "space-y-1 pt-1"}>
+        <div className={posMode ? "space-y-1.5 pt-1" : "space-y-1 pt-1"}>
           {/* Total prominente (siempre visible). En POS va apilado tipo
               display de caja: etiqueta arriba en chico y el monto ocupando
               todo el ancho a 54px; la clásica conserva su fila. */}
-          <div className={posMode ? "flex flex-col gap-0.5 rounded-xl border border-border bg-background/60 px-3 py-2.5" : "flex items-center justify-between"}>
-            <span className={posMode ? "text-xs font-bold uppercase tracking-widest text-muted-foreground" : "text-base font-semibold"}>Total</span>
+          <div className={posMode ? "flex flex-col gap-0.5 rounded-xl border border-border bg-background/60 px-3 py-1.5" : "flex items-center justify-between"}>
+            <span className={posMode ? "text-xs font-bold uppercase tracking-widest text-muted-foreground" : "text-base font-semibold"}>
+              Total
+              {posMode && (
+                <span className="ml-1.5 font-medium normal-case tracking-normal">
+                  · {items.length} ítems · {method === "direct" ? "Directa" : method === "pickup" ? "Retiro" : "Envío"}
+                </span>
+              )}
+            </span>
             <span
               className={
                 posMode
@@ -3533,11 +3815,6 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             >
               ${payableTotal.toLocaleString("es-AR")}
             </span>
-            {posMode && (
-              <span className="text-[11px] text-muted-foreground">
-                {items.length} ítems · {method === "direct" ? "Directa" : method === "pickup" ? "Retiro" : "Envío"} · {payment === "qr" ? "📱 Con QR" : (PAYMENT_OPTIONS.find((o) => o.key === payment)?.label || payment)}{fiscalReady && withFiscal ? " · Factura C" : " · ticket"}
-              </span>
-            )}
           </div>
           {/* Desglose (siempre visible) */}
           <>
@@ -3655,18 +3932,18 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             </button>
           </div>
           )}
+          {posMode && (
+            <button
+              type="button"
+              onClick={() => setGiftcardOpen((v) => !v)}
+              className="mt-2 flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--ts-success)]/40 bg-[var(--ts-success)]/10 px-2.5 py-1.5 text-left text-[11px] font-semibold text-[var(--ts-success)]"
+            >
+              🎁 Giftcard
+              <span aria-hidden>{giftcardOpen ? "▲" : "▼"}</span>
+            </button>
+          )}
           {giftcardOpen && (
             <div className={posMode ? "mt-2 rounded-xl border border-[var(--ts-success)]/40 bg-[var(--ts-success)]/10 p-2.5" : "mt-2 space-y-2"}>
-              {posMode && (
-                <button
-                  type="button"
-                  onClick={() => setGiftcardOpen((v) => !v)}
-                  className="mb-1.5 flex w-full items-center justify-between gap-2 text-left text-[11px] font-semibold text-[var(--ts-success)]"
-                >
-                  🎁 Giftcard — desconta saldo de una tarjeta
-                  <span aria-hidden>{giftcardOpen ? "▲" : "▼"}</span>
-                </button>
-              )}
               <div className="flex gap-1.5">
                         <input
                           type="text"
@@ -3888,123 +4165,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
           </div>
           )}
 
-          {/* Modalidad de pago (fija arriba del cobro) */}
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            {PAYMENT_OPTIONS.filter((o) => !(adjustContext?.closingId && o.key === "fiado")).map((o) => (
-              <button
-                key={o.key}
-                onClick={() => {
-                  setPayment(o.key);
-                  if (o.key === "fiado") {
-                    setClientOpen(true);
-                    if (finePointer && method !== "direct") setMethodModal(method as "pickup" | "delivery");
-                  }
-                }}
-                className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
-                  payment === o.key ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
-                }`}
-              >
-                {o.label}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => setPayment("qr")}
-              className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
-                payment === "qr" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
-              }`}
-            >
-              📱 Con QR
-            </button>
-          </div>
-          {payment === "qr" && (
-            <p className="pt-1 text-[11px] leading-snug text-muted-foreground">
-              📱 Al cobrar se genera el QR de Mercado Pago por el total.
-            </p>
-          )}
-          {payment === "transferencia" && needsAccountPicker(bankAccounts) && (
-            <div className="flex items-center gap-2 pt-1">
-              {transferAccountId ? (
-                <button
-                  type="button"
-                  onClick={() => setAccountPickerOpen(true)}
-                  className="rounded-full border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted"
-                >
-                  🏦 {bankAccountLabel((bankAccounts || []).find((a: any) => a.id === transferAccountId))} · cambiar
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setAccountPickerOpen(true)}
-                  className="rounded-full border border-destructive/40 bg-destructive/10 px-2.5 py-1 text-[11px] font-bold text-destructive hover:bg-destructive/20"
-                >
-                  ⚠️ Elegir cuenta
-                </button>
-              )}
-            </div>
-          )}
-          {payment === "transferencia" && !needsAccountPicker(bankAccounts) && (bankAccounts || []).filter((a: any) => a.active).length === 1 && (
-            <div className="pt-1 text-[10px] text-muted-foreground">
-              🏦 {(bankAccounts || []).filter((a: any) => a.active)[0]?.label}
-            </div>
-          )}
-          {mpConfigured && items.length > 0 && (
-            <button
-              onClick={() => charge(true, "mercadopago", true)}
-              disabled={saving || shiftBlocked}
-              className="w-full rounded-lg py-2 text-xs font-semibold border border-primary bg-primary/5 text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
-            >
-              💳 Cobrar con QR de Mercado Pago
-            </button>
-          )}
-          {payment === "fiado" && (
-            <p className="text-[11px] text-amber-700">
-              📓 El fiado requiere nombre y celular del cliente (bloque Cliente).
-            </p>
-          )}
-
-          {/* Fiscal: check embebido + receptor colapsable */}
-          {fiscalReady && (
-            <div className="space-y-1.5 pt-1">
-              {withFiscal && (
-                <FiscalSaleFields
-                  withFiscal={withFiscal}
-                  onWithFiscal={setWithFiscal}
-                  receptor={{ tipo: fiscalReceptorTipo, nro: fiscalReceptorNro, nombre: fiscalReceptorNombre, cond: fiscalReceptorCond }}
-                  onReceptor={(r) => {
-                    setFiscalReceptorTipo(r.tipo);
-                    setFiscalReceptorNro(r.nro);
-                    setFiscalReceptorNombre(r.nombre);
-                    setFiscalReceptorCond(r.cond);
-                  }}
-                  payableTotal={payableTotal}
-                />
-              )}
-            </div>
-          )}
-
-          {/* "¿Con cuánto paga?" (efectivo): el vuelto en vivo antes de cobrar. */}
-          {payment === "efectivo" && (
-            <CashTender
-              total={payableTotal}
-              value={cashAmount}
-              onChange={setCashAmount}
-              disabled={saving}
-              compact
-            />
-          )}
-          {/* Pago combinado: desglose por medio con el saldo en vivo. */}
-          {payment === "mixto" && (
-            <PaymentSplit
-              total={payableTotal}
-              rows={splitPayments}
-              onChange={setSplitPayments}
-              subject="la venta"
-              disabled={saving}
-              compact
-              accounts={bankAccounts}
-            />
-          )}
+          {!posMode && payControls}
         </div>
 
         {accountPickerOpen && (
@@ -4048,8 +4209,8 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
           </div>
         )}
         {restored && (
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2">
-            <p className="text-xs font-medium text-primary">Recuperamos tu venta en curso</p>
+          <div className={`flex items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 ${posMode ? "px-2 py-1" : "px-3 py-2"}`}>
+            <p className={`font-medium text-primary ${posMode ? "text-[10px]" : "text-xs"}`}>Recuperamos tu venta en curso</p>
             <button
               type="button"
               onClick={discardDraft}
@@ -4138,7 +4299,27 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             </button>
           </div>
         )}
-        {method === "direct" ? (
+        {/* POS: monto manual y descuento ocupan el lugar de los medios de
+            pago (que ahora viven en el modal), y un único Cobrar lo abre. */}
+        {posMode && (
+          <>
+            <div className="space-y-2">
+              {manualPanelPos}
+              {discountPanelPos}
+            </div>
+            <Button
+              className="w-full"
+              disabled={items.length === 0 || saving || shiftBlocked || paymentBlocked}
+              onClick={() => setPayModalOpen(true)}
+            >
+              <span className="flex w-full items-center justify-between gap-2">
+                <span>{saving ? "Cobrando..." : <>Cobrar{finePointer && <span className="opacity-70 font-normal"> F2</span>}</>}</span>
+                <span className="font-semibold tabular-nums">${payableTotal.toLocaleString("es-AR")}</span>
+              </span>
+            </Button>
+          </>
+        )}
+        {!posMode && (method === "direct" ? (
           <>
           <Button
             className="w-full"
@@ -4215,7 +4396,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
               {method === "pickup" ? "Cobrar sin comprobante" : "Cobrar sin imprimir comprobante"}
             </Button>
           </>
-        )}
+        ))}
       </>
     );
 
@@ -4234,6 +4415,8 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   const posSale = {
     storeName: storeBrand?.name ?? null,
     storeLogo: storeBrand?.logo ?? null,
+    // El switch Clásico/POS vive en el header del ticket en la vista POS.
+    viewSwitch: <MostradorViewSwitch view={view} onChange={changeView} />,
     caja: {
       active: !!cashShift,
       openedAt: cashShift?.opened_at ?? null,
@@ -4272,12 +4455,8 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     onChargeQr: () => charge(true, "mercadopago", true),
     qrDisabled: items.length === 0 || saving || shiftBlocked,
     fiscalArmed: fiscalReady && withFiscal,
-    leftExtrasSlot: (
-      <div className="grid items-start gap-2 sm:grid-cols-2">
-        {discountPanelPos}
-        {manualPanelPos}
-      </div>
-    ),
+    // Las teclas rápidas bajan al pie del POS: su espacio se lo queda el ticket.
+    shortcutsSlot: <PosShortcutsReference onAction={handleShortcutAction} />,
     searchSlot: posSearchBar,
     scanAndCommandSlot: posCommandSlot,
     saleDetailsFields,
@@ -4286,12 +4465,14 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <MostradorViewSwitch view={view} onChange={changeView} />
-        <span className="text-[11px] text-muted-foreground">
-          {view === "pos" ? "Mostrador POS" : "Mostrador clásico"}
-        </span>
-      </div>
+      {/* En POS el switch viaja adentro del header del ticket (reemplaza al
+          logo): así no gasta una línea propia arriba. Clásico queda igual. */}
+      {!posMode && (
+        <div className="flex items-center justify-between gap-2">
+          <MostradorViewSwitch view={view} onChange={changeView} />
+          <span className="text-[11px] text-muted-foreground">Mostrador clásico</span>
+        </div>
+      )}
       {view === "pos" ? <PosView {...posSale} /> : null}
       {view !== "pos" && (
         <>
@@ -4689,6 +4870,54 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         onNotice={setMsg}
         onClose={() => setWeighOpen(false)}
       />
+      {posMode && (
+        <PosPayModal
+          open={payModalOpen}
+          onClose={() => setPayModalOpen(false)}
+          total={payableTotal}
+          meta={
+            <p className="text-[11px] text-muted-foreground">
+              {items.length} ítems · {method === "direct" ? "Directa" : method === "pickup" ? "Retiro" : "Envío"}
+              {" · "}
+              {payment === "qr" ? "📱 Con QR" : PAYMENT_OPTIONS.find((o) => o.key === payment)?.label || payment}
+              {manualDiscountAmount > 0 ? ` · descuento −$${manualDiscountAmount.toLocaleString("es-AR")}` : ""}
+              {withFiscal && fiscalReady ? " · Factura C" : ""}
+            </p>
+          }
+          footer={
+            <div className="w-full space-y-2">
+              {fiscalReady && (
+                <label className="flex items-center gap-2 text-xs font-medium">
+                  <input
+                    type="checkbox"
+                    checked={withFiscal}
+                    onChange={(e) => setWithFiscal(e.target.checked)}
+                    className="h-4 w-4 rounded border-border"
+                  />
+                  🧾 Emitir Factura C
+                </label>
+              )}
+              {msg && <p className="text-[11px] leading-snug text-red-600">{msg}</p>}
+              <div className="flex gap-2">
+                <Button type="button" variant="outline" onClick={() => setPayModalOpen(false)}>
+                  Cancelar <span className="opacity-60">Esc</span>
+                </Button>
+                <Button
+                  type="button"
+                  className="flex-1"
+                  disabled={items.length === 0 || saving || shiftBlocked || paymentBlocked}
+                  onClick={confirmPosCharge}
+                >
+                  {saving ? "Cobrando..." : `Cobrar $${payableTotal.toLocaleString("es-AR")}`}
+                  <span className="ml-1 opacity-70">F2</span>
+                </Button>
+              </div>
+            </div>
+          }
+        >
+          {payControls}
+        </PosPayModal>
+      )}
       <PosSuccessModal data={successData} onClose={() => setSuccessData(null)} />
       <MpQrModal
         open={qrOpen}

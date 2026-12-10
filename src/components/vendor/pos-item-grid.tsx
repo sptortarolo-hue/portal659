@@ -93,14 +93,14 @@ export function PosItemGrid({
 
   if (items.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+      <div className="p-6 text-center text-sm text-muted-foreground">
         Tocá productos o escaneá un código para armar la venta
       </div>
     );
   }
 
   return (
-    <div ref={containerRef} className="min-h-0 flex-1 overflow-auto rounded-xl border border-border bg-card">
+    <div ref={containerRef} className="min-h-0 flex-1 overflow-auto">
       <table className="w-full border-collapse text-base leading-tight">
         <thead className="sticky top-0 z-10 bg-muted/60 text-[11px] uppercase tracking-wide text-muted-foreground">
           <tr>

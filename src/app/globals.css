@@ -423,8 +423,9 @@ html.dark {
   }
 }
 
-/* Modo POS: sin sidebar del dashboard (el rail propio del POS la reemplaza);
-   la barra superior del sitio queda visible y sincronizada. */
-body.pos-shell-lite [data-vendor-sidebar] {
-  display: none !important;
+/* Modo POS: el panel se mide contra el viewport y no debe scrollear la
+   página (el footer público queda debajo, fuera de la pantalla del POS). */
+html.pos-no-scroll,
+html.pos-no-scroll body {
+  overflow: hidden;
 }

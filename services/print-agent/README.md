@@ -123,3 +123,12 @@ Los zip legacy de Win7 se suben igual (mismo destino, mismo `docker cp`):
 `dist-win7/portal-print-agent-win7-ia32.zip` → `/app/uploads/downloads/`.
 Subilos **antes** de pushear el cambio del panel que enlaza a ellos
 (`printer-config-section.tsx`), o el link va a dar 404 hasta que estén arriba.
+
+**Sin estar en la PC local**: desde la máquina de desarrollo no hay SSH válido
+al VPS (las claves locales son rechazadas — ver `docs/monitoreo-portal659.md`),
+así que la publicación remota va por GitHub Actions usando el secreto
+`VPS_SSH_KEY` del deploy: workflow **`Publicar agente Win7`**
+(`.github/workflows/publish-print-agent-win7.yml`, manual) → compila los zip
+en un runner Windows, los deja como artefacto de la corrida y un job Ubuntu
+los copia al VPS verificando MD5. Se dispara desde el navegador/celular
+(Actions → Run workflow); el workflow tiene que estar ya en `master`.

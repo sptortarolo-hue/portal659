@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, Check, Image as ImageIcon, Save, Sparkles } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowRight, Check, Image as ImageIcon, Sparkles } from "lucide-react";
 import { Button, Card, Input } from "@/components/panel-ui";
 import type { MxCardStyle, MxDensity, MxProductOverride, MxTemplate } from "@/lib/menu-experience";
 import { mxPresetFor } from "@/lib/mx-presets";
@@ -88,15 +88,29 @@ const STEPS = [
 
 type StepId = (typeof STEPS)[number]["id"];
 
+type SaveStatus = "saved" | "dirty" | "saving" | "error";
+
+/** Payload normalizado tal como se persiste (métodos con defaults completos). */
+function normalizeMxState(state: MxState): MxState {
+  return { ...state, orderingMethods: { ...DEFAULT_ORDERING, ...state.orderingMethods } };
+}
+
 export function MxSetup() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>("saved");
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const hydratedRef = useRef(false);
+  const lastSavedJsonRef = useRef<string | null>(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mxRef = useRef<MxState>(DEFAULTS);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [notAvailable, setNotAvailable] = useState(false);
   const [slug, setSlug] = useState<string | null>(null);
   const [storeName, setStoreName] = useState<string | null>(null);
   const [mx, setMx] = useState<MxState>(DEFAULTS);
+  mxRef.current = mx;
   const [plan, setPlan] = useState<MxPlanState>({});
   const [ready, setReady] = useState<boolean | null>(null);
   const [navReady, setNavReady] = useState<boolean | null>(null);
@@ -143,7 +157,7 @@ export function MxSetup() {
         setOpen(Boolean(cfg.open));
         setPlan(cfg.plan || {});
         setOverrides(cfg.overrides || {});
-        setMx({
+        const loaded: MxState = {
           ...DEFAULTS,
           ...(cfg.mx || {}),
           navMode: cfg.mx?.navMode === "carta" ? "carta" : "lista",
@@ -151,7 +165,11 @@ export function MxSetup() {
           theme: { ...(cfg.mx?.theme || {}) },
           brand: { ...(cfg.mx?.brand || {}) },
           orderingMethods: { ...DEFAULT_ORDERING, ...(cfg.mx?.orderingMethods || {}) },
-        });
+        };
+        setMx(loaded);
+        lastSavedJsonRef.current = JSON.stringify(normalizeMxState(loaded));
+        hydratedRef.current = true;
+        setSaveStatus("saved");
 
         if (vendorSlug) {
           const offersRes = await fetch("/api/vendor/offers", { cache: "no-store" });
@@ -216,34 +234,60 @@ export function MxSetup() {
     setMx((prev) => ({ ...prev, orderingMethods: { ...prev.orderingMethods, ...next } }));
   }
 
-  async function save(override: Partial<MxState> = {}) {
+  /** Único PUT del wizard: lo usan el autosave (debounce) y las acciones explícitas. */
+  async function doPut(payload: MxState, successMsg?: string) {
     setSaving(true);
+    setSaveStatus("saving");
     setError("");
-    setMsg("");
     try {
-      const next: MxState = { ...mx, ...override };
-      const merged: MxState = {
-        ...next,
-        orderingMethods: { ...DEFAULT_ORDERING, ...next.orderingMethods },
-      };
       const res = await fetch("/api/vendor/menu-experience", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(merged),
+        body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        setSaveStatus("error");
         setError(data.error || "No se pudo guardar la carta.");
         return;
       }
-      setMx(merged);
-      setMsg("Carta guardada.");
+      lastSavedJsonRef.current = JSON.stringify(payload);
+      // Sólo pisar el estado si nadie editó mientras volaba el request.
+      if (JSON.stringify(normalizeMxState(mxRef.current)) === JSON.stringify(payload)) {
+        setMx(payload);
+      }
+      setSaveStatus("saved");
+      setLastSavedAt(new Date().toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" }));
+      if (successMsg) setMsg(successMsg);
     } catch {
+      setSaveStatus("error");
       setError("No se pudo guardar la carta.");
     } finally {
       setSaving(false);
     }
   }
+
+  async function save(override: Partial<MxState> = {}) {
+    const merged = normalizeMxState({ ...mxRef.current, ...override });
+    await doPut(merged, "Carta guardada.");
+  }
+
+  // Autosave único: cualquier cambio en el estado se persiste solo (debounce).
+  // Publicar NO entra acá: es un acto explícito desde el paso Publicar.
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    const payload = normalizeMxState(mx);
+    const json = JSON.stringify(payload);
+    if (json === lastSavedJsonRef.current) {
+      setSaveStatus((s) => (s === "saving" ? s : "saved"));
+      return;
+    }
+    setSaveStatus((s) => (s === "saving" ? s : "dirty"));
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => { void doPut(payload); }, 900);
+    return () => { if (saveTimerRef.current) clearTimeout(saveTimerRef.current); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mx]);
 
   async function applyPreset(template: MxTemplate) {
     const p = mxPresetFor(template);
@@ -332,7 +376,17 @@ export function MxSetup() {
             Armás la carta con tus productos reales, generás los QR de tus mesas y publicás en minutos.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="ts-body text-muted-foreground" role="status" aria-live="polite">
+            {saveStatus === "saving" ? "Guardando…"
+              : saveStatus === "dirty" ? "Cambios sin guardar…"
+              : saveStatus === "error" ? (
+                <button type="button" className="font-semibold text-red-600 underline-offset-2 hover:underline" onClick={() => void doPut(normalizeMxState(mxRef.current))}>
+                  No se pudo guardar · Reintentar
+                </button>
+              )
+              : lastSavedAt ? `Guardado ${lastSavedAt}` : "Guardado"}
+          </span>
           {previewUrl ? (
             <a href={previewUrl} target="_blank" rel="noopener noreferrer">
               <Button variant="secondary">Vista previa real</Button>
@@ -671,12 +725,7 @@ export function MxSetup() {
                 </div>
               </Card>
 
-              <div className="flex justify-end">
-                <Button onClick={() => save()} disabled={saving}>
-                  <Save className="h-4 w-4" />
-                  {saving ? "Guardando…" : "Guardar diseño"}
-                </Button>
-              </div>
+              <p className="ts-body text-muted-foreground">El diseño se guarda solo mientras editás (fijate el estado arriba a la derecha).</p>
             </section>
           ) : null}
 

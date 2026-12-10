@@ -38,6 +38,9 @@ function isHidden(p: Product, o?: MxProductOverride) {
   return o?.hiddenInMx === true || p.online_available === false || p.available === false;
 }
 
+/** Páginas al dibujar: con miles de productos el panel se arrastraba. */
+const PAGE = 50;
+
 export function MxCatalogManager({ products, overrides, disabled = false, disabledMessage, onOverridesChange }: Props) {
   const [rows, setRows] = useState<Record<string, MxProductOverride>>(overrides);
   const [query, setQuery] = useState("");
@@ -45,6 +48,7 @@ export function MxCatalogManager({ products, overrides, disabled = false, disabl
   const [busyId, setBusyId] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [shown, setShown] = useState(PAGE);
   const [draft, setDraft] = useState({
     badge: "",
     sort: 0,
@@ -87,6 +91,15 @@ export function MxCatalogManager({ products, overrides, disabled = false, disabl
       );
     });
   }, [products, query, cat, rows]);
+
+  // Volver a la primera página al cambiar búsqueda/categoría (patrón derived-state).
+  const filterKey = `${query}|${cat ?? ""}`;
+  const [lastFilterKey, setLastFilterKey] = useState(filterKey);
+  if (filterKey !== lastFilterKey) {
+    setLastFilterKey(filterKey);
+    setShown(PAGE);
+  }
+  const paged = filtered.slice(0, shown);
 
   const visibleCount = useMemo(
     () => products.filter((p) => !isHidden(p, rows[p.id])).length,
@@ -145,15 +158,29 @@ export function MxCatalogManager({ products, overrides, disabled = false, disabl
   }
 
   async function hideOutOfStock() {
-    const pending = products.filter((p) => !isHidden(p, rows[p.id]) && p.stock_control === true && Number(p.stock ?? 0) <= 0);
-    if (!pending.length) {
-      setMsg("No hay productos visibles con stock 0.");
-      return;
+    if (disabled) return;
+    setMsg("");
+    try {
+      const res = await fetch("/api/vendor/menu-experience/hide-out-of-stock", { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMsg(data.error || "No se pudieron ocultar los sin stock.");
+        return;
+      }
+      const hiddenIds: string[] = Array.isArray(data.ids) ? data.ids : [];
+      if (!hiddenIds.length) {
+        setMsg("No hay productos visibles con stock 0.");
+        return;
+      }
+      // Refrescar overrides desde el servidor (una sola fuente).
+      const cfg = await fetch("/api/vendor/menu-experience", { cache: "no-store" }).then((r) => r.json()).catch(() => ({}));
+      const fresh = (cfg.overrides || {}) as Record<string, MxProductOverride>;
+      setRows(fresh);
+      onOverridesChange?.(fresh);
+      setMsg(`${hiddenIds.length} productos sin stock quedaron ocultos.`);
+    } catch {
+      setMsg("No se pudieron ocultar los sin stock.");
     }
-    for (const p of pending) {
-      await patch(p, { hiddenInMx: true });
-    }
-    setMsg(`${pending.length} productos sin stock quedaron ocultos.`);
   }
 
   return (
@@ -217,9 +244,11 @@ export function MxCatalogManager({ products, overrides, disabled = false, disabl
       ) : null}
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {filtered.map((p) => {
+        {paged.map((p) => {
           const o = rows[p.id];
-          const hidden = isHidden(p, o);
+          const hiddenMx = o?.hiddenInMx === true;
+          const notOnline = p.online_available === false;
+          const notAvail = p.available === false;
           const out = p.stock_control === true && Number(p.stock ?? 0) <= 0;
           return (
             <Card key={p.id} variant="interactive" padding="none">
@@ -239,7 +268,9 @@ export function MxCatalogManager({ products, overrides, disabled = false, disabl
                       {o?.featured ? <Badge tone="warning">Destacado</Badge> : null}
                       {o?.recommended ? <Badge tone="success">Recomendado</Badge> : null}
                       {o?.badge ? <Badge tone="info">{o.badge}</Badge> : null}
-                      {hidden ? <Badge tone="neutral">Oculto</Badge> : null}
+                      {hiddenMx ? <Badge tone="neutral">Oculta en carta</Badge> : null}
+                      {notOnline ? <Badge tone="neutral">No se vende online</Badge> : null}
+                      {notAvail ? <Badge tone="neutral">No disponible</Badge> : null}
                       {out ? <Badge tone="warning">Stock 0</Badge> : null}
                       {p.promo_price != null ? <Badge tone="danger">Promo</Badge> : null}
                     </div>
@@ -253,11 +284,11 @@ export function MxCatalogManager({ products, overrides, disabled = false, disabl
                 <div className="flex flex-wrap gap-2">
                   <Button
                     size="sm"
-                    variant={hidden ? "primary" : "secondary"}
-                    onClick={() => patch(p, { hiddenInMx: !hidden }, hidden ? `${p.name} ahora se muestra` : `${p.name} quedó oculto`)}
-                    disabled={disabled || busyId === p.id || p.available === false}
+                    variant={hiddenMx ? "primary" : "secondary"}
+                    onClick={() => patch(p, { hiddenInMx: !hiddenMx }, hiddenMx ? `${p.name} ahora se muestra` : `${p.name} quedó oculto`)}
+                    disabled={disabled || busyId === p.id || notAvail || notOnline}
                   >
-                    {hidden ? "Mostrar en carta" : "Ocultar de la carta"}
+                    {notAvail ? "No disponible" : notOnline ? "No se vende online" : hiddenMx ? "Mostrar en carta" : "Ocultar de la carta"}
                   </Button>
                   <Button
                     size="sm"
@@ -365,6 +396,14 @@ export function MxCatalogManager({ products, overrides, disabled = false, disabl
           );
         })}
       </div>
+
+      {filtered.length > shown ? (
+        <div className="flex justify-center">
+          <Button variant="secondary" onClick={() => setShown((n) => n + PAGE)}>
+            Ver más ({filtered.length - shown} más)
+          </Button>
+        </div>
+      ) : null}
 
       {!filtered.length ? (
         <Card variant="flat" padding="lg">

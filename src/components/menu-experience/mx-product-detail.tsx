@@ -252,8 +252,10 @@ export function MxProductDetail({
             </section>
           )}
 
-          {/* F5/F6 personalización + agregar; server revalida precio/stock/mods. */}
-          {(ordering || informative) && vendor ? (
+          {/* F5/F6 personalización + agregar; server revalida precio/stock/mods.
+              Combos y venta por kilo: en modo pedido no se agregan acá (necesitan
+              armado/peso) — se piden en el local. En lista informativa sí entran. */}
+          {(ordering || informative) && vendor && !(ordering && ((product as { mx_combo?: boolean }).mx_combo === true || product.unit === "kg")) ? (
             <>
               <p className="mx-sheet-context">
                 {informative
@@ -303,7 +305,11 @@ export function MxProductDetail({
           ) : (
             <div className="mx-sheet-fallback">
               <p className="mx-muted" style={{ fontSize: 13 }}>
-                Vista de menú. {product.name} se puede consultar con el local.
+                {(product as { mx_combo?: boolean }).mx_combo === true
+                  ? `${product.name} es un combo: pedilo en el local y te lo armamos a gusto.`
+                  : product.unit === "kg"
+                    ? `${product.name} se vende por kilo: pedí la cantidad en el local.`
+                    : `Vista de menú. ${product.name} se puede consultar con el local.`}
               </p>
               {waHref && (
                 <a className="mx-secondary-action" href={waHref} target="_blank" rel="noopener noreferrer">

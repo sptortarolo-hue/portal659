@@ -104,6 +104,7 @@ export function MxSetup() {
   const [products, setProducts] = useState<MxCatalogProduct[]>([]);
   const [step, setStep] = useState<StepId>("tipo");
   const [qrReady, setQrReady] = useState(0);
+  const [previewReload, setPreviewReload] = useState(0);
   const [tablesCount, setTablesCount] = useState(0);
   const [uploading, setUploading] = useState<{ [k: string]: boolean }>({});
 
@@ -505,6 +506,38 @@ export function MxSetup() {
                       <p className="ts-body mt-1 text-muted-foreground">{t.hint}</p>
                     </button>
                   ))}
+                </div>
+              </Card>
+
+              <Card variant="default" padding="lg">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="ts-title text-lg">Así se ve tu carta</h3>
+                    <p className="ts-body mt-1 text-muted-foreground">
+                      Vista previa con tus productos reales. Al tocar una plantilla se guarda al instante; para colores y navegación, guardá el diseño y recargá.
+                    </p>
+                  </div>
+                  <Button type="button" variant="secondary" size="sm" onClick={() => setPreviewReload((n) => n + 1)}>
+                    Recargar vista previa
+                  </Button>
+                </div>
+                <div className="mt-4 flex justify-center">
+                  <div className="w-full max-w-[375px] overflow-hidden rounded-[28px] border border-border bg-card shadow-sm" style={{ aspectRatio: "375 / 700" }}>
+                    {previewUrl ? (
+                      <iframe
+                        key={previewReload}
+                        title="Vista previa de tu carta"
+                        src={previewUrl}
+                        className="h-full w-full"
+                        style={{ border: 0 }}
+                        loading="lazy"
+                      />
+                    ) : (
+                      <div className="grid h-full place-items-center p-6 text-center">
+                        <p className="ts-body text-muted-foreground">Todavía no hay comercio asociado.</p>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </Card>
 

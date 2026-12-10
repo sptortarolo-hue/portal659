@@ -270,6 +270,22 @@ export async function buildMxPublicModel(opts: {
     .filter((p: any) => !overrides[String(p.id)]?.hiddenInMx)
     .map((p: any) => sanitizePublicProduct({ ...p, ...(overrides[String(p.id)] ? { mx: publicOverride(overrides[String(p.id)]) } : {}) }));
 
+  // Combos: la carta MX no arma combos por variante todavía. Se marca el
+  // producto para que la UI no ofrezca compra directa (quick-add) y en su
+  // lugar se pida en el local. Tolerante a la migración sin aplicar.
+  try {
+    if (await hasTable(poolTx(), "combo_items") && products.length) {
+      const comboRows = await queryMany<{ combo_product_id: string }>(
+        `SELECT DISTINCT combo_product_id FROM combo_items WHERE vendor_id = $1 AND combo_product_id = ANY($2::uuid[])`,
+        [vendorId, products.map((p) => String(p.id))]
+      ).catch(() => [] as { combo_product_id: string }[]);
+      const comboIds = new Set((comboRows || []).map((r) => String(r.combo_product_id)));
+      if (comboIds.size) {
+        for (const p of products) if (comboIds.has(String(p.id))) (p as Record<string, unknown>).mx_combo = true;
+      }
+    }
+  } catch { /* sin marca: comportamiento anterior */ }
+
   const featuredIds = mxFeaturedIds(products as MxProduct[], mx, overrides);
 
   const cats = (carta.cats || []).map((c: any) => ({ id: String(c.id ?? ""), name: String(c.name ?? ""), position: Number(c.position) || 0 }));

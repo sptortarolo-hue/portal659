@@ -9,6 +9,8 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { apiJson, getJson } from "@/components/dashboard/shared";
 import { CategorySelect, type CategoryOption } from "@/components/dashboard/category-select";
+import { ItemPicker, buildItemRows } from "@/components/dashboard/item-picker";
+import { normSearch } from "@/lib/search-match";
 import { Modal } from "@/components/ui/modal";
 import { ProductImage } from "@/components/product-image";
 import type { Ingredient, Supplier } from "@/types/database";
@@ -124,6 +126,19 @@ function QuickCreateSheet({
   const [error, setError] = useState("");
 
   const title = kind === "ing" ? "Nuevo insumo" : kind === "prod" ? "Nuevo producto" : "Nueva variante";
+
+  // Buscadores con sugerencias (mismo componente que las líneas de compra).
+  const productRows = useMemo(
+    () => buildItemRows(products, (p) => ({ id: p.id, label: p.name })),
+    [products]
+  );
+  const listRows = useMemo(
+    () => [
+      { id: "", label: "Sin lista (precio manual)", hay: "sin lista precio manual" },
+      ...buildItemRows(lists, (l) => ({ id: l.id, label: l.name })),
+    ],
+    [lists]
+  );
 
   function applyBuyHelper() {
     const p = Number(buyPrice);
@@ -334,16 +349,15 @@ function QuickCreateSheet({
             {kind === "prod" && (
               <div className="rounded-lg border border-border bg-muted/40 p-2 space-y-1.5">
                 <Label className="text-xs">Lista de margen</Label>
-                <select
+                <ItemPicker
+                  rows={listRows}
                   value={listId}
-                  onChange={(e) => setListId(e.target.value)}
-                  className="w-full rounded-lg border border-input bg-background px-2 py-2 text-sm"
-                >
-                  {lists.map((l) => (
-                    <option key={l.id} value={l.id}>{l.name}</option>
-                  ))}
-                  <option value="">Sin lista (precio manual)</option>
-                </select>
+                  onChange={setListId}
+                  placeholder="Sin lista (precio manual)"
+                  ariaLabel="Lista de margen"
+                  emptyHint="Sin coincidencias"
+                  className="w-full"
+                />
                 {!listId && (
                   <Input
                     value={skipReason}
@@ -366,16 +380,15 @@ function QuickCreateSheet({
           <>
             <div>
               <Label className="text-xs">Producto</Label>
-              <select
+              <ItemPicker
+                rows={productRows}
                 value={productId}
-                onChange={(e) => setProductId(e.target.value)}
-                className="w-full rounded-lg border border-input bg-background px-2 py-2 text-sm"
-              >
-                <option value="">Elegí producto…</option>
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-              </select>
+                onChange={setProductId}
+                placeholder="Elegí producto…"
+                ariaLabel="Producto de la variante"
+                emptyHint="Sin coincidencias · creá el producto desde una línea de tipo Producto"
+                className="w-full"
+              />
               {products.length === 0 && (
                 <p className="text-xs text-amber-600 mt-1">
                   Todavía no hay productos: creá uno desde una línea de tipo Producto y volvé acá.
@@ -434,7 +447,7 @@ function PurchaseForm({
 }: {
   suppliers: Supplier[];
   ingredients: Ingredient[];
-  products?: { id: string; name: string; cost_last?: number | null; stock?: number | null }[];
+  products?: { id: string; name: string; cost_last?: number | null; stock?: number | null; sku?: string | null }[];
   variants?: { id: string; product_id: string; color: string; talle: string; price: number; stock: number; cost_last?: number | null }[];
   allowMerchandise?: boolean;
   categories?: CategoryOption[];
@@ -493,6 +506,59 @@ function PurchaseForm({
   const [proposalPreview, setProposalPreview] = useState<Record<string, { loading?: boolean; error?: string; items?: any[]; skippedNoCost?: number; skippedCombo?: number; applied?: { updated: number; variantsUpdated: number; promosUpdated: number } | null }>>({});
 
   const ingMap = useMemo(() => new Map(ingredients.map((i) => [i.id, i])), [ingredients]);
+
+  // -------------------------------------------------------------------------
+  // Buscadores con sugerencias (reemplazan a los <select> con todos los
+  // ítems: con miles de productos/variantes el desplegable era inhabilitable).
+  // Las filas con su texto normalizado se arman UNA vez por lista y se
+  // comparten entre todas las líneas de la compra.
+  // -------------------------------------------------------------------------
+  const ingRows = useMemo(
+    () =>
+      buildItemRows(ingredients, (i) => ({
+        id: i.id,
+        label: i.name,
+        hint: `actual $${Number(i.cost_per_unit).toLocaleString("es-AR")}/${i.base_unit}`,
+      })),
+    [ingredients]
+  );
+
+  const productNames = useMemo(() => new Map(products.map((p) => [p.id, p.name])), [products]);
+
+  const prodRows = useMemo(
+    () =>
+      buildItemRows(products, (p) => ({
+        id: p.id,
+        label: p.name,
+        hint: p.cost_last != null ? `costo $${Number(p.cost_last).toLocaleString("es-AR")}` : undefined,
+        extraHay: p.sku ?? undefined,
+      })),
+    [products]
+  );
+
+  const varRows = useMemo(
+    () =>
+      buildItemRows(variants, (v) => ({
+        id: v.id,
+        label: [productNames.get(v.product_id), v.color, v.talle].filter(Boolean).join(" · "),
+        hint: v.cost_last != null ? `$${Number(v.cost_last).toLocaleString("es-AR")}` : undefined,
+      })),
+    [variants, productNames]
+  );
+
+  // Proveedores: los activos como siempre; si el elegido quedó archivado se lo
+  // muestra igual (antes el select lo escondía y parecía no haber proveedor).
+  const supplierRows = useMemo(() => {
+    const rows = buildItemRows(
+      suppliers.filter((s) => s.active !== false),
+      (s) => ({ id: s.id, label: s.name })
+    );
+    const chosen = suppliers.find((s) => s.id === supplierId);
+    if (chosen && chosen.active === false) {
+      rows.push({ id: chosen.id, label: `${chosen.name} (archivado)`, hay: normSearch(`${chosen.name} archivado`) });
+    }
+    return rows;
+  }, [suppliers, supplierId]);
 
   function patchLine(key: number, patch: Partial<BuyLine>) {
     setLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -634,18 +700,14 @@ function PurchaseForm({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div className="col-span-2 sm:col-span-1">
             <Label className="text-xs">Proveedor</Label>
-            <select
+            <ItemPicker
+              rows={supplierRows}
               value={supplierId}
-              onChange={(e) => setSupplierId(e.target.value)}
-              className="w-full rounded-lg border border-input bg-background px-2 py-2 text-sm"
-            >
-              <option value="">Sin proveedor</option>
-              {suppliers
-                .filter((s) => s.active !== false)
-                .map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-            </select>
+              onChange={(id) => setSupplierId(id)}
+              placeholder="Sin proveedor · escribí para buscar"
+              ariaLabel="Proveedor"
+              className="w-full"
+            />
           </div>
           <div className="col-span-2 sm:col-span-1">
             <Label className="text-xs">O crear proveedor</Label>
@@ -819,44 +881,35 @@ function PurchaseForm({
                     </select>
                   )}
                   {l.kind === "ing" ? (
-                    <select
+                    <ItemPicker
+                      rows={ingRows}
                       value={l.ingredient_id}
-                      onChange={(e) => pickIngredient(l.key, e.target.value)}
-                      className="flex-1 min-w-0 rounded-lg border border-input bg-background px-2 py-2 text-sm"
-                    >
-                      <option value="">Elegí insumo…</option>
-                      {ingredients.map((i) => (
-                        <option key={i.id} value={i.id}>
-                          {i.name} (actual ${Number(i.cost_per_unit).toLocaleString("es-AR")}/{i.base_unit})
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(id) => pickIngredient(l.key, id)}
+                      placeholder="Elegí insumo…"
+                      ariaLabel="Insumo de la línea"
+                      emptyHint="Sin coincidencias · si no existe, crealo con ＋"
+                      className="flex-1 min-w-0"
+                    />
                   ) : l.kind === "prod" ? (
-                    <select
+                    <ItemPicker
+                      rows={prodRows}
                       value={l.product_id}
-                      onChange={(e) => patchLine(l.key, { product_id: e.target.value })}
-                      className="flex-1 min-w-0 rounded-lg border border-input bg-background px-2 py-2 text-sm"
-                    >
-                      <option value="">Elegí producto…</option>
-                      {products.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}{p.cost_last != null ? ` (costo $${Number(p.cost_last).toLocaleString("es-AR")})` : ""}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(id) => patchLine(l.key, { product_id: id })}
+                      placeholder="Elegí producto…"
+                      ariaLabel="Producto de la línea"
+                      emptyHint="Sin coincidencias · si no existe, crealo con ＋"
+                      className="flex-1 min-w-0"
+                    />
                   ) : (
-                    <select
+                    <ItemPicker
+                      rows={varRows}
                       value={l.variant_id}
-                      onChange={(e) => patchLine(l.key, { variant_id: e.target.value })}
-                      className="flex-1 min-w-0 rounded-lg border border-input bg-background px-2 py-2 text-sm"
-                    >
-                      <option value="">Elegí variante…</option>
-                      {variants.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.color} · {v.talle}{v.cost_last != null ? ` ($${Number(v.cost_last).toLocaleString("es-AR")})` : ""}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(id) => patchLine(l.key, { variant_id: id })}
+                      placeholder="Elegí variante…"
+                      ariaLabel="Variante de la línea"
+                      emptyHint="Sin coincidencias · si no existe, creala con ＋"
+                      className="flex-1 min-w-0"
+                    />
                   )}
                   <Button
                     type="button"
@@ -1275,7 +1328,7 @@ export function PurchasesManager({
   ingredients: Ingredient[];
   search: string;
   onChanged: () => void;
-  products?: { id: string; name: string; cost_last?: number | null; stock?: number | null }[];
+  products?: { id: string; name: string; cost_last?: number | null; stock?: number | null; sku?: string | null }[];
   variants?: { id: string; product_id: string; color: string; talle: string; price: number; stock: number; cost_last?: number | null }[];
   allowMerchandise?: boolean;
   /** Compra a abrir/resaltar al llegar desde "Ver origen" del tab Gastos. */

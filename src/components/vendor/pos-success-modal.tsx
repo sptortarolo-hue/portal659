@@ -23,6 +23,8 @@ export type PosSuccessData = {
   customerPhone?: string | null;
   storeName?: string | null;
   isRetail?: boolean;
+  /** Venta directa: la reimpresión sale como ticket directo, no como retiro. */
+  isDirect?: boolean;
 };
 
 const money = (n: number) =>
@@ -66,7 +68,8 @@ export function PosSuccessModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           orderId: data!.orderId,
-          type: data!.isRetail ? "ticket" : "retiro",
+          type: data!.isDirect || data!.isRetail ? "ticket" : "retiro",
+          ...(data!.isDirect ? { direct: true } : {}),
         }),
       });
     } catch {

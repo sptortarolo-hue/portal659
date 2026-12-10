@@ -145,8 +145,13 @@ CREATE TABLE IF NOT EXISTS orders (
   status text CHECK (status IN ('new', 'confirmed', 'completed', 'cancelled')) DEFAULT 'new',
   device_id text,
   is_preview boolean NOT NULL DEFAULT false,
+  is_direct boolean NOT NULL DEFAULT false,
   created_at timestamptz DEFAULT now()
 );
+
+-- Venta directa de mostrador (migrate-order-direct.sql): sin esta columna
+-- /api/print no reconoce las directas y el ticket sale con cartel RETIRO.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS is_direct boolean NOT NULL DEFAULT false;
 
 CREATE INDEX IF NOT EXISTS orders_vendor_id_idx ON orders (vendor_id);
 CREATE INDEX IF NOT EXISTS orders_created_at_idx ON orders (created_at);

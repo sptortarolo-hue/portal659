@@ -852,7 +852,10 @@ export async function POST(request: Request) {
   const resolvedType = type === "ticket" ? "ticket" : type === "retiro" ? "retiro" : type === "despacho" ? "despacho" : "comanda";
   // Venta directa: ticket completo en todas las verticales, sin cartel
   // grande ni talones: "Mostrador · Nro. X" en tamaño normal.
-  const isDirectOrder = (order as any)?.is_direct === true;
+  // La señal puede venir de la columna is_direct (migración aplicada) o del
+  // body (el cliente que cobró sabe que fue directa): sin ninguna de las
+  // dos, una directa retail caía en el cartel grande "RETIRO".
+  const isDirectOrder = (order as any)?.is_direct === true || (body as any)?.direct === true;
   // Retail (moda/comercio/estética): el ticket sale como COMPROBANTE con Nro. diario
   // y datos del cliente; gastronomía mantiene TICKET. La directa no usa retail.
   const isRetailVendor = !isDirectOrder && (vendor.vertical === "moda" || vendor.vertical === "comercio" || vendor.vertical === "estetica" || vendor.vertical === "salud" || vendor.vertical === "taller");

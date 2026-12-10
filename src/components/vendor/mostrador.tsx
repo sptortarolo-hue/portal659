@@ -1171,6 +1171,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         _sig: sig,
       },
     ]);
+    setSelectedKey(lineKey(p.id, undefined, [], sig));
   }
 
   /**
@@ -1713,6 +1714,9 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         _sig: sig,
       }];
     });
+    // La línea recién agregada (o incrementada) queda activa: la grilla POS
+    // scrollea hasta ella sola, así el último ingresado siempre se ve.
+    setSelectedKey(key);
     // Producto por peso: enfocar su input de kilos recién agregado.
     if ((p as any).unit === "kg") setFocusKgKey(key);
   }
@@ -1861,12 +1865,14 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     // fusionar por nombre pisaba el precio cuando el segundo monto difería.
     // El _sig único mantiene la identidad de línea (steppers, quitar, foco).
     const seq = ++manualSeqRef.current;
+    const sig = `manual-${Date.now()}-${seq}`;
     setItems((prev) => [...prev, {
       product_id: `manual:${name}`, name, price, qty: 1,
       requires_prep: false, modifiers: undefined,
       hasPromo: false, cashExcluded: false, manual: true,
-      _sig: `manual-${Date.now()}-${seq}`,
+      _sig: sig,
     }]);
+    setSelectedKey(lineKey(`manual:${name}`, undefined, undefined, sig));
     setManualName("");
     setManualPrice("");
     setMsg("");
@@ -1880,6 +1886,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   const [flashKgKey, setFlashKgKey] = useState<string | null>(null);
   // Lleva a la línea por peso existente para repesar (scroll + foco + aviso).
   function gotoKgLine(key: string) {
+    setSelectedKey(key);
     setFocusKgKey(key);
     setFlashKgKey(key);
     window.setTimeout(() => {
@@ -2368,17 +2375,35 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         return;
       }
 
-      // De acá abajo, teclas que escriben o tienen función nativa en un campo.
-      if (inField) return;
-
+      // +/−: suben/bajan la cantidad de la línea activa (o la última). Vale
+      // también con el foco en el buscador VACÍO (el estado justo después de
+      // cargar un producto: el foco vuelve ahí y el + tipeado no tiene que
+      // ensuciar la búsqueda). Con texto en el buscador o en otro campo
+      // (kilos, monto, cliente), +/− siguen escribiendo normalmente.
       const isPlus = key === "+" || key === "Add" || key === "NumpadAdd";
       const isMinus = key === "-" || key === "Subtract" || key === "NumpadSubtract";
       if (isPlus || isMinus) {
+        const onEmptySearch = t === searchRef.current && !(searchRef.current?.value || "").trim();
+        if (inField && !onEmptySearch) return;
         e.preventDefault();
-        const line = selectedKey ? items.find((i) => lineKey(i.product_id, i.variant_id, i.modifiers, i._sig) === selectedKey) : undefined;
-        if (line && line.unit !== "kg" && selectedKey) changeQty(selectedKey, isPlus ? 1 : -1);
+        const line =
+          (selectedKey ? items.find((i) => lineKey(i.product_id, i.variant_id, i.modifiers, i._sig) === selectedKey) : undefined) ??
+          items[items.length - 1];
+        if (line && line.unit !== "kg") {
+          const targetKey = lineKey(line.product_id, line.variant_id, line.modifiers, line._sig);
+          changeQty(targetKey, isPlus ? 1 : -1);
+          // Si restar la quita (llega a 0), la activa pasa a la vecina.
+          if (!isPlus && line.qty - (line.packSize || 1) <= 0) {
+            const idx = items.indexOf(line);
+            const next = items[idx - 1] ?? items[idx + 1];
+            setSelectedKey(next ? lineKey(next.product_id, next.variant_id, next.modifiers, next._sig) : null);
+          }
+        }
         return;
       }
+
+      // De acá abajo, teclas que escriben o tienen función nativa en un campo.
+      if (inField) return;
       if (key === "ArrowUp" || key === "ArrowDown") {
         e.preventDefault();
         const keys = items.map((i) => lineKey(i.product_id, i.variant_id, i.modifiers, i._sig));
@@ -2832,7 +2857,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
           fetch("/api/print", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ orderId: data.orderId, type: direct || isRetail ? "ticket" : "retiro" }),
+            body: JSON.stringify({ orderId: data.orderId, type: direct || isRetail ? "ticket" : "retiro", ...(direct ? { direct: true } : {}) }),
           }),
           saleDocName
         );
@@ -2897,7 +2922,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             fetch("/api/print", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ orderId: fiscalOrderId, type: "ticket" }),
+              body: JSON.stringify({ orderId: fiscalOrderId, type: "ticket", ...(direct ? { direct: true } : {}) }),
             }),
             "El ticket fiscal"
           );
@@ -2954,6 +2979,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         customerPhone: (data.order as any)?.customer_phone ?? null,
         storeName: (data as any)?.store?.name ?? storeBrand?.name ?? null,
         isRetail,
+        isDirect: direct,
       });
     }
     setRecent((prev) =>
@@ -5142,7 +5168,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             fetch("/api/print", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ orderId: qrOrderId, type: "ticket" }),
+              body: JSON.stringify({ orderId: qrOrderId, type: "ticket", ...(method === "direct" ? { direct: true } : {}) }),
             }).catch(() => {});
           }
           clearSaleForm();

@@ -262,7 +262,7 @@ export function MxHome({
             {railItems.map((p, i) => {
               const ov = overrides[String(p.id)] || null;
               const promo = isValidPromo({ price: p.price, promo_price: p.promo_price });
-              const recommended = featuredIds?.has(String(p.id)) || ov?.recommended === true;
+              const recommended = ov?.recommended === true;
               const photo = ov?.heroImageUrl || p.image_url;
               const key = String(p.id ?? i);
               return (

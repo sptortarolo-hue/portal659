@@ -102,7 +102,7 @@ export async function loadMxConfig(vendorId: string, vertical?: string | null): 
     try {
       if (await hasTable(poolTx(), "menu_experience_media")) {
         media = await queryMany<Record<string, unknown>>(
-          `SELECT * FROM menu_experience_media WHERE vendor_id = $1 ORDER BY created_at DESC`, [vendorId]
+          `SELECT * FROM menu_experience_media WHERE vendor_id = $1 ORDER BY created_at DESC LIMIT 100`, [vendorId]
         ).catch(() => []);
       }
     } catch { /* mx.media best-effort */ }
@@ -240,6 +240,8 @@ export async function buildMxPublicModel(opts: {
    */
   previewAuthorized?: boolean;
   preview?: boolean;
+  /** Planes ya cargados por el caller (evita la segunda query por request). */
+  plans?: Plan[];
 }): Promise<MxPublicModel> {
   const vendor = opts.vendor;
   const vertical = (vendor.vertical as string | null) ?? null;
@@ -251,7 +253,7 @@ export async function buildMxPublicModel(opts: {
   if (!(mx.enabled && mx.published) && opts.previewAuthorized !== true) {
     throw new MxNotPublishedError();
   }
-  const plans = await queryMany<Plan>(`SELECT * FROM plans ORDER BY sort ASC`).catch(() => [] as Plan[]);
+  const plans = opts.plans ?? (await queryMany<Plan>(`SELECT * FROM plans ORDER BY sort ASC`).catch(() => [] as Plan[]));
 
   const isPublicListing = (vendor as { visibility?: string | null }).visibility === "public" ||
     ((vendor as { visibility?: unknown }).visibility == null && (vendor as { visible?: boolean | null }).visible !== false);

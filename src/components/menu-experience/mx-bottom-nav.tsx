@@ -1,16 +1,16 @@
 "use client";
 
-import { Home, UtensilsCrossed, Search } from "lucide-react";
+import { Home, UtensilsCrossed } from "lucide-react";
 
 type Props = {
-  view: "home" | "menu" | "search";
-  onNavigate: (view: "home" | "menu" | "search") => void;
+  view: "home" | "menu";
+  onNavigate: (view: "home" | "menu") => void;
 };
 
 /**
- * Barra inferior discreta. Sin pestaña de pedido a propósito: la única entrada
- * al pedido/lista es la barra flotante "Ver pedido (n) · $X" del panel (un solo
- * CTA, sin duplicar ni tapar tarjetas). Respeta safe-area.
+ * Barra inferior discreta. Sin pestaña de pedido (la única entrada es la barra
+ * flotante del panel) y sin pestaña Buscar falsa: el buscador vive siempre en
+ * la vista Menú, visible. Respeta safe-area.
  */
 export function MxBottomNav({ view, onNavigate }: Props) {
   return (
@@ -22,10 +22,6 @@ export function MxBottomNav({ view, onNavigate }: Props) {
       <button className={view === "menu" ? "is-active" : ""} aria-current={view === "menu" ? "page" : undefined} onClick={() => onNavigate("menu")}>
         <UtensilsCrossed size={20} aria-hidden="true" />
         <span>Menú</span>
-      </button>
-      <button className={view === "search" ? "is-active" : ""} aria-current={view === "search" ? "page" : undefined} onClick={() => { onNavigate("search"); }}>
-        <Search size={20} aria-hidden="true" />
-        <span>Buscar</span>
       </button>
     </nav>
   );

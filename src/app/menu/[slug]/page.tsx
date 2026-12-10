@@ -114,7 +114,7 @@ export default async function MenuExperiencePage({
 
   let model;
   try {
-    model = await buildMxPublicModel({ vendor, context, previewAuthorized });
+    model = await buildMxPublicModel({ vendor, context, previewAuthorized, plans: plans || [] });
   } catch (e) {
     if (e instanceof MxNotPublishedError) return <MxNotPublishedState vendor={vendorAsRecord} />;
     if (e instanceof MxNotFoundError) notFound();

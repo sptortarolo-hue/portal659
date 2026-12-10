@@ -437,10 +437,15 @@ export function mxDiscount(p: unknown): number {
   return discountOf(p as { price: number | string | null; promo_price: number | string | null });
 }
 
-/** Destacados: `mx featured` + `products.featured_today`, no rompe si no hay override. */
+/**
+ * Destacados (rail de portada): `featured_today` del catálogo, override
+ * `featured` del gestor MX y la lista explícita `mx.featured`.
+ * OJO: `promoIds` NO entra acá (las promos tienen su propio rail desde
+ * `carta.promos`); meterlos mezclaba dos conceptos con un solo nombre.
+ * El badge "Recomendado" es otra cosa: `ov.recommended` (ver tarjetas).
+ */
 export function mxFeaturedIds(products: MxProduct[], mx: MenuExperienceConfig, overrides: Record<string, MxProductOverride>): Set<string> {
   const ids = new Set<string>();
-  for (const id of mx.promoIds) ids.add(id); // no-op safeguard
   for (const p of products) {
     if (p.featured_today === true) ids.add(String(p.id));
     const ov = overrides[String(p.id)];

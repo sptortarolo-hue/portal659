@@ -392,7 +392,8 @@ function ProductCard({ p }: { p: any }) {
     ordering, informative, vendor, onOpenProduct,
   } = useCardContext();
   const ov = overrides[String(p.id)] || null;
-  const featured = featuredIds.has(String(p.id)) || ov?.recommended === true;
+  // "Recomendado" (badge) es sólo `ov.recommended`; estar en el rail de
+  // destacados no lo convierte en recomendado.
   const promo = isValidPromo({ price: p.price, promo_price: p.promo_price });
   const available = p.available !== false;
   const photo = ov?.heroImageUrl || p.image_url;
@@ -429,8 +430,8 @@ function ProductCard({ p }: { p: any }) {
         )}
         {!available && <span className="mx-card-badge mx-card-badge-muted">Agotado</span>}
         {available && promo && <span className="mx-card-badge">Promo</span>}
-        {available && !promo && featured && <span className="mx-card-badge">Recomendado</span>}
-        {available && !promo && !featured && ov?.badge ? <span className="mx-card-badge">{ov.badge}</span> : null}
+        {available && !promo && ov?.recommended ? <span className="mx-card-badge">Recomendado</span> : null}
+        {available && !promo && !ov?.recommended && ov?.badge ? <span className="mx-card-badge">{ov.badge}</span> : null}
       </div>
       <div className="mx-product-body">
         <p className="mx-product-name">{p.name}</p>

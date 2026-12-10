@@ -79,9 +79,18 @@ export function MxProductDetail({
 
   const [imgIdx, setImgIdx] = useState(0);
   const [mounted, setMounted] = useState(false);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const pushedHistoryRef = useRef(false);
+
+  // Foco al abrir (al botón cerrar) y restauración al desmontar.
+  useEffect(() => {
+    if (!mounted) return;
+    const prevFocus = document.activeElement as HTMLElement | null;
+    closeBtnRef.current?.focus();
+    return () => { prevFocus?.focus?.(); };
+  }, [mounted]);
 
   useEffect(() => {
     setMounted(true);
@@ -152,7 +161,7 @@ export function MxProductDetail({
     >
       <div style={{ position: "absolute", inset: 0 }} onClick={closeSheet} aria-hidden="true" />
       <div className="mx-sheet">
-        <button onClick={closeSheet} aria-label="Cerrar" className="mx-sheet-close">
+        <button ref={closeBtnRef} onClick={closeSheet} aria-label="Cerrar" className="mx-sheet-close">
           <X size={20} />
         </button>
 
@@ -198,7 +207,11 @@ export function MxProductDetail({
               <span className={`mx-availability ${available ? "is-available" : "is-sold"}`}>{available ? "Disponible" : "No disponible"}</span>
               {isMesa && <span className="mx-chip mx-chip-primary">{mesaNameLabel(mesaName)}</span>}
             </div>
-            {(product.featured_today || override?.featured) && <span className="mx-chip mx-chip-primary">Recomendado</span>}
+            {override?.recommended ? (
+              <span className="mx-chip mx-chip-primary">Recomendado</span>
+            ) : (product.featured_today || override?.featured) ? (
+              <span className="mx-chip mx-chip-primary">Destacado</span>
+            ) : null}
           </div>
 
           <div className="mx-sheet-price">

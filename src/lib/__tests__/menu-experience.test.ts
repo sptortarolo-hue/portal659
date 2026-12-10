@@ -98,3 +98,23 @@ test("navMode: default 'lista' y acepta 'carta'", () => {
 test("bucket Otros como constante estable", () => {
   expect(MX_SECTION_OTHERS).toBe("Otros");
 });
+
+test("mxFeaturedIds: destacados != promos, recomendados son otra cosa", async () => {
+  const { mxFeaturedIds } = await import("@/lib/menu-experience");
+  const mx = resolveMxConfig({ promo_ids: ["promo1"] }, "v", null);
+  const products = [
+    { id: "a", featured_today: true },
+    { id: "b" },
+    { id: "c" },
+    { id: "promo1" },
+  ] as never[];
+  const overrides = {
+    b: { featured: true, recommended: false },
+    c: { featured: false, recommended: true },
+  } as never;
+  const ids = mxFeaturedIds(products, mx, overrides);
+  expect(ids.has("a")).toBe(true);       // featured_today (catálogo)
+  expect(ids.has("b")).toBe(true);       // override featured (gestor MX)
+  expect(ids.has("c")).toBe(false);      // recommended NO es destacado
+  expect(ids.has("promo1")).toBe(false); // promoIds ya no se cuela en destacados
+});

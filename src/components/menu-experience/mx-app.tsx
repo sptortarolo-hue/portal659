@@ -14,7 +14,7 @@ import { MxListProvider } from "@/lib/mx-list";
 import { rubroLabel, verticalDisplayName } from "@/lib/config";
 import type { CartVendor } from "@/lib/cart";
 
-type View = "home" | "menu" | "search";
+type View = "home" | "menu";
 
 export function MxApp({ model, initialProductId }: { model: MxPublicModel; initialProductId?: string | null }) {
   const vendorId = String(model.vendor.id ?? "");
@@ -154,17 +154,7 @@ function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initial
           </div>
         ) : null}
 
-        <MxBottomNav
-          view={view === "search" ? "search" : view}
-          onNavigate={(v) => {
-            setView(v === "search" ? "menu" : v);
-            if (v === "search") {
-              window.scrollTo({ top: 0 });
-              const el = document.querySelector('input[aria-label="Buscar en el menú"]') as HTMLInputElement | null;
-              setTimeout(() => el?.focus(), 50);
-            }
-          }}
-        />
+        <MxBottomNav view={view} onNavigate={setView} />
       </div>
 
       {(effectiveOrdering || informative) && (

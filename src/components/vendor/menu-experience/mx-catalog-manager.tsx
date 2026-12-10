@@ -236,6 +236,7 @@ export function MxCatalogManager({ products, overrides, disabled = false, disabl
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1">
                       <p className="ts-body-strong truncate">{p.name}</p>
+                      {o?.featured ? <Badge tone="warning">Destacado</Badge> : null}
                       {o?.recommended ? <Badge tone="success">Recomendado</Badge> : null}
                       {o?.badge ? <Badge tone="info">{o.badge}</Badge> : null}
                       {hidden ? <Badge tone="neutral">Oculto</Badge> : null}
@@ -265,6 +266,14 @@ export function MxCatalogManager({ products, overrides, disabled = false, disabl
                     disabled={disabled || busyId === p.id}
                   >
                     {o?.recommended ? "Quitar recomendado" : "Recomendar"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => patch(p, { featured: !(o?.featured ?? false) })}
+                    disabled={disabled || busyId === p.id}
+                  >
+                    {o?.featured ? "Quitar destacado" : "Destacar"}
                   </Button>
                   <Button
                     size="sm"

@@ -40,7 +40,7 @@ export const GET = withRateLimit(async (request: Request, context: { params: Pro
   const catalogPublic = catalogPublicFor({ ...vendor, visible: true } as never, plans || []);
 
   try {
-    const model = await buildMxPublicModel({ vendor, context: ctx, previewAuthorized });
+    const model = await buildMxPublicModel({ vendor, context: ctx, previewAuthorized, plans: plans || [] });
     return NextResponse.json({ ...model, catalogPublic });
   } catch (e) {
     if (e instanceof MxNotFoundError || e instanceof MxNotPublishedError) {

@@ -443,7 +443,7 @@ function ProductCard({ p }: { p: any }) {
         {desc && <p className="mx-product-desc">{desc}</p>}
         <div className="mx-product-footer">
           <div className="mx-product-price">
-            <MxPrice price={p.price ?? null} promo={p.promo_price ?? null} unit={p.unit ?? null} packSize={packSize} hasPromo={p.promo_price != null} size="sm" />
+            <MxPrice price={p.price ?? null} promo={p.promo_price ?? null} unit={p.unit ?? null} packSize={packSize} packPrice={packSize ? Number(p.packPrice ?? p.price ?? 0) : undefined} cashDiscountPct={vendor?.cashDiscountPct ?? null} excluded={p.cash_discount_excluded === true} hasPromo={p.promo_price != null} size="sm" />
           </div>
           {canQuickAdd ? (
             <div className="mx-quick-add" onClick={(e) => e.stopPropagation()}>

@@ -227,7 +227,9 @@ export function MxProductDetail({
                 promo={product.promo_price as number | string | null}
                 unit={product.unit ?? null}
                 packSize={packSize}
-                packPrice={product.packPrice ?? null}
+                packPrice={product.packPrice ?? product.price ?? null}
+                cashDiscountPct={vendor?.cashDiscountPct ?? null}
+                excluded={product.cash_discount_excluded === true}
                 hasPromo={product.promo_price != null}
                 size="lg"
               />

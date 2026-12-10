@@ -291,7 +291,7 @@ export function MxHome({
                       <p className="mx-feature-desc">Ver ficha del producto.</p>
                     )}
                     <div className="mx-product-price">
-                      <MxPrice price={p.price ?? null} promo={p.promo_price ?? null} size="sm" />
+                      <MxPrice price={p.price ?? null} promo={p.promo_price ?? null} packSize={Number(p.pack_size) >= 2 ? Number(p.pack_size) : null} packPrice={Number(p.pack_size) >= 2 ? Number(p.packPrice ?? p.price ?? 0) : undefined} size="sm" />
                     </div>
                     <span className="mx-product-action">
                       Ver ficha

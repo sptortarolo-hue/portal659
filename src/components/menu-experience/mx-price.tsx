@@ -26,7 +26,7 @@ export function MxPrice({
   const pct = normalizeCashPct(cashDiscountPct);
   const showCash = pct > 0 && cashAppliesToItem({ hasPromo: hasPromo ?? promo != null, excluded });
   const cash = showCash ? cashPrice(effPrice, pct) : effPrice;
-  const perUnit = hasPack ? money(Number(packPrice ?? 0) / Number(packSize)) : null;
+  const perUnit = hasPack ? money(effPrice / Number(packSize)) : null;
   const lineUnitLabel = unit === "kg" ? "/kg" : hasPack ? ` / pack x${packSize}` : "";
   const sizeCls = size === "lg" ? "text-xl" : size === "sm" ? "text-sm" : "text-base";
   return (

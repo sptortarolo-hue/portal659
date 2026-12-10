@@ -78,6 +78,8 @@ function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initial
     deliveryOptions: (vendor.delivery_options as string | null) ?? null,
     paymentMethods: (vendor.payment_methods as string | null) ?? null,
     cashDiscountPct: (vendor.cash_discount_pct as number | null) ?? null,
+    weightStepKg: (vendor.weight_step_kg as number | null) ?? null,
+    weightMinKg: (vendor.weight_min_kg as number | null) ?? null,
     hours: (vendor.hours as string | null) ?? null,
     openOverride: (vendor.open_override as boolean | null) ?? null,
     acceptOrdersWhenClosed: (vendor as { accept_orders_when_closed?: boolean }).accept_orders_when_closed === true,

@@ -54,7 +54,7 @@ import { PosPriceCheck } from "@/components/vendor/pos-price-check";
 import { PosShortcutsReference, type ShortcutActionId } from "@/components/vendor/pos-shortcuts-reference";
 import { PosProductSearch } from "@/components/vendor/pos-product-search";
 import type { PosSearchProduct } from "@/components/vendor/pos-product-search-results";
-import { readMostradorView, persistMostradorView, type MostradorView } from "@/lib/mostrador-view";
+import { MOSTRADOR_PHONE_VIEWPORT_QUERY, readMostradorView, persistMostradorView, resolveMostradorView, type MostradorView } from "@/lib/mostrador-view";
 import { useOnlineStatus, usePendingSyncCount, usePendingPrintsCount } from "@/hooks/use-online-status";
 import { WeighModal, type WeighProduct } from "@/components/vendor/weigh-modal";
 import { readWeightRules } from "@/lib/weight-rules";
@@ -403,6 +403,7 @@ export function Mostrador({
     setFiscalReceptorCond("6");
     setCashAmount("");
     setSplitPayments([]);
+    setMethod("direct");
     setPayModalOpen(false);
     setSheetOpen(false);
     setSaving(false);
@@ -411,9 +412,10 @@ export function Mostrador({
   // por defecto para reducir la carga visual (se expanden on-demand).
   const [desgloseOpen, setDesgloseOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const [method, setMethod] = useState<"pickup" | "delivery" | "direct">(
-    adjustContext?.closingId ? "direct" : "pickup"
-  );
+  // Modalidad de venta por defecto: DIRECTA (la venta de mostrador nace
+  // directa; Retiro/Envío se eligen por venta). Un borrador restaurado
+  // conserva la modalidad guardada (es una venta en curso, no una nueva).
+  const [method, setMethod] = useState<"pickup" | "delivery" | "direct">("direct");
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerAddress, setCustomerAddress] = useState("");
   const [loading, setLoading] = useState(true);
@@ -474,7 +476,10 @@ export function Mostrador({
     setVisibleCount(CATALOG_PAGE);
   }
   // ── Vista de Mostrador: classic (default, sin cambios) + pos (densa/visual + atajos) ──
+  // `view` es la preferida (localStorage/URL); `effectiveView` es la que se
+  // muestra. Por debajo de 768 px manda clásico siempre (POS es de escritorio).
   const [view, setView] = useState<MostradorView>("classic");
+  const [isPhoneViewport, setIsPhoneViewport] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [posPriceCheckOpen, setPosPriceCheckOpen] = useState(false);
   const [cashierName, setCashierName] = useState<string | null>(null);
@@ -483,12 +488,27 @@ export function Mostrador({
   const pendingPrints = usePendingPrintsCount(vendorId);
   useEffect(() => {
     setView(readMostradorView());
+    if (!window.matchMedia) return;
+    const mq = window.matchMedia(MOSTRADOR_PHONE_VIEWPORT_QUERY);
+    const update = () => setIsPhoneViewport(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
   }, []);
   function changeView(v: MostradorView) {
+    if (isPhoneViewport) return;
     setView(v);
     persistMostradorView(v);
   }
-  const posMode = view === "pos";
+  const effectiveView = resolveMostradorView(view, isPhoneViewport);
+  const posMode = effectiveView === "pos";
+  // Al pasar a teléfono el modal POS se cierra (vuelve el cobro clásico);
+  // la preferencia POS guardada no se toca.
+  useEffect(() => {
+    if (!isPhoneViewport) return;
+    setPayModalOpen(false);
+    setMethodModal((m) => (m === "fiado" ? null : m));
+  }, [isPhoneViewport]);
   // Bloqueo del scroll de página SOLO mientras el POS está en pantalla: el
   // dashboard deja el Mostrador montado y oculto al cambiar de pestaña, así
   // que sin `active` el candado quedaba puesto en Caja y demás tabs.
@@ -1827,6 +1847,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     setGiftcardOpen(false);
     setCashAmount("");
     setSplitPayments([]);
+    setMethod("direct");
   }
   function addManualLine(): boolean {
     const name = manualName.trim() || "Varios";
@@ -2230,6 +2251,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         if (key === "F8") {
           e.preventDefault();
           if (fiscalReady) setWithFiscal((v) => !v);
+          else setMsg("Con comprobante fiscal requiere facturación configurada (Config → Fiscal)");
           return;
         }
         return;
@@ -2241,7 +2263,9 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         e.preventDefault();
         if (posOverlayOpen) return;
         const st = chargeStateRef.current;
-        if (!st.hasItems || st.saving || st.blocked || paymentBlocked) return;
+        // En POS F2 solo ABRE el modal: no lo frena un desglose combinado
+        // incompleto (se completa adentro); en clásico cobra directo y sí frena.
+        if (!st.hasItems || st.saving || st.blocked || (!posMode && paymentBlocked)) return;
         if (posMode) {
           const idx = PAYMENT_OPTIONS_POS.findIndex((o) => o.key === paymentRef.current);
           setPayHighlight(idx >= 0 ? idx : 0);
@@ -2386,7 +2410,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     const st = chargeStateRef.current;
     switch (action) {
       case "cobrar":
-        if (!st.hasItems || st.saving || st.blocked || paymentBlocked) break;
+        if (!st.hasItems || st.saving || st.blocked || (!posMode && paymentBlocked)) break;
         if (posMode) setPayModalOpen(true);
         else chargeFnRef.current(true, undefined, undefined, false);
         break;
@@ -2855,11 +2879,11 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     const comandaSuffix = () => (comandaError ? ` · ⚠️ ${comandaError}` : "");
     setMsg(baseMsg);
     // El ajuste ya quedó registrado junto con la venta: se limpia el contexto
-    // (la banda ámbar desaparece) y la modalidad vuelve al default del
-    // mostrador para que la próxima venta no herede "directa".
+    // (la banda ámbar desaparece) y la modalidad vuelve a la de por defecto
+    // (directa) para la próxima venta.
     if (adjustContext?.closingId) {
       onAdjustDone?.();
-      setMethod("pickup");
+      setMethod("direct");
     }
     setCatalogVersion((v) => v + 1);
     clearSaleForm();
@@ -4459,7 +4483,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             </div>
             <Button
               className="sticky bottom-0 z-10 w-full"
-              disabled={items.length === 0 || saving || shiftBlocked || paymentBlocked}
+              disabled={items.length === 0 || saving || shiftBlocked}
               onClick={() => setPayModalOpen(true)}
             >
               <span className="flex w-full items-center justify-between gap-2">
@@ -4567,7 +4591,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     storeLogo: storeBrand?.logo ?? null,
     active,
     // El switch Clásico/POS vive en el header del ticket en la vista POS.
-    viewSwitch: <MostradorViewSwitch view={view} onChange={changeView} />,
+    viewSwitch: <MostradorViewSwitch view={effectiveView} onChange={changeView} />,
     caja: {
       active: !!cashShift,
       openedAt: cashShift?.opened_at ?? null,
@@ -4618,14 +4642,14 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     <div className="space-y-4">
       {/* En POS el switch viaja adentro del header del ticket (reemplaza al
           logo): así no gasta una línea propia arriba. Clásico queda igual. */}
-      {!posMode && (
+      {!posMode && !isPhoneViewport && (
         <div className="flex items-center justify-between gap-2">
-          <MostradorViewSwitch view={view} onChange={changeView} />
+          <MostradorViewSwitch view={effectiveView} onChange={changeView} />
           <span className="text-[11px] text-muted-foreground">Mostrador clásico</span>
         </div>
       )}
-      {view === "pos" ? <PosView {...posSale} /> : null}
-      {view !== "pos" && (
+      {posMode ? <PosView {...posSale} /> : null}
+      {!posMode && (
         <>
       {fiscalPrintId && (
         <Button
@@ -5055,17 +5079,30 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
           }
           footer={
             <div className="w-full space-y-2">
-              {fiscalReady && (
-                <label className="flex items-center gap-2 text-xs font-medium">
-                  <input
-                    type="checkbox"
-                    checked={withFiscal}
-                    onChange={(e) => setWithFiscal(e.target.checked)}
-                    className="h-4 w-4 rounded border-border"
-                  />
-                  🧾 Emitir Factura C
-                </label>
-              )}
+              <label
+                className="flex items-center gap-2 text-xs font-medium"
+                onClick={(e) => {
+                  if (!fiscalReady) {
+                    e.preventDefault();
+                    setMsg("Con comprobante fiscal requiere facturación configurada (Config → Fiscal)");
+                  }
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={withFiscal}
+                  disabled={!fiscalReady}
+                  onChange={(e) => setWithFiscal(e.target.checked)}
+                  className="h-4 w-4 rounded border-border"
+                />
+                🧾 Emitir Factura C
+                <kbd className="rounded border border-border bg-muted px-1 py-px font-mono text-[9px] font-semibold text-muted-foreground">
+                  F8
+                </kbd>
+                {!fiscalReady && (
+                  <span className="font-normal text-muted-foreground">(requiere configurar fiscal)</span>
+                )}
+              </label>
               {msg && <p className="text-[11px] leading-snug text-red-600">{msg}</p>}
               <p className="text-center text-[10px] text-muted-foreground">
                 ← → medios · Enter elegir · F2 cobrar · F8 factura

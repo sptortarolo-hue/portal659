@@ -6,9 +6,13 @@
  * - `classic` = "Mostrador clásico" (vista existente, sin cambios; DEFAULT).
  * - `pos`     = "Mostrador POS"     (vista adicional densa/visual + atajos).
  *
- * Solo re-presenta lo que ya hace `Mostrador`; no toca backend, modelo,
- * cobro, impresión ni offline. Persistido por navegador (localStorage) +
- * override por URL `?mv=classic|pos`. No es parte del borrador `SaleDraft`.
+ * La vista POS es solo para pantallas de escritorio desde 768 px: por debajo
+ * de ese ancho la vista efectiva es siempre `classic`, aunque la URL o
+ * localStorage digan `pos` (la preferencia guardada no se pisa y vuelve al
+ * ensanchar). Solo re-presenta lo que ya hace `Mostrador`; no toca backend,
+ * modelo, cobro, impresión ni offline. Persistido por navegador
+ * (localStorage) + override por URL `?mv=classic|pos`. No es parte del
+ * borrador `SaleDraft`.
  */
 
 export type MostradorView = "classic" | "pos";
@@ -28,10 +32,21 @@ export const MOSTRADOR_VIEW_SHORT: Record<MostradorView, string> = {
 
 export const DEFAULT_MOSTRADOR_VIEW: MostradorView = "classic";
 
+/** Ancho mínimo (viewport) para poder usar la vista POS. */
+export const MOSTRADOR_POS_MIN_WIDTH_PX = 768;
+
+/** Media query de teléfono/móvil: por debajo del corte va siempre clásico. */
+export const MOSTRADOR_PHONE_VIEWPORT_QUERY = `(max-width: ${MOSTRADOR_POS_MIN_WIDTH_PX - 1}px)`;
+
 export const MOSTRADOR_VIEW_STORAGE_KEY = "portal659-mostrador-view";
 
 export function isMostradorView(v: unknown): v is MostradorView {
   return v === "classic" || v === "pos";
+}
+
+/** Vista que realmente se muestra: en teléfono manda clásico, sin pisar la preferida. */
+export function resolveMostradorView(preferred: MostradorView, isPhoneViewport: boolean): MostradorView {
+  return isPhoneViewport ? "classic" : preferred;
 }
 
 /** Lee la vista inicial (URL `?mv=` → localStorage → default). */

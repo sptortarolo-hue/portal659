@@ -122,6 +122,20 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering, 
     return () => window.removeEventListener("portal659:open-mx-order", openOrder);
   }, []);
 
+  // Foco al abrir el panel (al botón Cerrar) + Escape cierra + restaurar foco.
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const prevFocus = document.activeElement as HTMLElement | null;
+    closeBtnRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      prevFocus?.focus?.();
+    };
+  }, [open]);
+
   const lines = useMemo(() => source.items, [source.items]);
   const subtotal = source.subtotal;
   const itemsCount = source.count;
@@ -223,7 +237,7 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering, 
               <h2 style={{ fontWeight: 800, fontSize: 18, fontFamily: "var(--mx-font-display)" }}>
                 {informative ? "Tu lista para mostrárselo al mozo" : "Tu pedido"}{!informative && mesaName ? ` · ${mesaNameLabel(mesaName)}` : ""}
               </h2>
-              <button onClick={() => setOpen(false)} aria-label="Cerrar" style={{ borderRadius: 999, width: 44, height: 44, background: "var(--mx-surface)", border: 0 }}><X size={18} /></button>
+              <button ref={closeBtnRef} onClick={() => setOpen(false)} aria-label="Cerrar" style={{ borderRadius: 999, width: 44, height: 44, background: "var(--mx-surface)", border: 0 }}><X size={18} /></button>
             </div>
 
             <p className="mx-muted" style={{ fontSize: 12, marginBottom: 8 }}>

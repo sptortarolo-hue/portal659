@@ -13,6 +13,7 @@ import {
   type MxProductOverride,
 } from "@/lib/menu-experience";
 import type { MxCatalogProduct } from "./mx-catalog-manager";
+import { ItemPicker, buildItemRows } from "@/components/dashboard/item-picker";
 
 type Props = {
   products: MxCatalogProduct[];
@@ -24,9 +25,6 @@ type Props = {
   /** Persiste las secciones (el padre pega al PUT de la API). */
   onSave: (sections: MxSectionDef[]) => Promise<void> | void;
 };
-
-const norm = (s: string | null | undefined) =>
-  (s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
 
 /** ¿El producto se ve en la carta pública? Mismo criterio que el modelo. */
 function isVisible(p: MxCatalogProduct, o?: MxProductOverride) {
@@ -66,6 +64,22 @@ export function MxSectionsManager({ products, overrides, sections, disabled = fa
     for (const s of rows) for (const id of s.items) m.set(id, s.name);
     return m;
   }, [rows]);
+
+  // Filas del buscador (ItemPicker): visibles, con hint de categoría y origen.
+  const pickerRows = useMemo(
+    () =>
+      buildItemRows(
+        products.filter((p) => overrides[String(p.id)]?.hiddenInMx !== true && p.available !== false),
+        (p) => ({
+          id: String(p.id),
+          label: p.name,
+          hint: [p.category, ownerOf.get(String(p.id)) ? `se mueve de ${ownerOf.get(String(p.id))}` : null]
+            .filter(Boolean)
+            .join(" · ") || undefined,
+        })
+      ),
+    [products, overrides, ownerOf]
+  );
 
   function update(mut: (rows: MxSectionDef[]) => MxSectionDef[]) {
     setRows((prev) => mut(prev));
@@ -249,8 +263,7 @@ export function MxSectionsManager({ products, overrides, sections, disabled = fa
             {/* Asignar productos */}
             <SectionPicker
               sectionId={s.id}
-              products={products}
-              overrides={overrides}
+              rows={pickerRows}
               ownerOf={ownerOf}
               value={picked[s.id] ?? ""}
               onChange={(v) => setPicked((p) => ({ ...p, [s.id]: v }))}
@@ -265,10 +278,9 @@ export function MxSectionsManager({ products, overrides, sections, disabled = fa
   );
 }
 
-/** Buscador + selección para sumar (o mover) productos a una sección. */
+/** Buscador con sugerencias (ItemPicker del repo) para sumar/mover productos. */
 function SectionPicker({
-  products,
-  overrides,
+  rows,
   ownerOf,
   value,
   onChange,
@@ -277,8 +289,7 @@ function SectionPicker({
   onToggle,
 }: {
   sectionId: string;
-  products: MxCatalogProduct[];
-  overrides: Record<string, MxProductOverride>;
+  rows: ReturnType<typeof buildItemRows>;
   /** Sección actual de cada producto: si ya está en otra, se mueve. */
   ownerOf: Map<string, string>;
   value: string;
@@ -287,24 +298,6 @@ function SectionPicker({
   open: boolean;
   onToggle: () => void;
 }) {
-  const [query, setQuery] = useState("");
-  const q = norm(query);
-  // Ofrece TODOS los visibles (no sólo los sin asignar): elegir uno que ya está
-  // en otra sección lo MUEVE a ésta. Filtrar los asignados dejaba el buscador
-  // vacío justo después de "Partir de mis categorías".
-  const options = useMemo(
-    () =>
-      products
-        .filter((p) => {
-          if (overrides[String(p.id)]?.hiddenInMx === true) return false;
-          if (p.available === false) return false;
-          if (!q) return true;
-          return norm(p.name).includes(q) || norm(p.category).includes(q);
-        })
-        .slice(0, 80),
-    [products, overrides, q]
-  );
-
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -313,41 +306,22 @@ function SectionPicker({
         </Button>
         {open && (
           <>
-            <Input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Buscar producto…"
-              aria-label="Buscar producto"
-              className="max-w-xs"
-            />
-            <select
+            <ItemPicker
+              rows={rows}
               value={value}
-              onChange={(e) => onChange(e.target.value)}
-              aria-label="Elegir producto"
-              className="rounded-md border border-border bg-background px-2 py-2 text-sm"
-            >
-              <option value="">Elegir…</option>
-              {options.map((p) => {
-                const en = ownerOf.get(String(p.id));
-                return (
-                  <option key={p.id} value={String(p.id)}>
-                    {p.name}
-                    {p.category ? ` · ${p.category}` : ""}
-                    {en ? ` · se mueve de ${en}` : ""}
-                  </option>
-                );
-              })}
-            </select>
+              onChange={onChange}
+              placeholder="Buscar producto…"
+              ariaLabel="Buscar producto"
+              className="min-w-[220px] max-w-xs flex-1"
+              emptyHint="Sin productos con ese nombre"
+            />
             <Button onClick={() => { onAdd(value); }} disabled={!value}>
               <Plus size={14} /> {ownerOf.has(value) ? "Mover acá" : "Sumar"}
             </Button>
           </>
         )}
       </div>
-      {open && q && options.length === 0 && (
-        <p className="text-xs text-muted-foreground">Sin resultados para “{query}”.</p>
-      )}
-      {open && !q && (
+      {open && (
         <p className="text-xs text-muted-foreground">
           Los productos que ya están en otra sección se mueven a ésta al sumarlos.
         </p>

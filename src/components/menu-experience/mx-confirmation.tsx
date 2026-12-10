@@ -75,7 +75,7 @@ export function MxConfirmation({ vendor, order, mesaName, onClose }: Props) {
           <a href={`/seguimiento/${order.trackToken}`} style={{ display: "inline-block", marginTop: 14, padding: "0.6rem 1rem", borderRadius: 12, border: "1px solid color-mix(in srgb, var(--mx-text) 14%, transparent)", color: "var(--mx-primary)", fontWeight: 700 }}>Ver estado del pedido</a>
         )}
         <div style={{ marginTop: 14, display: "flex", gap: 8, justifyContent: "center" }}>
-          <button onClick={onClose} className="mx-bg-primary" style={{ padding: "0.7rem 1.1rem", borderRadius: 12, border: 0, fontWeight: 700, cursor: "pointer", minHeight: 44 }}>Seguir viendo la carta</button>
+          <button autoFocus onClick={onClose} className="mx-bg-primary" style={{ padding: "0.7rem 1.1rem", borderRadius: 12, border: 0, fontWeight: 700, cursor: "pointer", minHeight: 44 }}>Seguir viendo la carta</button>
         </div>
       </div>
     </div>

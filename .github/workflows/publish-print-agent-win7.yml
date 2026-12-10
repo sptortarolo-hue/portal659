@@ -30,11 +30,25 @@ jobs:
         with:
           node-version: "22"
 
+      # OJO: correr SIEMPRE adentro de services/print-agent (working-directory),
+      # nunca con `npm --prefix` desde la raíz: así electron-builder resuelve
+      # el proyecto desde INIT_CWD y empaqueta el repo entero en el app.asar
+      # (asar de 300-800 MB en vez de ~1 MB; pasó en la corrida 48656897712).
       - name: Instalar dependencias del agente
-        run: npm install --prefix services/print-agent
+        working-directory: services/print-agent
+        run: npm install
 
       - name: Compilar y empaquetar (Electron 22.3.27)
-        run: npm --prefix services/print-agent run build:win7:zip
+        working-directory: services/print-agent
+        run: npm run build:win7:zip
+
+      - name: Verificar que el app.asar sea el del agente (~1 MB)
+        working-directory: services/print-agent
+        run: |
+          Get-ChildItem dist-win7/win-unpacked/resources/app.asar, dist-win7/win-ia32-unpacked/resources/app.asar | ForEach-Object {
+            Write-Host "$($_.FullName) $($_.Length)"
+            if ($_.Length -gt 50MB) { throw "app.asar demasiado grande ($($_.Length) bytes): se empaquetó el directorio equivocado" }
+          }
 
       - name: Zip generados
         run: Get-ChildItem services/print-agent/dist-win7/*.zip | Select-Object Name, Length

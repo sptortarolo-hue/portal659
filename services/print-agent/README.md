@@ -43,6 +43,37 @@ crear la cola avisa con la guía manual.
 > [reportalo como falso positivo a AVG](https://www.avg.com/en-ww/report-false-positive).
 > La distribución en `.zip` (carpeta, sin wrapper portable) reduce estos avisos.
 
+## Windows 7 (legacy)
+
+**La versión actual requiere Windows 10 o superior.** El `.exe` se compila con
+Electron 33 (Chromium 130), que dejó de soportar Windows 7/8/8.1: en Win7 el
+sistema lo rechaza **antes de abrirlo** con *"no es una aplicación Win32 válida"*
+(la cabecera PE del binario pide sistema operativo 10.0; Win7 es 6.1). No es un
+archivo corrupto: ningún `.exe` de Electron ≥23 puede correr en Win7.
+
+Para esos equipos hay una **variante legacy** con Electron 22.3.27 (Chromium 108,
+la última compatible con Win7/8/8.1), compilada desde el **mismo código**, sin
+tocar el build principal:
+
+```
+npm run build:win7:zip
+# → dist-win7/portal-print-agent-win7-x64.zip   (Windows 7 de 64 bits)
+# → dist-win7/portal-print-agent-win7-ia32.zip  (Windows 7 de 32 bits)
+```
+
+- Requiere **Windows 7 con Service Pack 1** (SP1). Cómo saber la arquitectura:
+  Panel de control → Sistema → "Tipo de sistema".
+- Verificado por cabecera PE: el legacy pide OS 5.2 (x64) / 5.1 (ia32), muy por
+  debajo del 6.1 de Win7, y arranca la ventana/bandeja igual que el actual.
+  **No se pudo probar en una PC con Windows 7 real.**
+- **Caveats en Win7**: (a) Electron 22 está fuera de soporte desde 2023 (sin
+  parches de Chromium/Node) — es solo para la PC de impresión, no para navegar;
+  (b) el listado de colas USB usa `Get-Printer`/`Get-CimInstance` (PowerShell
+  3.0+); un Win7 "pelado" trae PowerShell 2.0, así que el **modo Red (TCP) anda
+  completo** pero listar/elegir colas USB puede fallar (la impresión RAW en sí
+  usa APIs viejas). Si la PC tiene otra opción, preferir la app Android en un
+  celular o un equipo con Windows 10+.
+
 ## Para desarrolladores
 
 - Código fuente:
@@ -68,6 +99,13 @@ npm run build:win:zip    # los dos juntos
 `npm run build:exe` (portable) queda solo para pruebas internas; **no** es la vía de distribución
 porque el wrapper portable dispara más falsos positivos de antivirus.
 
+**Legacy Windows 7** (`npm run build:win7:zip`, config `electron-builder.win7.yml`):
+mismo código con `electronVersion: 22.3.27` vía `--config` (el `package.json`
+sigue en Electron 33; el override por CLI `-c.…` no funciona en electron-builder
+25, por eso el archivo de config dedicado). Salida a `dist-win7/` con dos carpetas
+(`win-unpacked` = x64, `win-ia32-unpacked`) y dos zip
+(`portal-print-agent-win7-x64.zip` / `-ia32.zip`). Ver § "Windows 7 (legacy)".
+
 ## Publicar el zip en el VPS
 
 El `.zip` **no se versiona** (`.gitignore`). Tras el build, subirlo al volumen de uploads:
@@ -78,4 +116,10 @@ ssh -p 8277 <VPS_USER>@<VPS_HOST> "docker cp /tmp/portal-print-agent.zip portal6
 ```
 
 Si ya hay clientes con la versión anterior cacheada, bumpear el `?v=` del link en
-`dashboard-gastro.tsx` (hoy `?v=3`).
+`printer-config-section.tsx` (hoy `?v=7`).
+
+Los zip legacy de Win7 se suben igual (mismo destino, mismo `docker cp`):
+`dist-win7/portal-print-agent-win7-x64.zip` y
+`dist-win7/portal-print-agent-win7-ia32.zip` → `/app/uploads/downloads/`.
+Subilos **antes** de pushear el cambio del panel que enlaza a ellos
+(`printer-config-section.tsx`), o el link va a dar 404 hasta que estén arriba.

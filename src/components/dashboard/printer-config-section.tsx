@@ -447,6 +447,29 @@ export function PrinterConfigSection({
                 extraés la carpeta y abrís <code>Portal Print Agent.exe</code>.
               </p>
 
+              <p className="mt-2 rounded-lg bg-amber-50 border border-amber-200 p-2 text-[11px] text-amber-800">
+                🖥️ La versión de arriba requiere <strong>Windows 10 o superior</strong>. Si tu PC
+                tiene <strong>Windows 7</strong> y al abrirlo dice{" "}
+                <em>“no es una aplicación Win32 válida”</em>, bajá la versión legacy para tu
+                sistema (Panel de control → Sistema te dice si es de 32 o 64 bits; necesita
+                Windows 7 con Service Pack 1):{" "}
+                <a
+                  href="/uploads/downloads/portal-print-agent-win7-x64.zip?v=1"
+                  download="portal-print-agent-win7-x64.zip"
+                  className="underline font-semibold"
+                >
+                  Windows 7 · 64 bits
+                </a>{" "}
+                ·{" "}
+                <a
+                  href="/uploads/downloads/portal-print-agent-win7-ia32.zip?v=1"
+                  download="portal-print-agent-win7-ia32.zip"
+                  className="underline font-semibold"
+                >
+                  Windows 7 · 32 bits
+                </a>
+              </p>
+
               <ol className="mt-2 space-y-1 list-decimal pl-4 text-muted-foreground">
                 {printMode === "usb" ? (
                   <>

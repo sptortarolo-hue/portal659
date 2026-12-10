@@ -1,0 +1,22 @@
+# Build legacy para Windows 7 SP1 / 8 / 8.1 (fuera de la vía principal).
+#
+# Electron 22 (Chromium 108) es la ÚLTIMA versión compatible con Windows 7/8/8.1:
+# desde Electron 23 el binario exige Windows 10+ y Win7 lo rechaza con
+# "no es una aplicación Win32 válida" (la cabecera PE pide OS 10.0).
+# Esta config NO toca el build normal (Electron 33, Windows 10+): solo fija
+# electronVersion para esta salida. Ver README § "Windows 7 (legacy)".
+appId: ar.portal659.printagent
+productName: Portal Print Agent
+electronVersion: 22.3.27
+files:
+  - src/**/*
+  - assets/**/*
+  - package.json
+directories:
+  output: dist-win7
+  buildResources: assets
+win:
+  target:
+    - dir
+  icon: assets/icon.ico
+  signAndEditExecutable: false

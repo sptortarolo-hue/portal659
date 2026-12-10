@@ -13,7 +13,9 @@
     "build:exe": "electron-builder --win portable",
     "build:win": "electron-builder --win dir",
     "package:zip": "node scripts/package-zip.mjs",
-    "build:win:zip": "npm run build:win && npm run package:zip"
+    "build:win:zip": "npm run build:win && npm run package:zip",
+    "build:win7": "electron-builder --config electron-builder.win7.yml --win --ia32 --x64",
+    "build:win7:zip": "npm run build:win7 && node scripts/package-zip.mjs dist-win7/win-ia32-unpacked portal-print-agent-win7-ia32.zip && node scripts/package-zip.mjs dist-win7/win-unpacked portal-print-agent-win7-x64.zip"
   },
   "dependencies": {
     "ws": "^8.18.0"

@@ -454,7 +454,7 @@ export function Mostrador({
   const [query, setQuery] = useState("");
   // Fila resaltada de la búsqueda por nombre inline (POS). -1 = sin resaltar.
   const [posSearchHighlight, setPosSearchHighlight] = useState(-1);
-  // Modal de pesaje (barra espaciadora / botón ⚖️). El ref evita que los
+  // Modal de pesaje (tecla Alt / botón ⚖️). El ref evita que los
   // listeners globales (escáner y atajos) actúen con el modal abierto.
   const [weighOpen, setWeighOpen] = useState(false);
   const weighOpenRef = useRef(false);
@@ -1940,14 +1940,14 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     }
   }
 
-  // ── Pesaje con la barra espaciadora (manos libres) ────────────────────────
-  // Desde CUALQUIER lado DEL MOSTRADOR (buscador, cliente,
-  // monto, kilos, grilla…) la barra abre el modal de pesaje. Vale en la vista
-  // clásica y en POS. Las únicas excepciones son los campos donde el espacio
-  // SÍ escribe (nombre del cliente, dirección, notas, referencias) y los
-  // overlays abiertos, para no perder datos al tipear.
+  // ── Pesaje con la tecla Alt (manos libres) ────────────────────────────────
+  // Desde CUALQUIER lado DEL MOSTRADOR (buscador, cliente, monto, kilos,
+  // grilla…) Alt solo abre el modal de pesaje, en la vista clásica y en POS.
+  // La barra espaciadora ya no abre nada: escribe espacio normal en los campos.
+  // AltGr llega como Ctrl+Alt y queda afuera a propósito (guarda de Ctrl):
+  // el atajo es el Alt izquierdo. Con overlays abiertos no se dispara.
   // ⚠️ Gateado por `active`: el dashboard deja el Mostrador montado y oculto
-  // en las demás pestañas; sin esto la barra abría el modal desde cualquier tab.
+  // en las demás pestañas; sin esto Alt abría el modal desde cualquier tab.
   const scaleShortcutRef = useRef({ reading: false, read: (key: string) => {} });
   scaleShortcutRef.current.reading = scaleReading;
   scaleShortcutRef.current.read = readScaleInto;
@@ -1955,19 +1955,11 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     if (!active) return;
     function onKeyDown(e: KeyboardEvent) {
       if (weighOpenRef.current) return;
-      if (e.key !== " " && e.key !== "Spacebar") return;
+      if (e.key !== "Alt") return;
       if (e.repeat || e.isComposing) return;
-      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return;
       const st = scaleShortcutRef.current;
       if (st.reading) return; // ya hay una lectura en curso: no apilar
-      const t = e.target as HTMLElement | null;
-      // Campos de texto libre: la barra tiene que escribir el espacio.
-      if (
-        (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) &&
-        t.getAttribute("data-space-writes") === "1"
-      ) {
-        return;
-      }
       if (document.querySelector("div.fixed.inset-0")) return;
       e.preventDefault();
       setWeighOpen(true);
@@ -2184,7 +2176,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   //   F5 = consultar precio · F8 = cobrar con comprobante fiscal
   //   Supr = quitar el último ítem agregado · F9 ×2 = restablecer la venta
   //   Enter en el $ = agregar el monto a los ítems y volver el cursor al buscador
-  // Se conservan: Enter del lector/buscador (agrega ítems), Espacio para
+  // Se conservan: Enter del lector/buscador (agrega ítems), Alt para
   // balanza, +/− para cantidad y ↑↓ para elegir fila. El cobro por teclado
   // es F2/F8 (sin doble Enter).
   //
@@ -2404,7 +2396,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   }, [active, items, selectedKey, paymentBlocked, posOverlayOpen, fiscalReady, withFiscal, clearSaleForm, manualOpen, posMode]);
 
   // Teclas rápidas clickeables (grilla POS): mismas acciones y guards que el
-  // teclado (F2/F3/F4/F5/F8/Supr/Espacio/+−/↑↓ y doble toque en Restablecer).
+  // teclado (F2/F3/F4/F5/F8/Supr/Alt/+−/↑↓ y doble toque en Restablecer).
   const handleShortcutAction = (action: ShortcutActionId) => {
     if (posOverlayOpen) return;
     const st = chargeStateRef.current;
@@ -3221,7 +3213,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             type="button"
             onClick={() => setWeighOpen(true)}
             className="h-10 w-11 flex-shrink-0 rounded-xl border border-border bg-card text-lg hover:border-primary"
-            title="Pesar con balanza (barra espaciadora)"
+            title="Pesar con balanza (tecla Alt)"
             aria-label="Pesar con balanza"
           >
             ⚖️

@@ -3,7 +3,7 @@
 /**
  * WeighModal — pesaje manos libres del Mostrador POS.
  *
- * Disparador: barra espaciadora desde cualquier lado (o el botón ⚖️).
+ * Disparador: tecla Alt desde cualquier lado (o el botón ⚖️).
  * Flujo (patrón Square / Toast / Fudo): al abrir se activa la balanza
  * (lectura continua en vivo), el cajero digita el código del producto mientras
  * pesa, y la pantalla muestra peso, descripción e importe (kg × $/kg). Un

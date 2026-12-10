@@ -45,7 +45,7 @@ const SHORTCUTS: Shortcut[] = [
   { keys: ["F5"], label: "Precio", tone: "primary", action: "precio" },
   { keys: ["Supr"], label: "Quitar", tone: "danger", action: "quitar" },
   { keys: ["F9×2"], label: "Reset", tone: "danger", action: "restablecer" },
-  { keys: ["Espacio"], label: "Balanza", tone: "success", action: "balanza" },
+  { keys: ["Alt"], label: "Balanza", tone: "success", action: "balanza" },
   { keys: ["Enter"], label: "Buscar", tone: "primary", action: "buscar" },
   { keys: ["+"], label: "Cantidad", tone: "warning", action: "qty-inc" },
   { keys: ["−"], label: "Cantidad", tone: "warning", action: "qty-dec" },

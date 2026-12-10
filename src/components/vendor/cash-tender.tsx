@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, type Ref } from "react";
 import { cashBillSuggestions } from "@/lib/cash-bills";
 import { tenderState } from "@/lib/cash-tender";
 
@@ -18,6 +18,8 @@ export type CashTenderProps = {
   /** Compacto (panel de mesas / sheet mobile). */
   compact?: boolean;
   className?: string;
+  /** Ref al input del monto (el POS le da foco al elegir Efectivo). */
+  inputRef?: Ref<HTMLInputElement>;
 };
 
 /**
@@ -29,7 +31,7 @@ export type CashTenderProps = {
  * de cobrar. Opcional: vacío = no se envía nada; si no alcanza el total se
  * avisa en rojo pero no se bloquea el cobro.
  */
-export function CashTender({ total, value, onChange, disabled = false, compact = false, className }: CashTenderProps) {
+export function CashTender({ total, value, onChange, disabled = false, compact = false, className, inputRef }: CashTenderProps) {
   const bills = useMemo(() => cashBillSuggestions(total, 3), [total]);
   const state = tenderState(value, total);
 
@@ -82,6 +84,7 @@ export function CashTender({ total, value, onChange, disabled = false, compact =
       </div>
 
       <input
+        ref={inputRef}
         type="text"
         inputMode="decimal"
         autoComplete="off"

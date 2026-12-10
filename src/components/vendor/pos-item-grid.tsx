@@ -104,13 +104,13 @@ export function PosItemGrid({
       <table className="w-full border-collapse text-base leading-tight">
         <thead className="sticky top-0 z-10 bg-muted/60 text-[11px] uppercase tracking-wide text-muted-foreground">
           <tr>
-            <th className="w-8 px-2 py-2 text-right font-semibold">#</th>
-            <th className="w-24 px-2 py-2 text-left font-semibold">Código</th>
-            <th className="px-2 py-2 text-left font-semibold">Descripción</th>
-            <th className="w-32 px-2 py-2 text-right font-semibold">Cantidad</th>
-            <th className="w-24 px-2 py-2 text-right font-semibold">Unitario</th>
-            <th className="w-28 px-2 py-2 text-right font-semibold">Importe</th>
-            <th className="w-8 px-2 py-2 text-right font-semibold" aria-label="Quitar"></th>
+            <th className="hidden w-8 px-1 py-2 text-right font-semibold sm:px-2 xl:table-cell">#</th>
+            <th className="hidden w-24 px-1 py-2 sm:px-2 text-left font-semibold xl:table-cell">Código</th>
+            <th className="px-1 py-2 sm:px-2 text-left font-semibold">Descripción</th>
+            <th className="w-24 px-1 py-2 sm:px-2 text-right font-semibold xl:w-32">Cantidad</th>
+            <th className="hidden w-24 px-1 py-2 sm:px-2 text-right font-semibold xl:table-cell">Unitario</th>
+            <th className="w-20 px-1 py-2 sm:px-2 text-right font-semibold xl:w-28">Importe</th>
+            <th className="w-8 px-1 py-2 sm:px-2 text-right font-semibold" aria-label="Quitar"></th>
           </tr>
         </thead>
         <tbody>
@@ -131,17 +131,17 @@ export function PosItemGrid({
                   active ? "bg-primary/5 shadow-[inset_4px_0_0_var(--color-primary)]" : "hover:bg-muted/50"
                 }`}
               >
-                <td className={`px-2 py-2 text-right tabular-nums ${active ? "font-bold text-primary" : "text-muted-foreground"}`}>
+                <td className={`hidden px-1 py-2 text-right tabular-nums sm:px-2 xl:table-cell ${active ? "font-bold text-primary" : "text-muted-foreground"}`}>
                   {active ? `▶ ${idx + 1}` : idx + 1}
                 </td>
-                <td className="px-2 py-2 font-mono text-[12px] text-muted-foreground break-all">{code}</td>
-                <td className="px-2 py-2">
+                <td className="hidden px-1 py-2 sm:px-2 font-mono text-[12px] text-muted-foreground break-all xl:table-cell">{code}</td>
+                <td className="px-1 py-2 sm:px-2">
                   <div className="flex min-w-0 items-center gap-2.5">
                     {img ? (
-                      <ProductImage src={img} name={i.name} alt={i.name} className="h-10 w-10 shrink-0 rounded object-cover" />
+                      <ProductImage src={img} name={i.name} alt={i.name} className="hidden h-8 w-8 shrink-0 rounded object-cover min-[480px]:block sm:h-10 sm:w-10" />
                     ) : (
                       <span
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded text-sm font-bold"
+                        className="hidden h-8 w-8 shrink-0 items-center justify-center rounded text-sm font-bold min-[480px]:flex sm:h-10 sm:w-10"
                         style={{ backgroundColor: tileColorFor(i.name).bg, color: tileColorFor(i.name).fg }}
                         aria-hidden
                       >
@@ -161,7 +161,7 @@ export function PosItemGrid({
                     </div>
                   </div>
                 </td>
-                <td className="px-2 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+                <td className="px-1 py-2 sm:px-2 text-right" onClick={(e) => e.stopPropagation()}>
                   {isKg ? (
                     <div className="inline-flex items-center justify-end gap-1.5">
                       <input
@@ -171,7 +171,7 @@ export function PosItemGrid({
                         step="0.001"
                         value={i.qty}
                         onChange={(e) => onKg(key, Number(e.target.value))}
-                        className="h-10 w-24 rounded-md border border-input bg-background px-1.5 text-center tabular-nums"
+                        className="h-8 w-16 rounded-md border border-input bg-background px-1.5 text-center tabular-nums xl:h-10 xl:w-24"
                         aria-label={`Peso en kilos de ${i.name}`}
                         data-kg-line={key}
                       />
@@ -181,7 +181,7 @@ export function PosItemGrid({
                           type="button"
                           onClick={() => onPesar(key)}
                           disabled={kgReading}
-                          className="h-10 rounded-md bg-primary/10 px-2.5 text-xs font-semibold text-primary hover:bg-primary/20"
+                          className="h-8 rounded-md bg-primary/10 px-2.5 text-xs font-semibold text-primary hover:bg-primary/20 xl:h-10"
                           title="Leer peso de la balanza"
                         >
                           {kgReading ? "…" : "Pesar"}
@@ -193,7 +193,7 @@ export function PosItemGrid({
                       <button
                         type="button"
                         onClick={() => onQtyDelta(key, -1)}
-                        className="h-[35px] w-[35px] rounded-md bg-muted hover:bg-accent"
+                        className="h-7 w-7 rounded-md bg-muted hover:bg-accent xl:h-[35px] xl:w-[35px]"
                         aria-label="Restar"
                       >
                         −
@@ -207,13 +207,13 @@ export function PosItemGrid({
                           const v = Number(e.target.value);
                           if (Number.isFinite(v) && v > 0) onQtyDelta(key, v - i.qty);
                         }}
-                        className="h-[35px] w-14 rounded-md border border-input bg-background text-center tabular-nums"
+                        className="h-7 w-10 rounded-md border border-input bg-background text-center tabular-nums xl:h-[35px] xl:w-14"
                         aria-label={`Cantidad de ${i.name}`}
                       />
                       <button
                         type="button"
                         onClick={() => onQtyDelta(key, 1)}
-                        className="h-[35px] w-[35px] rounded-md bg-muted hover:bg-accent"
+                        className="h-7 w-7 rounded-md bg-muted hover:bg-accent xl:h-[35px] xl:w-[35px]"
                         aria-label="Sumar"
                       >
                         +
@@ -221,15 +221,15 @@ export function PosItemGrid({
                     </div>
                   )}
                 </td>
-                <td className="px-2 py-2 text-right tabular-nums text-muted-foreground">
+                <td className="hidden px-1 py-2 sm:px-2 text-right tabular-nums text-muted-foreground xl:table-cell">
                   {money(i.price)}
                 </td>
-                <td className="px-2 py-2 text-right font-semibold tabular-nums">{money(lineTotal(i))}</td>
-                <td className="px-2 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+                <td className="px-1 py-2 sm:px-2 text-right font-semibold tabular-nums">{money(lineTotal(i))}</td>
+                <td className="px-1 py-2 sm:px-2 text-right" onClick={(e) => e.stopPropagation()}>
                   <button
                     type="button"
                     onClick={() => onRemove(key)}
-                    className="h-[35px] w-[35px] rounded-md text-muted-foreground hover:text-red-600 hover:bg-red-50 text-[20px] leading-none"
+                    className="h-7 w-7 rounded-md text-muted-foreground hover:text-red-600 hover:bg-red-50 text-[20px] leading-none xl:h-[35px] xl:w-[35px]"
                     title={`Quitar ${i.name}`}
                     aria-label={`Quitar ${i.name}`}
                   >

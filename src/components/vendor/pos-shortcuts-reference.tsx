@@ -123,7 +123,7 @@ export function PosShortcutsReference({ onAction }: { onAction?: (action: Shortc
       {ROWS.map((row, rowIdx) => (
         <div
           key={rowIdx}
-          className="grid grid-cols-2 items-center gap-x-3 gap-y-1 sm:grid-cols-3 lg:grid-cols-6"
+          className="grid grid-cols-2 items-center gap-x-3 gap-y-1 sm:grid-cols-3 xl:grid-cols-6"
         >
           {row.map(entry)}
         </div>

@@ -16,6 +16,8 @@ import { PosItemGrid, type PosLineItem } from "@/components/vendor/pos-item-grid
 export type PosSale = {
   storeName: string | null;
   storeLogo: string | null;
+  /** La pestaña está visible: re-mide al volver y no mide oculto. */
+  active?: boolean;
   /** Switch Clásico/POS, va en el header del ticket (reemplaza al logo). */
   viewSwitch?: ReactNode;
   caja: { active: boolean; openedAt?: string | null; openedByName?: string | null; disponible?: number | null; requireOpenShift?: boolean } | null;
@@ -59,32 +61,31 @@ function money(n: number | null | undefined) {
 export function PosView(s: PosSale) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState<number | null>(null);
+  const active = s.active !== false;
 
   // El POS ocupa exactamente lo que queda de pantalla debajo de la barra del
-  // sitio y bloquea el scroll vertical de la página mientras está activo
-  // (el footer público queda debajo y no debe empujar el panel). Se mide
-  // contra el viewport en vez de adivinar con un calc fijo, así entra
-  // completo en cualquier tamaño de pantalla.
+  // sitio. Se mide contra el viewport en vez de adivinar con un calc fijo y
+  // se re-mide al volver a la pestaña (el dashboard lo deja montado y oculto).
+  // El bloqueo del scroll de página lo maneja `Mostrador`, atado a `active`.
   useLayoutEffect(() => {
+    if (!active) return;
     const measure = () => {
       const el = rootRef.current;
-      if (!el) return;
+      if (!el || el.getBoundingClientRect().width === 0) return;
       const top = el.getBoundingClientRect().top;
       const available = window.innerHeight - top - 8;
       setHeight(Math.max(360, Math.round(available)));
     };
     window.scrollTo({ top: 0 });
     measure();
-    document.documentElement.classList.add("pos-no-scroll");
     // Segunda pasada tras fuentes/estilos del primer pintado.
     const t = window.setTimeout(measure, 300);
     window.addEventListener("resize", measure);
     return () => {
       window.clearTimeout(t);
       window.removeEventListener("resize", measure);
-      document.documentElement.classList.remove("pos-no-scroll");
     };
-  }, []);
+  }, [active]);
 
   return (
     <div
@@ -92,8 +93,8 @@ export function PosView(s: PosSale) {
       style={height ? { height } : undefined}
       className="flex h-[calc(100vh-7rem)] min-h-[420px] flex-col gap-3 overflow-hidden"
     >
-      <div className="flex min-h-0 flex-1 gap-3">
-        <section className="flex min-w-0 flex-[7] flex-col gap-2">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 md:flex-row">
+        <section className="flex min-h-0 min-w-0 basis-[42%] flex-col gap-2 md:flex-[6] xl:flex-[7]">
           {s.searchSlot}
 
           {/* Ticket en una sola tarjeta: header (switch/nombre/caja) + líneas */}
@@ -151,7 +152,7 @@ export function PosView(s: PosSale) {
           {/* Pie de la columna del ticket (mismo ancho que la sección):
               teclas rápidas arriba y la barra de estado debajo. */}
           <div className="shrink-0 rounded-xl border border-border bg-card px-2.5 py-1.5 text-[11px] text-muted-foreground">
-            {s.shortcutsSlot && <div className="border-b border-border pb-1">{s.shortcutsSlot}</div>}
+            {s.shortcutsSlot && <div className="hidden border-b border-border pb-1 md:block">{s.shortcutsSlot}</div>}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <span>Caja: {s.caja?.active ? "abierta" : s.caja?.requireOpenShift ? "cerrada" : "—"}</span>
               <span>Cajero: {s.cashierName || "—"}</span>
@@ -162,7 +163,7 @@ export function PosView(s: PosSale) {
 
         {/* Columna de cobro: llega hasta el fondo del panel (sin pie
             debajo) y el bloque de total se queda con el alto libre. */}
-        <aside className="flex min-h-0 min-w-0 flex-[3] flex-col gap-1.5">
+        <aside className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5 md:flex-[4] xl:flex-[3]">
           <div className="shrink-0 rounded-xl border border-border bg-card p-3">{s.saleDetailsFields}</div>
           <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-border bg-card p-2">{s.orderFooter}</div>
         </aside>

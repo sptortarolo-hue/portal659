@@ -213,6 +213,17 @@ const PAYMENT_OPTIONS = [
   { key: "fiado", label: "📓 Fiado" },
 ];
 
+// Orden del modal POS: el QR va entre Transferencia y Tarjeta. Clásico
+// conserva su orden histórico (QR como pastilla separada al final).
+const PAYMENT_OPTIONS_POS = [
+  { key: "efectivo", label: "💵 Efectivo" },
+  { key: "transferencia", label: "🏦 Transferencia" },
+  { key: "qr", label: "📱 Con QR" },
+  { key: "tarjeta", label: "💳 Tarjeta" },
+  { key: "mixto", label: "🪙 Combinado" },
+  { key: "fiado", label: "📓 Fiado" },
+];
+
 export type MostradorAdjustContext = {
   closingId: string;
   closedAt?: string | null;
@@ -280,6 +291,8 @@ export function Mostrador({
   }, []);
   // Descuento manual por venta ($ o % con motivo). Lo calcula el servidor
   // (fuente de verdad); acá se espeja en vivo sobre el neto de mercadería.
+  // En POS los paneles de Descuento y Monto manual están SIEMPRE visibles
+  // (el colapso es cosa de la vista clásica).
   const [discountOpen, setDiscountOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [discountKind, setDiscountKind] = useState<"amount" | "percent">("amount");
@@ -296,11 +309,64 @@ export function Mostrador({
   >([]);
   // Modal de cobro (POS): elige medio de pago y confirma; el panel solo lo abre.
   const [payModalOpen, setPayModalOpen] = useState(false);
+  // Medio resaltado dentro del modal (←/→ mueven, Enter elige).
+  const [payHighlight, setPayHighlight] = useState(0);
+  const payHighlightRef = useRef(payHighlight);
+  payHighlightRef.current = payHighlight;
+  const paymentRef = useRef(payment);
+  paymentRef.current = payment;
+  // Foco al efectivo al elegir ese medio (para cobrar tipeando el monto).
+  const cashInputRef = useRef<HTMLInputElement | null>(null);
+  const selectPaymentMethod = (key: string) => {
+    setPayment(key);
+    const idx = PAYMENT_OPTIONS_POS.findIndex((o) => o.key === key);
+    if (idx >= 0) {
+      setPayHighlight(idx);
+      payHighlightRef.current = idx;
+    }
+    if (key === "fiado") {
+      setClientOpen(true);
+      const missingCustomer = !customerName.trim() || !customerPhone.trim();
+      if (posMode && payModalOpen && missingCustomer) {
+        // Sin persona elegida, el modal de cobro abre el selector de cliente
+        // por encima (validado al confirmar) y vuelve al cobro.
+        setMethodModal("fiado");
+        setMethodMsg("");
+        window.setTimeout(() => {
+          const input = document.querySelector<HTMLInputElement>(
+            '#pos-fiado-customer-modal input[placeholder*="cliente"]'
+          );
+          input?.focus();
+          input?.select();
+        }, 60);
+      } else if (finePointer && method !== "direct") {
+        setMethodModal(method as "pickup" | "delivery");
+      }
+    }
+    if (key === "efectivo") {
+      requestAnimationFrame(() => cashInputRef.current?.focus());
+    }
+  };
   // El modal se cierra solo cuando el cobro progresó: venta realizada (modal
   // de éxito) o QR de MP abierto para acreditar por webhook.
   useEffect(() => {
     if (successData || qrOpen) setPayModalOpen(false);
   }, [successData, qrOpen]);
+  // Al abrir el modal el foco sale de los campos de atrás (si el medio es
+  // efectivo, va directo a su monto) para que ←/→/Enter controlen el modal.
+  useEffect(() => {
+    if (!payModalOpen) return;
+    const idx = PAYMENT_OPTIONS_POS.findIndex((o) => o.key === paymentRef.current);
+    if (idx >= 0) {
+      setPayHighlight(idx);
+      payHighlightRef.current = idx;
+    }
+    const raf = requestAnimationFrame(() => {
+      if (paymentRef.current === "efectivo") cashInputRef.current?.focus();
+      else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [payModalOpen]);
   const clearManualDiscount = useCallback(() => {
     setDiscountValue("");
     setDiscountReason("");
@@ -423,10 +489,24 @@ export function Mostrador({
     persistMostradorView(v);
   }
   const posMode = view === "pos";
-  // En POS las opciones de Descuento y Monto arrancan desplegadas y bien
-  // separadas; Giftcard queda cerrada. La vista clásica conserva sus estados.
+  // Bloqueo del scroll de página SOLO mientras el POS está en pantalla: el
+  // dashboard deja el Mostrador montado y oculto al cambiar de pestaña, así
+  // que sin `active` el candado quedaba puesto en Caja y demás tabs.
   useEffect(() => {
-    if (!posMode) return;
+    if (!posMode || !active) return;
+    document.documentElement.classList.add("pos-no-scroll");
+    return () => document.documentElement.classList.remove("pos-no-scroll");
+  }, [posMode, active]);
+  // En POS las opciones de Descuento y Monto están SIEMPRE visibles y la
+  // giftcard arranca cerrada (los paneles mismos ignoran el toggle en POS).
+  // Al volver a clásico quedan colapsados, como siempre.
+  useEffect(() => {
+    if (!posMode) {
+      setDiscountOpen(false);
+      setManualOpen(false);
+      setGiftcardOpen(false);
+      return;
+    }
     setDiscountOpen(true);
     setManualOpen(true);
     setGiftcardOpen(false);
@@ -477,7 +557,9 @@ export function Mostrador({
   // Modal de modalidad (solo desktop): al elegir retiro/delivery abre el
   // modal con todos los datos que requiere la modalidad; en mobile los
   // campos siguen inline. La directa no abre nada (no hay nada que cargar).
-  const [methodModal, setMethodModal] = useState<null | "pickup" | "delivery">(null);
+  // "fiado": selector de cliente abierto desde el modal de cobro POS cuando
+  // todavía no hay persona elegida (queda por encima del modal de cobro).
+  const [methodModal, setMethodModal] = useState<null | "pickup" | "delivery" | "fiado">(null);
   const [methodMsg, setMethodMsg] = useState("");
   /** Elegir modalidad: en desktop abre el modal de datos (retiro/delivery). */
   function selectMethod(m: "pickup" | "delivery" | "direct") {
@@ -489,6 +571,10 @@ export function Mostrador({
   }
   /** Confirmar el modal: delivery exige teléfono (el cobro lo valida igual). */
   function confirmMethodModal() {
+    if (methodModal === "fiado" && (!customerName.trim() || !customerPhone.trim())) {
+      setMethodMsg("El fiado requiere nombre y celular real del cliente");
+      return;
+    }
     if (methodModal === "delivery" && !customerPhone.trim()) {
       setMethodMsg("Falta el teléfono del cliente para el envío");
       return;
@@ -736,11 +822,19 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   const cashToSend = cashTender.ok && payment === "efectivo" ? cashTender.amount : undefined;
   // Pago combinado: se arma solo con el medio "Combinado" y se habilita el
   // cobro únicamente cuando el desglose cubre el total.
-  // Auto-asignar la cuenta principal cuando hay una sola cuenta activa.
+  // Cuenta de transferencia por defecto: la última usada en este comercio
+  // (se recuerda en el dispositivo); si ya no existe, la única activa.
   useEffect(() => {
     const active = (bankAccounts || []).filter((a: any) => a.active !== false);
-    if (active.length === 1) setTransferAccountId(active[0].id);
-  }, [bankAccounts]);
+    if (active.length === 0) return;
+    let last: string | null = null;
+    try {
+      last = localStorage.getItem(`portal659-last-bank-account:${vendorId || "default"}`);
+    } catch { /* sin storage */ }
+    const remembered = last ? active.find((a: any) => a.id === last) : null;
+    if (remembered) setTransferAccountId(remembered.id);
+    else if (active.length === 1) setTransferAccountId(active[0].id);
+  }, [bankAccounts, vendorId]);
 
   const splitOk = payment === "mixto" && splitCoversTotal(splitPayments, payableTotal) && !splitNeedsAccount(splitPayments, bankAccounts);
   const splitToSend = splitOk ? splitPayload(splitPayments) : undefined;
@@ -2055,13 +2149,13 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     if (!active || !finePointer) return;
     const id = window.setInterval(() => {
       // No robar el foco mientras hay un modal/picker abierto o cargando.
-      if (loading || qcOpen || variantPicker || pickerProduct || comboPicker || methodModal) return;
+      if (loading || payModalOpen || qcOpen || variantPicker || pickerProduct || comboPicker || methodModal) return;
       const active = document.activeElement;
       if (active && active !== document.body) return;
       searchRef.current?.focus();
     }, 400);
     return () => window.clearInterval(id);
-  }, [active, finePointer, loading, qcOpen, variantPicker, pickerProduct, comboPicker, methodModal]);
+  }, [active, finePointer, loading, payModalOpen, qcOpen, variantPicker, pickerProduct, comboPicker, methodModal]);
 
   // ── Atajos del teclado (Mostrador) ────────────────────────────────────
   // Redefinidos por el pedido del comercio:
@@ -2107,12 +2201,36 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       // Cualquier tecla que no sea F9 desarma el doble F9 (no borrar por error).
       if (key !== "F9") lastClearRef.current = 0;
 
-      // Con el modal de cobro abierto: F2 confirma; el resto de atajos no
-      // corre detrás del modal (Escape lo cierra desde el propio Modal).
+      // Con el modal de cobro abierto: las teclas controlan el modal.
+      //  ←/→ (o ↑/↓) mueven el resaltado entre medios, Enter elige,
+      //  F2 cobra, F8 alterna Factura C. Esc lo cierra el Modal.
       if (payModalOpen) {
+        const opts = PAYMENT_OPTIONS_POS.filter((o) => !(adjustContext?.closingId && o.key === "fiado"));
+        const cur = payHighlightRef.current ?? Math.max(0, opts.findIndex((o) => o.key === paymentRef.current));
+        const isArrow = key === "ArrowLeft" || key === "ArrowRight" || key === "ArrowUp" || key === "ArrowDown";
+        if (isArrow && !inField) {
+          e.preventDefault();
+          const dir = key === "ArrowLeft" || key === "ArrowUp" ? -1 : 1;
+          const next = (cur + dir + opts.length) % opts.length;
+          setPayHighlight(next);
+          payHighlightRef.current = next;
+          return;
+        }
+        if (key === "Enter" && !inField) {
+          e.preventDefault();
+          const opt = opts[Math.min(Math.max(cur, 0), opts.length - 1)];
+          if (opt) selectPaymentMethod(opt.key);
+          return;
+        }
         if (key === "F2") {
           e.preventDefault();
           confirmPosChargeRef.current();
+          return;
+        }
+        if (key === "F8") {
+          e.preventDefault();
+          if (fiscalReady) setWithFiscal((v) => !v);
+          return;
         }
         return;
       }
@@ -2125,7 +2243,13 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         const st = chargeStateRef.current;
         if (!st.hasItems || st.saving || st.blocked || paymentBlocked) return;
         if (posMode) {
+          const idx = PAYMENT_OPTIONS_POS.findIndex((o) => o.key === paymentRef.current);
+          setPayHighlight(idx >= 0 ? idx : 0);
+          payHighlightRef.current = idx >= 0 ? idx : 0;
           setPayModalOpen(true);
+          if (paymentRef.current === "efectivo") {
+            requestAnimationFrame(() => cashInputRef.current?.focus());
+          }
           return;
         }
         chargeFnRef.current(true, undefined, undefined, false);
@@ -3498,16 +3622,22 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
 
     // Paneles de descuento/monto manual para la columna izquierda en POS
     // (abajo de las teclas, como el prototipo). En clásico quedan en el pie.
-    const discountPanelPos = discountOpen && (
+    const discountPanelPos = (posMode || discountOpen) && (
       <div id="pos-descuento" className="rounded-xl border border-[var(--ts-warning)]/40 bg-[var(--ts-warning)]/10 p-2">
-        <button
-          type="button"
-          onClick={() => setDiscountOpen((v) => !v)}
-          className="mb-1 flex w-full items-center justify-between gap-2 text-left text-[11px] font-semibold text-[var(--ts-warning)]"
-        >
-          🏷️ Descuento — se aplica al total ($ o % y motivo)
-          <span aria-hidden>{discountOpen ? "▲" : "▼"}</span>
-        </button>
+        {posMode ? (
+          <p className="mb-1 text-[11px] font-semibold text-[var(--ts-warning)]">
+            🏷️ Descuento — se aplica al total ($ o % y motivo)
+          </p>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setDiscountOpen((v) => !v)}
+            className="mb-1 flex w-full items-center justify-between gap-2 text-left text-[11px] font-semibold text-[var(--ts-warning)]"
+          >
+            🏷️ Descuento — se aplica al total ($ o % y motivo)
+            <span aria-hidden>{discountOpen ? "▲" : "▼"}</span>
+          </button>
+        )}
         <div className="flex gap-1.5">
           <div className="flex rounded-lg border border-input overflow-hidden flex-shrink-0">
             {(["amount", "percent"] as const).map((k) => (
@@ -3598,16 +3728,22 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         )}
       </div>
     );
-    const manualPanelPos = manualOpen && (
+    const manualPanelPos = (posMode || manualOpen) && (
       <div className="rounded-xl border border-[var(--color-primary)]/40 bg-[var(--color-primary)]/10 p-2">
-        <button
-          type="button"
-          onClick={() => setManualOpen((v) => !v)}
-          className="mb-1 flex w-full items-center justify-between gap-2 text-left text-[11px] font-semibold text-[var(--color-primary)]"
-        >
-          ＋ Monto manual — agrega una línea sin producto
-          <span aria-hidden>{manualOpen ? "▲" : "▼"}</span>
-        </button>
+        {posMode ? (
+          <p className="mb-1 text-[11px] font-semibold text-[var(--color-primary)]">
+            ＋ Monto manual — agrega una línea sin producto
+          </p>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setManualOpen((v) => !v)}
+            className="mb-1 flex w-full items-center justify-between gap-2 text-left text-[11px] font-semibold text-[var(--color-primary)]"
+          >
+            ＋ Monto manual — agrega una línea sin producto
+            <span aria-hidden>{manualOpen ? "▲" : "▼"}</span>
+          </button>
+        )}
         <div className="flex flex-wrap items-center gap-1.5">
           <input
             ref={manualNameRef}
@@ -3671,34 +3807,43 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     // viajan al modal de cobro (el pie solo muestra monto manual y descuento).
     const payControls = (
       <>
-              {/* Modalidad de pago (fija arriba del cobro) */}
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                {PAYMENT_OPTIONS.filter((o) => !(adjustContext?.closingId && o.key === "fiado")).map((o) => (
+              {/* Medios de pago: en el modal se recorren con ←/→ y Enter
+                  elige (mismo efecto que el clic). El QR va entre
+                  Transferencia y Tarjeta. */}
+              <div className="flex flex-wrap gap-1.5 pt-1" role="radiogroup" aria-label="Medio de pago">
+                {(posMode ? PAYMENT_OPTIONS_POS : PAYMENT_OPTIONS).filter((o) => !(adjustContext?.closingId && o.key === "fiado")).map((o, idx) => {
+                  const selected = payment === o.key;
+                  const highlighted = posMode && !selected && idx === payHighlight;
+                  return (
+                    <button
+                      key={o.key}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => selectPaymentMethod(o.key)}
+                      className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                        selected
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-muted text-muted-foreground"
+                      } ${highlighted ? "ring-2 ring-primary ring-offset-1" : ""}`}
+                    >
+                      {o.label}
+                    </button>
+                  );
+                })}
+                {!posMode && (
                   <button
-                    key={o.key}
-                    onClick={() => {
-                      setPayment(o.key);
-                      if (o.key === "fiado") {
-                        setClientOpen(true);
-                        if (finePointer && method !== "direct") setMethodModal(method as "pickup" | "delivery");
-                      }
-                    }}
+                    type="button"
+                    role="radio"
+                    aria-checked={payment === "qr"}
+                    onClick={() => selectPaymentMethod("qr")}
                     className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
-                      payment === o.key ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                      payment === "qr" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
                     }`}
                   >
-                    {o.label}
+                    📱 Con QR
                   </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => setPayment("qr")}
-                  className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
-                    payment === "qr" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
-                  }`}
-                >
-                  📱 Con QR
-                </button>
+                )}
               </div>
               {payment === "qr" && (
                 <p className="pt-1 text-[11px] leading-snug text-muted-foreground">
@@ -3742,7 +3887,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
               )}
               {payment === "fiado" && (
                 <p className="text-[11px] text-amber-700">
-                  📓 El fiado requiere nombre y celular del cliente (bloque Cliente).
+                  📓 El fiado requiere nombre y celular del cliente.
                 </p>
               )}
 
@@ -3774,6 +3919,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                   onChange={setCashAmount}
                   disabled={saving}
                   compact
+                  inputRef={cashInputRef}
                 />
               )}
               {/* Pago combinado: desglose por medio con el saldo en vivo. */}
@@ -4175,6 +4321,10 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             onClose={() => setAccountPickerOpen(false)}
             onPick={(acc) => {
               setTransferAccountId(acc.id);
+              // La próxima transferencia arranca con esta cuenta.
+              try {
+                localStorage.setItem(`portal659-last-bank-account:${vendorId || "default"}`, acc.id);
+              } catch { /* sin storage */ }
               setAccountPickerOpen(false);
             }}
             title="¿A qué cuenta va la transferencia?"
@@ -4308,7 +4458,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
               {discountPanelPos}
             </div>
             <Button
-              className="w-full"
+              className="sticky bottom-0 z-10 w-full"
               disabled={items.length === 0 || saving || shiftBlocked || paymentBlocked}
               onClick={() => setPayModalOpen(true)}
             >
@@ -4415,6 +4565,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   const posSale = {
     storeName: storeBrand?.name ?? null,
     storeLogo: storeBrand?.logo ?? null,
+    active,
     // El switch Clásico/POS vive en el header del ticket en la vista POS.
     viewSwitch: <MostradorViewSwitch view={view} onChange={changeView} />,
     caja: {
@@ -4821,17 +4972,35 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       )}
       {/* Modal de modalidad (solo desktop): datos que requiere retiro/delivery */}
       {methodModal && (
-        <div className="hidden sm:flex fixed inset-0 z-[70] items-center justify-center bg-black/50 p-4" onClick={() => { setMethodModal(null); setMethodMsg(""); }}>
+        <div
+          id="pos-fiado-customer-modal"
+          className="hidden sm:flex fixed inset-0 z-[80] items-center justify-center bg-black/50 p-4"
+          onClick={() => { setMethodModal(null); setMethodMsg(""); }}
+          onKeyDown={(e) => {
+            // Esc cierra solo este selector, no el modal de cobro de abajo.
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              setMethodModal(null);
+              setMethodMsg("");
+            }
+          }}
+        >
           <div className="w-full max-w-md rounded-2xl bg-card border border-border shadow-xl flex flex-col max-h-[85vh]" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between px-4 pt-4 pb-1">
               <div>
                 <h3 className="font-display text-base font-semibold">
-                  {methodModal === "delivery" ? "🛵 Datos del envío" : "🛍️ Datos del retiro"}
+                  {methodModal === "fiado"
+                    ? "📓 Fiado — elegí el cliente"
+                    : methodModal === "delivery"
+                      ? "🛵 Datos del envío"
+                      : "🛍️ Datos del retiro"}
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  {methodModal === "delivery"
-                    ? "El teléfono es obligatorio para el envío."
-                    : "Opcional: asociá el cliente para la ficha y avisos."}
+                  {methodModal === "fiado"
+                    ? "El fiado requiere nombre y celular real del cliente."
+                    : methodModal === "delivery"
+                      ? "El teléfono es obligatorio para el envío."
+                      : "Opcional: asociá el cliente para la ficha y avisos."}
                 </p>
               </div>
               <button onClick={() => { setMethodModal(null); setMethodMsg(""); }} className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground" aria-label="Cerrar">✕</button>
@@ -4898,6 +5067,9 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                 </label>
               )}
               {msg && <p className="text-[11px] leading-snug text-red-600">{msg}</p>}
+              <p className="text-center text-[10px] text-muted-foreground">
+                ← → medios · Enter elegir · F2 cobrar · F8 factura
+              </p>
               <div className="flex gap-2">
                 <Button type="button" variant="outline" onClick={() => setPayModalOpen(false)}>
                   Cancelar <span className="opacity-60">Esc</span>

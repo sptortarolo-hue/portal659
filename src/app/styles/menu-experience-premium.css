@@ -245,8 +245,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 44px;
+  height: 44px;
   border: 0;
   border-radius: 999px;
   background: color-mix(in srgb, var(--mx-text, #101623) 8%, transparent);
@@ -273,6 +273,7 @@
   position: relative;
   display: inline-flex;
   align-items: center;
+  min-height: 44px;
   gap: .4rem;
   padding: .56rem .9rem;
   border: 1px solid color-mix(in srgb, var(--mx-text, #101623) 10%, transparent);
@@ -335,7 +336,7 @@
 /* Quick add en tarjeta */
 .mx-root .mx-quick-add .pv2-add-btn {
   display: inline-flex;
-  min-height: 34px;
+  min-height: 44px;
   align-items: center;
   justify-content: center;
   padding: .34rem .78rem;
@@ -689,6 +690,7 @@
 .mx-root .mx-drill-back {
   display: inline-flex;
   align-items: center;
+  min-height: 44px;
   gap: .35rem;
   padding: .5rem .85rem;
   border: 1px solid color-mix(in srgb, var(--mx-text, #101623) 14%, transparent);

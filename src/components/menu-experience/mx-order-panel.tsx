@@ -223,7 +223,7 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering, 
               <h2 style={{ fontWeight: 800, fontSize: 18, fontFamily: "var(--mx-font-display)" }}>
                 {informative ? "Tu lista para mostrárselo al mozo" : "Tu pedido"}{!informative && mesaName ? ` · ${mesaNameLabel(mesaName)}` : ""}
               </h2>
-              <button onClick={() => setOpen(false)} aria-label="Cerrar" style={{ borderRadius: 999, width: 36, height: 36, background: "var(--mx-surface)", border: 0 }}><X size={18} /></button>
+              <button onClick={() => setOpen(false)} aria-label="Cerrar" style={{ borderRadius: 999, width: 44, height: 44, background: "var(--mx-surface)", border: 0 }}><X size={18} /></button>
             </div>
 
             <p className="mx-muted" style={{ fontSize: 12, marginBottom: 8 }}>
@@ -240,10 +240,10 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering, 
                   <p className="mx-muted" style={{ fontSize: 12 }}>{money(cartLineTotal(i as never))}</p>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <button aria-label="Menos" onClick={() => source.setQty(i, Math.max(0, i.qty - (i.packSize && i.packSize >= 2 ? i.packSize : i.unit === "kg" ? 0.1 : 1)))} style={{ width: 32, height: 32, borderRadius: 8, border: "1px solid color-mix(in srgb, var(--mx-text) 14%, transparent)", background: "var(--mx-surface)" }}><Minus size={14} /></button>
+                  <button aria-label="Menos" onClick={() => source.setQty(i, Math.max(0, i.qty - (i.packSize && i.packSize >= 2 ? i.packSize : i.unit === "kg" ? 0.1 : 1)))} style={{ width: 44, height: 44, borderRadius: 8, border: "1px solid color-mix(in srgb, var(--mx-text) 14%, transparent)", background: "var(--mx-surface)" }}><Minus size={14} /></button>
                   <span style={{ minWidth: 28, textAlign: "center", fontWeight: 700 }}>{i.unit === "kg" ? `${i.qty}kg` : i.qty}</span>
-                  <button aria-label="Más" onClick={() => source.setQty(i, i.qty + (i.packSize && i.packSize >= 2 ? i.packSize : i.unit === "kg" ? 0.1 : 1))} style={{ width: 32, height: 32, borderRadius: 8, border: "1px solid color-mix(in srgb, var(--mx-text) 14%, transparent)", background: "var(--mx-surface)" }}><Plus size={14} /></button>
-                  <button aria-label="Quitar" onClick={() => source.removeItem(i)} style={{ width: 32, height: 32, borderRadius: 8, border: 0, background: "transparent", color: "var(--mx-muted)" }}><Trash2 size={14} /></button>
+                  <button aria-label="Más" onClick={() => source.setQty(i, i.qty + (i.packSize && i.packSize >= 2 ? i.packSize : i.unit === "kg" ? 0.1 : 1))} style={{ width: 44, height: 44, borderRadius: 8, border: "1px solid color-mix(in srgb, var(--mx-text) 14%, transparent)", background: "var(--mx-surface)" }}><Plus size={14} /></button>
+                  <button aria-label="Quitar" onClick={() => source.removeItem(i)} style={{ width: 44, height: 44, borderRadius: 8, border: 0, background: "transparent", color: "var(--mx-muted)" }}><Trash2 size={14} /></button>
                 </div>
               </div>
             ))}

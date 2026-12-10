@@ -10,9 +10,9 @@ import { MxOrderPanel } from "./mx-order-panel";
 import type { MxPublicModel } from "@/lib/menu-experience-server";
 import type { MxProductOverride } from "@/lib/menu-experience";
 import { mesaNameLabel } from "@/lib/menu-experience";
-import { MxListProvider, useMxList } from "@/lib/mx-list";
+import { MxListProvider } from "@/lib/mx-list";
 import { rubroLabel, verticalDisplayName } from "@/lib/config";
-import { useCart, type CartVendor } from "@/lib/cart";
+import type { CartVendor } from "@/lib/cart";
 
 type View = "home" | "menu" | "search";
 
@@ -26,14 +26,12 @@ export function MxApp({ model, initialProductId }: { model: MxPublicModel; initi
 }
 
 function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initialProductId?: string | null }) {
-  const mxList = useMxList();
   const { vendor, mx, products, sections, promos, categories, featuredIds, overrides, ordering, vertical, open, table, methods, hours } = model;
   const navMode = (model.navMode ?? mx.navMode ?? "lista") as "lista" | "carta";
   // QR de mesa válido → directo al menú (ya está sentado: quiere pedir).
   // La portada queda para el QR genérico / links compartidos.
   const [view, setView] = useState<View>(table ? "menu" : "home");
   const [openProduct, setOpenProduct] = useState<any | null>(null);
-  const { count: orderCount } = useCart();
 
   const featuredSet = useMemo(() => new Set(featuredIds), [featuredIds]);
   const featured = useMemo(() => products.filter((p) => featuredSet.has(String(p.id))), [products, featuredSet]);
@@ -166,11 +164,6 @@ function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initial
               setTimeout(() => el?.focus(), 50);
             }
           }}
-          ordering={effectiveOrdering}
-          orderCount={informative ? mxList.count : orderCount}
-          informative={informative}
-          mesa={!!table}
-          onOpenOrder={() => window.dispatchEvent(new Event("portal659:open-mx-order"))}
         />
       </div>
 

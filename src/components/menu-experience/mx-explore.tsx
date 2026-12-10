@@ -85,6 +85,19 @@ export function MxExplore({
   const catChipRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [catIndicator, setCatIndicator] = useState<{ x: number; w: number } | null>(null);
 
+  // Índice de búsqueda precomputado una vez por catálogo (no por tecla):
+  // mismo patrón que el Mostrador. `norm` por producto en cada pulsación
+  // con catálogos grandes se nota en equipos gama baja.
+  const searchIndex = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const s of sections) {
+      for (const p of s.items || []) {
+        map.set(String(p.id), norm(`${p.name ?? ""} ${p.description ?? ""} ${p.category ?? ""} ${p.ingredients ?? ""}`));
+      }
+    }
+    return map;
+  }, [sections]);
+
   const filtered = useMemo(() => {
     const q = norm(query);
     return sections
@@ -97,16 +110,16 @@ export function MxExplore({
             if (filterCat && !sectionMatchesCategory && norm(p.category) !== norm(filterCat)) return false;
             return true;
           }
-          return (
-            norm(p.name).includes(q) ||
-            norm(p.description).includes(q) ||
-            norm(p.category).includes(q) ||
-            norm(p.ingredients as string | null).includes(q)
-          );
+          return (searchIndex.get(String(p.id)) || "").includes(q);
         }),
       }))
       .filter((s) => s.items.length > 0);
-  }, [sections, query, filterCat]);
+  }, [sections, query, filterCat, searchIndex]);
+
+  // Paginación por sección: dibujar 200 tarjetas de una vez congela el celular.
+  const PAGE = 12;
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const visibleItems = (key: string, items: any[]) => (expanded[key] || query ? items : items.slice(0, PAGE));
 
   // scroll-spy
   useEffect(() => {
@@ -245,10 +258,15 @@ function scrollToSection(name: string | null) {
                       </div>
                     ) : null}
                     <div className="mx-product-grid">
-                      {s.items.map((p) => (
+                      {visibleItems(`drill-${si}`, s.items).map((p) => (
                         <ProductCard key={String(p.id)} p={p} />
                       ))}
                     </div>
+                    {!expanded[`drill-${si}`] && s.items.length > PAGE ? (
+                      <button type="button" className="mx-secondary-action" onClick={() => setExpanded((e) => ({ ...e, [`drill-${si}`]: true }))}>
+                        Ver más ({s.items.length - PAGE} más)
+                      </button>
+                    ) : null}
                   </section>
                 ))}
             </div>
@@ -347,10 +365,15 @@ function scrollToSection(name: string | null) {
                 <span className="mx-section-count">{s.items.length} {s.items.length === 1 ? "producto" : "productos"}</span>
               </div>
               <div className="mx-product-grid">
-                {s.items.map((p) => (
+                {visibleItems(`list-${si}`, s.items).map((p) => (
                   <ProductCard key={p.id} p={p} />
                 ))}
               </div>
+              {!expanded[`list-${si}`] && !query && s.items.length > PAGE ? (
+                <button type="button" className="mx-secondary-action" onClick={() => setExpanded((e) => ({ ...e, [`list-${si}`]: true }))}>
+                  Ver más en {s.name} ({s.items.length - PAGE} más)
+                </button>
+              ) : null}
             </section>
           ))
         )}

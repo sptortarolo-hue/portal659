@@ -44,6 +44,16 @@ function useReducedMotion() {
   return reduced;
 }
 
+/** Datos ahorrados del navegador: con Save-Data no se baja el video. */
+function useSaveData(): boolean {
+  const [saveData, setSaveData] = useState(false);
+  useEffect(() => {
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (conn?.saveData) setSaveData(true);
+  }, []);
+  return saveData;
+}
+
 /** Producto destacado con fotografía real disponible en el catálogo. */
 function hasRealPhoto(p: any, ov: MxProductOverride | null): boolean {
   const src = ov?.heroImageUrl || p?.image_url;
@@ -83,6 +93,7 @@ export function MxHome({
   azahar = false,
 }: Props) {
   const reduced = useReducedMotion();
+  const saveData = useSaveData();
   const heroRef = useRef<HTMLDivElement | null>(null);
   const mediaRef = useRef<HTMLElement | null>(null);
   const hero = mx.hero;
@@ -94,7 +105,8 @@ export function MxHome({
   const heroImage = hero.image_url || hero.poster_url || mediaPoster || coverUrl || null;
   const heroVideoPoster = hero.poster_url || mediaPoster || heroImage || undefined;
   const [videoFailed, setVideoFailed] = useState(false);
-  const heroVideo = !videoFailed ? resolveMxVideo(heroVideoSource) : null;
+  // Con datos ahorrados: poster primero, sin bajar el video.
+  const heroVideo = !videoFailed && !saveData ? resolveMxVideo(heroVideoSource) : null;
   const logo = mx.brand.logo_url || logoUrl || null;
   useEffect(() => { setVideoFailed(false); }, [heroVideoSource]);
 
@@ -153,7 +165,6 @@ export function MxHome({
                 muted
                 loop
                 playsInline
-                controls
                 preload="metadata"
                 aria-label="Video de portada"
                 onError={() => setVideoFailed(true)}

@@ -43,6 +43,8 @@ type MxState = {
   sections?: unknown[];
   /** Navegación: lista (chips + secciones) o carta (grilla de categorías). */
   navMode?: "lista" | "carta";
+  /** Media subida (tabla media): la carta puede mostrar la última aunque hero esté vacío. */
+  media?: { id?: string; kind?: string; url?: string }[];
 };
 
 const DEFAULT_ORDERING: OrderingMethods = { pickup: false, delivery: false, mesa: true, mostrador: false };
@@ -65,6 +67,7 @@ const DEFAULTS: MxState = {
   categoryOrder: [],
   sections: [],
   navMode: "lista",
+  media: [],
 };
 
 const TEMPLATES: { id: MxTemplate; label: string; hint: string }[] = [
@@ -278,6 +281,27 @@ export function MxSetup() {
       setError("No se pudo subir el archivo.");
     } finally {
       setUploading((u) => ({ ...u, [target]: false }));
+    }
+  }
+
+  /** Quita la portada subida: limpia el campo hero Y borra la media (si no, el fallback la resucita). */
+  async function clearHeroMedia(kind: string, target: "image_url" | "video_url" | "poster_url") {
+    setError("");
+    setMsg("");
+    try {
+      const res = await fetch(`/api/vendor/menu-experience/media?kind=${encodeURIComponent(kind)}`, { method: "DELETE" }).catch(() => null);
+      if (res && !res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error || "No se pudo quitar el archivo.");
+        return;
+      }
+      const heroNext = { ...mx.hero, [target]: null };
+      updateHero({ [target]: null } as Partial<MxState["hero"]>);
+      setMx((prev) => ({ ...prev, media: (prev.media || []).filter((m) => m.kind !== kind) }));
+      await save({ hero: heroNext });
+      setMsg("Portada quitada.");
+    } catch {
+      setError("No se pudo quitar el archivo.");
     }
   }
 
@@ -552,6 +576,26 @@ export function MxSetup() {
                     <UploadBox label="Subir video" accept="video/mp4,video/webm,video/quicktime" loading={uploading.video_url} onChange={(f) => uploadMedia(f, "hero_video", "video_url")} />
                     <UploadBox label="Subir poster" accept="image/*" loading={uploading.poster_url} onChange={(f) => uploadMedia(f, "poster", "poster_url")} />
                   </div>
+                  <div className="flex flex-wrap gap-2">
+                    {(() => {
+                      const has = (field: string, kind: string) =>
+                        Boolean(mx.hero[field as "image_url" | "video_url" | "poster_url"]) ||
+                        (mx.media || []).some((m) => m.kind === kind);
+                      return (
+                        <>
+                          {has("image_url", "hero_image") ? (
+                            <Button type="button" variant="ghost" size="sm" onClick={() => clearHeroMedia("hero_image", "image_url")}>Quitar foto</Button>
+                          ) : null}
+                          {has("video_url", "hero_video") ? (
+                            <Button type="button" variant="ghost" size="sm" onClick={() => clearHeroMedia("hero_video", "video_url")}>Quitar video</Button>
+                          ) : null}
+                          {has("poster_url", "poster") ? (
+                            <Button type="button" variant="ghost" size="sm" onClick={() => clearHeroMedia("poster", "poster_url")}>Quitar poster</Button>
+                          ) : null}
+                        </>
+                      );
+                    })()}
+                  </div>
                   <p className="ts-body text-muted-foreground">
                     Si no subís portada, usamos la foto de tu local. El oscurecimiento es automático para que el texto siempre se lea.
                   </p>
@@ -573,7 +617,12 @@ export function MxSetup() {
                     Modo
                     <select
                       value={mx.theme.mode ?? "light"}
-                      onChange={(e) => setMx((m) => ({ ...m, theme: { ...m.theme, mode: e.target.value } }))}
+                      onChange={(e) => setMx((m) => ({
+                        ...m,
+                        // Cambiar de modo limpia fondo/superficie/textos: si quedan los
+                        // colores claros guardados, el modo oscuro no se ve jamás.
+                        theme: { ...m.theme, mode: e.target.value, background: null, surface: null, text: null, muted: null },
+                      }))}
                       className="h-10 rounded-md border border-input bg-background px-3 text-sm"
                     >
                       <option value="light">Claro</option>

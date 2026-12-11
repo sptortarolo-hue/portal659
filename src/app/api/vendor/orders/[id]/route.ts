@@ -15,6 +15,15 @@ import { phoneVariantsAR } from "@/lib/phone";
 import { decrementCustomerFromOrder } from "@/lib/customers";
 import { sendWeighedOrder } from "@/lib/weighed-order-message";
 import { resolveRequestedCashBox } from "@/lib/cash-boxes-server";
+import {
+  hasOrderPaymentsTable,
+  insertOrderPayments,
+  isSplitMethod,
+  normalizeSplitPayments,
+  primaryMethod,
+  type SplitMethod,
+  type SplitPayment,
+} from "@/lib/order-payments";
 import type { OrderItem, OrderStatus } from "@/types/database";
 
 const STATUS_LABELS: Record<string, string> = {
@@ -72,7 +81,7 @@ function customerNotificationText(
 }
 
 const RETURN_COLUMNS =
-  "customer_phone, customer_name, customer_address, total, payment_method, payment_status, notes, modification_notes, method, items, pickup_number, transfer_proof_url, track_token, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'cancel_reason') THEN cancel_reason ELSE NULL END AS cancel_reason, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'cancelled_by') THEN cancelled_by ELSE NULL END AS cancelled_by, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'kitchen_done') THEN kitchen_done ELSE '[]'::jsonb END AS kitchen_done, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_zone_id') THEN delivery_zone_id ELSE NULL END AS delivery_zone_id, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_zone_name') THEN delivery_zone_name ELSE NULL END AS delivery_zone_name, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_out_of_area') THEN delivery_out_of_area ELSE false END AS delivery_out_of_area, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_fee') THEN delivery_fee ELSE 0 END AS delivery_fee, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'weight_confirmed_at') THEN weight_confirmed_at ELSE NULL END AS weight_confirmed_at, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'weight_estimated_total') THEN weight_estimated_total ELSE NULL END AS weight_estimated_total, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'weight_approved_at') THEN weight_approved_at ELSE NULL END AS weight_approved_at, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'cash_box_id') THEN cash_box_id ELSE NULL END AS cash_box_id";
+  "customer_phone, customer_name, customer_address, total, payment_method, payment_status, notes, modification_notes, method, items, pickup_number, transfer_proof_url, track_token, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'cancel_reason') THEN cancel_reason ELSE NULL END AS cancel_reason, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'cancelled_by') THEN cancelled_by ELSE NULL END AS cancelled_by, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'kitchen_done') THEN kitchen_done ELSE '[]'::jsonb END AS kitchen_done, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_zone_id') THEN delivery_zone_id ELSE NULL END AS delivery_zone_id, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_zone_name') THEN delivery_zone_name ELSE NULL END AS delivery_zone_name, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_out_of_area') THEN delivery_out_of_area ELSE false END AS delivery_out_of_area, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_fee') THEN delivery_fee ELSE 0 END AS delivery_fee, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'weight_confirmed_at') THEN weight_confirmed_at ELSE NULL END AS weight_confirmed_at, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'weight_estimated_total') THEN weight_estimated_total ELSE NULL END AS weight_estimated_total, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'weight_approved_at') THEN weight_approved_at ELSE NULL END AS weight_approved_at, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'cash_box_id') THEN cash_box_id ELSE NULL END AS cash_box_id, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'pay_at_pickup') THEN pay_at_pickup ELSE false END AS pay_at_pickup";
 
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const params = await context.params;
@@ -139,6 +148,10 @@ export async function PATCH(
   const delivery_manual_fee = body.delivery_manual_fee;
   const toggleItem = body.toggle_item;
   const rawKitchenDone = body.kitchen_done;
+  // Cobrar al retirar (Mostrador): el cobro se registra JUNTO con el pase a
+  // entregado — medio real (o desglose combinado), vuelto en efectivo y
+  // cuenta destino. Se valida más abajo contra el pedido ya cargado.
+  const chargeRaw = (body as any)?.charge_on_complete;
 
   // Conversión de mostrador pickup → delivery en el medio del circuito.
   const isConvertDelivery =
@@ -174,7 +187,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Estado de pago inválido" }, { status: 400 });
   }
 
-  const currentOrder = await queryOne<{ status: string; payment_status: string; payment_method: string; channel: string; method: string; items: OrderItem[] | null; customer_name: string | null; customer_phone: string | null; total: number; is_preview: boolean | null; paid_at: string | null; kitchen_done: boolean[] | null; cash_amount: number | null; weight_confirmed_at: string | null; weight_estimated_total: number | null }>(
+  const currentOrder = await queryOne<{ status: string; payment_status: string; payment_method: string; channel: string; method: string; items: OrderItem[] | null; customer_name: string | null; customer_phone: string | null; total: number; is_preview: boolean | null; paid_at: string | null; kitchen_done: boolean[] | null; cash_amount: number | null; weight_confirmed_at: string | null; weight_estimated_total: number | null; pay_at_pickup: boolean | null; cash_box_id: string | null }>(
     `SELECT status, payment_status, payment_method, channel, method, items, customer_name, customer_phone, total, is_preview, paid_at,
       -- Tolerante a migración de progreso de cocina sin aplicar.
       CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'kitchen_done')
@@ -186,7 +199,12 @@ export async function PATCH(
       CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'weight_confirmed_at')
         THEN weight_confirmed_at ELSE NULL END AS weight_confirmed_at,
       CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'weight_estimated_total')
-        THEN weight_estimated_total ELSE NULL END AS weight_estimated_total
+        THEN weight_estimated_total ELSE NULL END AS weight_estimated_total,
+      -- Cobrar al retirar (migrate-pay-on-pickup.sql) + caja del cobro.
+      CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'pay_at_pickup')
+        THEN pay_at_pickup ELSE false END AS pay_at_pickup,
+      CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'cash_box_id')
+        THEN cash_box_id ELSE NULL END AS cash_box_id
       FROM orders WHERE id = $1 AND vendor_id = $2 LIMIT 1`,
     [params.id, vendor.id]
   );
@@ -273,6 +291,88 @@ export async function PATCH(
   if (blockUnpaidGate || weightUnpaidGate) {
     return NextResponse.json(
       { error: "Primero confirmá el pago (marcá el pedido como pagado) para avanzar", code: "payment_pending" },
+      { status: 403 }
+    );
+  }
+
+  // Cobrar al retirar: el pedido nació marcado sin cobrar (Mostrador retiro).
+  // El cobro real se registra junto con el pase a entregado: medio único
+  // (efectivo/transferencia/tarjeta, con vuelto y cuenta destino) o desglose
+  // combinado que suma el total. Sin cobro no se entrega; el "marcar pagado"
+  // pelado tampoco alcanza (no registra el medio real).
+  const isPayAtPickupPending =
+    currentOrder.pay_at_pickup === true &&
+    currentOrder.payment_status === "pending" &&
+    currentOrder.status !== "cancelled";
+  let charge: {
+    method: SplitMethod;
+    tendered: number | null;
+    bankAccountId: string | null;
+    payments: SplitPayment[] | null;
+  } | null = null;
+  if (chargeRaw != null) {
+    if (!isPayAtPickupPending) {
+      return NextResponse.json(
+        { error: "Este pedido no está marcado para cobrarse al retirar" },
+        { status: 400 }
+      );
+    }
+    if (status !== "completed") {
+      return NextResponse.json(
+        { error: "El cobro al retirar se registra al entregar el pedido" },
+        { status: 400 }
+      );
+    }
+    if (typeof chargeRaw !== "object" || Array.isArray(chargeRaw)) {
+      return NextResponse.json({ error: "Cobro inválido" }, { status: 400 });
+    }
+    const orderTotal = Math.max(0, Number(currentOrder.total) || 0);
+    if (Array.isArray(chargeRaw.payments) && chargeRaw.payments.length > 0) {
+      if (!(await hasOrderPaymentsTable())) {
+        return NextResponse.json(
+          { error: "Falta aplicar migrate-order-payments.sql (pago combinado)", code: "migration_missing" },
+          { status: 503 }
+        );
+      }
+      const norm = normalizeSplitPayments(chargeRaw.payments, orderTotal);
+      if (!norm) {
+        return NextResponse.json(
+          { error: "El pago combinado no suma el total del pedido" },
+          { status: 400 }
+        );
+      }
+      charge = { method: primaryMethod(norm), tendered: null, bankAccountId: null, payments: norm };
+    } else {
+      if (!isSplitMethod(chargeRaw.method)) {
+        return NextResponse.json({ error: "Medio de cobro inválido" }, { status: 400 });
+      }
+      let tendered: number | null = null;
+      if (chargeRaw.method === "efectivo" && chargeRaw.tendered != null && String(chargeRaw.tendered).trim() !== "") {
+        const t = Number(chargeRaw.tendered);
+        if (!Number.isFinite(t) || t <= 0 || t < orderTotal - 0.001) {
+          return NextResponse.json(
+            { error: "El monto entregado no alcanza el total del pedido" },
+            { status: 400 }
+          );
+        }
+        tendered = Math.round(t * 100) / 100;
+      }
+      const bankAccountId =
+        chargeRaw.method === "transferencia" && typeof chargeRaw.bank_account_id === "string" && chargeRaw.bank_account_id.trim()
+          ? chargeRaw.bank_account_id.trim()
+          : null;
+      charge = { method: chargeRaw.method, tendered, bankAccountId, payments: null };
+    }
+  }
+  if (isPayAtPickupPending && status === "completed" && !charge) {
+    return NextResponse.json(
+      { error: "Cobralo al retirar para entregarlo", code: "payment_pending" },
+      { status: 403 }
+    );
+  }
+  if (isPayAtPickupPending && payment_status === "paid" && !charge) {
+    return NextResponse.json(
+      { error: "Registrá el cobro con el medio real desde “Cobrar y entregar”", code: "payment_pending" },
       { status: 403 }
     );
   }
@@ -496,6 +596,40 @@ export async function PATCH(
         if (payment_status === "paid") updateData.paid_at = new Date().toISOString();
       }
 
+      // Cobrar al retirar: el cobro real sella medio/pago junto con la entrega
+      // (la caja se estampa más abajo con el bloque de `paid_at`).
+      if (charge) {
+        updateData.payment_status = "paid";
+        updateData.paid_at = new Date().toISOString();
+        updateData.payment_method = charge.method;
+        if (!charge.payments && charge.method === "efectivo" && charge.tendered != null) {
+          try {
+            const cc = await tx.query<{ exists: boolean }>(
+              `SELECT EXISTS (
+                 SELECT 1 FROM information_schema.columns
+                 WHERE table_name = 'orders' AND column_name = 'cash_amount'
+               ) AS exists`
+            );
+            if (cc[0]?.exists === true) updateData.cash_amount = charge.tendered;
+          } catch {
+            /* sin columna: el vuelto no queda en el pedido */
+          }
+        }
+        if (!charge.payments && charge.method === "transferencia" && charge.bankAccountId) {
+          try {
+            const bc = await tx.query<{ exists: boolean }>(
+              `SELECT EXISTS (
+                 SELECT 1 FROM information_schema.columns
+                 WHERE table_name = 'orders' AND column_name = 'bank_account_id'
+               ) AS exists`
+            );
+            if (bc[0]?.exists === true) updateData.bank_account_id = charge.bankAccountId;
+          } catch {
+            /* sin columna: el cobro queda sin cuenta (solo consolidado) */
+          }
+        }
+      }
+
       // Confirmación de peso (pesables): sella la fecha y, si el pedido era de
       // transferencia con vencimiento, el plazo del cliente arranca recién acá
       // (el total real recién existe después de pesar).
@@ -697,6 +831,36 @@ export async function PATCH(
           `INSERT INTO order_status_log (order_id, status) VALUES ($1, $2)`,
           [params.id, status]
         );
+      }
+
+      // Cobrar al retirar con desglose: las filas del pago combinado entran en
+      // la MISMA transacción que la entrega (nunca cobro sin desglose). Con
+      // medio único no hay filas: la Caja cae al `payment_method` sellado.
+      if (charge?.payments && charge.payments.length > 0) {
+        await insertOrderPayments(tx, {
+          vendorId: vendor.id,
+          cashBoxId:
+            (typeof updateData.cash_box_id === "string" ? updateData.cash_box_id : null) ??
+            currentOrder.cash_box_id ??
+            null,
+          orderId: params.id,
+          payments: charge.payments,
+          clientKey: null,
+          createdBy: (vendor as any)?.user_id ?? null,
+        });
+        try {
+          const pv = await tx.query<{ exists: boolean }>(
+            `SELECT EXISTS (
+               SELECT 1 FROM information_schema.columns
+               WHERE table_name = 'orders' AND column_name = 'paid_via_payments'
+             ) AS exists`
+          );
+          if (pv[0]?.exists === true) {
+            await tx.queryVoid(`UPDATE orders SET paid_via_payments = true WHERE id = $1`, [params.id]);
+          }
+        } catch {
+          /* sin columna: las filas igual alimentan la Caja por medio */
+        }
       }
 
       // Cancelación/rechazo: reposición del stock reservado al crear el pedido
@@ -933,7 +1097,7 @@ export async function PATCH(
     }
   }
 
-  return NextResponse.json({ order, weighed_wa: weighedWa });
+  return NextResponse.json({ order, weighed_wa: weighedWa, payments: charge?.payments ?? null });
 }
 
 export async function DELETE(

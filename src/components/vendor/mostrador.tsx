@@ -250,6 +250,9 @@ export function Mostrador({
   const [products, setProducts] = useState<Product[]>([]);
   const [items, setItems] = useState<LineItem[]>([]);
   const [payment, setPayment] = useState("transferencia");
+  // Cobrar al retirar (solo Retiro): el pedido se arma sin cobrar y queda
+  // pendiente hasta el retiro (se cobra desde el detalle del pedido).
+  const [payAtPickup, setPayAtPickup] = useState(false);
   // "¿Con cuánto paga?" (efectivo): opcional, para mostrar el vuelto antes de
   // cobrar y dejarlo en el pedido/ticket. Vacío = no se manda nada.
   const [cashAmount, setCashAmount] = useState("");
@@ -318,6 +321,8 @@ export function Mostrador({
   // Foco al efectivo al elegir ese medio (para cobrar tipeando el monto).
   const cashInputRef = useRef<HTMLInputElement | null>(null);
   const selectPaymentMethod = (key: string) => {
+    // Con "cobrar al retirar" no hay medio elegido todavía (se define al retirar).
+    if (payAtPickup) return;
     setPayment(key);
     const idx = PAYMENT_OPTIONS_POS.findIndex((o) => o.key === key);
     if (idx >= 0) {
@@ -403,6 +408,7 @@ export function Mostrador({
     setFiscalReceptorCond("6");
     setCashAmount("");
     setSplitPayments([]);
+    setPayAtPickup(false);
     setMethod("direct");
     setPayModalOpen(false);
     setSheetOpen(false);
@@ -426,6 +432,9 @@ export function Mostrador({
   const { shift: cashShift, requireOpenShift, loading: cashShiftLoading, disponible: cashDisponible, cashBoxId, selectedCashBoxId, boxes: cashBoxes } = useCashShift(true, 30000, vendorId);
   const activeCashBoxName = cashShift?.cash_box_name || cashBoxes.find((b) => b.id === (cashBoxId ?? selectedCashBoxId))?.name || null;
   const shiftBlocked = requireOpenShift && !cashShiftLoading && !cashShift;
+  // Cobrar al retirar efectivo: toggle prendido + modalidad Retiro (el toggle
+  // solo se ofrece ahí; un borrador puede traerlo con otra modalidad).
+  const payAtPickupEff = payAtPickup && method === "pickup" && !adjustContext?.closingId;
   const [msg, setMsg] = useState("");
   // El mensaje vive dentro del sheet mobile: al cambiar, se scrollea a la
   // vista (antes los errores quedaban tapados detrás y parecía que no pasaba nada).
@@ -786,7 +795,9 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     });
     return { cashDiscount: Math.round(cashDiscount * 100) / 100, cashPct };
   }, [cartItems, items, vol, payment, cashPct]);
-  const activeCashDiscount = cashResult.cashDiscount;
+  // Cobrar al retirar: todavía no hay medio → sin descuento de efectivo (el
+  // servidor tampoco lo aplica; el total en vivo espeja ese mismo total).
+  const activeCashDiscount = payAtPickupEff ? 0 : cashResult.cashDiscount;
   // Envío por zona EN VIVO (espejo visual; el servidor recalcula al cobrar).
   // En mostrador el comerciante es autoridad: fuera de zona admite monto manual.
   const posZonesMode = deliveryMode === "zones" && deliveryZones.length > 0;
@@ -858,7 +869,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
 
   const splitOk = payment === "mixto" && splitCoversTotal(splitPayments, payableTotal) && !splitNeedsAccount(splitPayments, bankAccounts);
   const splitToSend = splitOk ? splitPayload(splitPayments) : undefined;
-  const paymentBlocked = payment === "mixto" && !splitOk;
+  const paymentBlocked = !payAtPickupEff && payment === "mixto" && !splitOk;
 
   // Chips de categoría agrupados por clave normalizada (trim+lowercase):
   // "Pizzas", "pizzas" o " Pizzas" forman un solo chip (igual que el micrositio).
@@ -1764,7 +1775,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     fiscalReceptorCond: string; posManualFee: string; sheetOpen: boolean;
     discountKind: "amount" | "percent"; discountValue: string; discountReason: string;
     discountEntries?: { id: string; kind: "amount" | "percent"; value: number; reason: string }[];
-    cashAmount: string; splitPayments: SplitRow[];
+    cashAmount: string; splitPayments: SplitRow[]; payAtPickup?: boolean;
   };
   // Restaurar una sola vez al montar (si hay borrador con ítems).
   useEffect(() => {
@@ -1782,6 +1793,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         // directa, sin fiado): el borrador no la pisa.
         const adjusting = !!adjustContext?.closingId;
         if (d.payment && !adjusting) setPayment(d.payment);
+        if (d.payAtPickup === true && d.method === "pickup" && !adjusting) setPayAtPickup(true);
         if (!adjusting && (d.method === "pickup" || d.method === "delivery" || d.method === "direct")) setMethod(d.method);
         setNotes(d.notes || "");
         setWithFiscal(d.withFiscal === true);
@@ -1826,11 +1838,11 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         payment, method, notes, withFiscal, fiscalReceptorTipo,
         fiscalReceptorNro, fiscalReceptorNombre, fiscalReceptorCond, posManualFee,
         sheetOpen, discountKind, discountValue, discountReason, discountEntries,
-        cashAmount, splitPayments,
+        cashAmount, splitPayments, payAtPickup,
       } satisfies SaleDraft);
     }, 400);
     return () => clearTimeout(t);
-  }, [items, customerName, customerPhone, customerAddress, posReferences, payment, method, notes, withFiscal, fiscalReceptorTipo, fiscalReceptorNro, fiscalReceptorNombre, fiscalReceptorCond, posManualFee, sheetOpen, discountKind, discountValue, discountReason, discountEntries, cashAmount, splitPayments, vendorId]);
+  }, [items, customerName, customerPhone, customerAddress, posReferences, payment, method, notes, withFiscal, fiscalReceptorTipo, fiscalReceptorNro, fiscalReceptorNombre, fiscalReceptorCond, posManualFee, sheetOpen, discountKind, discountValue, discountReason, discountEntries, cashAmount, splitPayments, payAtPickup, vendorId]);
   function discardDraft() {
     clearDraft(vendorId, "mostrador");
     setItems([]);
@@ -1851,6 +1863,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     setGiftcardOpen(false);
     setCashAmount("");
     setSplitPayments([]);
+    setPayAtPickup(false);
     setMethod("direct");
   }
   function addManualLine(): boolean {
@@ -2030,6 +2043,11 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   // con el comprobante fiscal elegido en el modal.
   const confirmPosCharge = () => {
     if (items.length === 0 || saving || shiftBlocked || paymentBlocked) return;
+    // Cobrar al retirar: sin medio todavía (el QR/elegido no corre).
+    if (payAtPickupEff) {
+      charge(true, undefined, undefined, false);
+      return;
+    }
     if (payment === "qr") {
       charge(true, "mercadopago", true, withFiscal);
       return;
@@ -2529,7 +2547,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     const direct = method === "direct";
     // Fiscal: check por venta (con fiscal = Factura ARCA, sin = ticket no fiscal).
     // F2/F8 fuerzan el modo por teclado (ticket / fiscal) sin tocar el check.
-    const useFiscal = fiscalReady && (fiscalOverride ?? withFiscal);
+    const useFiscal = fiscalReady && !payAtPickupEff && (fiscalOverride ?? withFiscal);
 
     // Ítems por peso sin peso cargado: no se puede cobrar.
     const pendingKg = items.find((i) => i.unit === "kg" && !(Number(i.qty) > 0));
@@ -2560,8 +2578,9 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     const payload = {
       items: items.map((i) => ({ ...i, modifiers: (i.modifiers || []).map((m) => m.label) })),
       total,
-      paymentMethod: payment,
+      paymentMethod: payAtPickupEff ? "efectivo" : payment,
       deferPayment: defer === true,
+      payAtPickup: payAtPickupEff,
       customerName: customerName || "Mostrador",
       // La DB solo admite pickup/delivery: la directa viaja como pickup + flag.
       method: direct ? "pickup" : method,
@@ -2571,7 +2590,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       deliveryZoneId: isDelivery && posZonesMode && !posOutOfAreaFlag && posActiveZoneId ? posActiveZoneId : undefined,
       deliveryOutOfArea: isDelivery ? posOutOfAreaFlag : false,
       deliveryManualFee: isDelivery && posOutOfAreaFlag && Number(posManualFee) > 0 ? Number(posManualFee) : undefined,
-      giftcardCode: giftcardAmount > 0 && giftcardCodeValue.trim() ? giftcardCodeValue.trim() : undefined,
+      giftcardCode: !payAtPickupEff && giftcardAmount > 0 && giftcardCodeValue.trim() ? giftcardCodeValue.trim() : undefined,
       manualDiscount: manualDiscountAmount > 0 && payment !== "fiado"
         ? {
             // Las entradas apiladas se mandan como un único monto (la suma ya
@@ -2586,12 +2605,12 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       notes: notes.trim() || null,
       // "¿Con cuánto paga?" (efectivo, opcional): lo valida el servidor contra
       // el total real. Vacío = no se guarda nada.
-      cashAmount: cashToSend,
+      cashAmount: payAtPickupEff ? undefined : cashToSend,
       // Pago combinado: una fila por medio. El server valida la suma contra
       // el total real; si no cierra, la venta sale con medio único.
-      payments: splitToSend,
+      payments: payAtPickupEff ? undefined : splitToSend,
       cashBoxId: cashBoxId || selectedCashBoxId || undefined,
-      bankAccountId: payment === "transferencia" ? transferAccountId : undefined,
+      bankAccountId: !payAtPickupEff && payment === "transferencia" ? transferAccountId : undefined,
       // Factura C al contado: el opt-in viaja CON el cobro y la emite el
       // servidor. El QR MP (defer) ya factura desde el webhook.
       ...(useFiscal && !defer
@@ -2661,7 +2680,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
           payload: { items: payload.items, customerName: payload.customerName },
         });
       }
-      if (withReceipt && !isDelivery) {
+      if (withReceipt && !isDelivery && !payAtPickupEff) {
         // Venta directa: TICKET completo en todas las verticales.
         const directKind = direct || isRetail;
         const kind = (directKind ? "ticket" : "retiro") as "ticket" | "retiro";
@@ -2825,7 +2844,9 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
       : cashToSend && cashToSend >= netTotal - 0.001
         ? ` · abona $${cashToSend.toLocaleString("es-AR")} (vuelto $${Math.max(0, Math.round((cashToSend - netTotal) * 100) / 100).toLocaleString("es-AR")})`
         : "";
-    const baseMsg = (direct
+    const baseMsg = (payAtPickupEff
+      ? `Pedido ${data.order?.pickup_number != null ? `#${data.order.pickup_number} ` : ""}armado · ⏳ cobrar al retirar $${netTotal.toLocaleString("es-AR")}`
+      : direct
       ? `Venta registrada $${netTotal.toLocaleString("es-AR")}${withReceipt ? " · comprobante" : ""}`
       : isDelivery
       ? "Pedido a domicilio registrado"
@@ -2852,7 +2873,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     // (evita dos trabajos concurrentes a la impresora).
     const saleDocName = direct || isRetail ? "El comprobante" : "El comprobante de retiro";
     const printSaleDoc = async (): Promise<string | null> => {
-      if (withReceipt && !isDelivery) {
+      if (withReceipt && !isDelivery && !payAtPickupEff) {
         return checkPrintRes(
           fetch("/api/print", {
             method: "POST",
@@ -2956,7 +2977,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     }
     // Pantalla de éxito (opt-in): el toast de siempre sigue igual, esto se
     // muestra encima con el número de venta, vuelto y comprobante.
-    if (successEnabled && data.orderId) {
+    if (successEnabled && data.orderId && !payAtPickupEff) {
       const fOk = (data as any)?.fiscal?.ok && (data as any)?.fiscal?.invoice;
       const methodKey = String(data.order?.payment_method ?? payment);
       const methodLabel =
@@ -3849,6 +3870,36 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     // viajan al modal de cobro (el pie solo muestra monto manual y descuento).
     const payControls = (
       <>
+              {/* Cobrar al retirar (solo Retiro): se arma sin cobrar; el medio
+                  real se define al entregar, desde el detalle del pedido. */}
+              {method === "pickup" && !adjustContext?.closingId && (
+                <label className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={payAtPickup}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      if (next && giftcardAmount > 0) {
+                        setMsg("Quitá la giftcard aplicada: con cobrar al retirar se canjea recién al cobrar.");
+                        return;
+                      }
+                      setPayAtPickup(next);
+                    }}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-border"
+                    aria-label="Cobrar al retirar"
+                  />
+                  <span>
+                    ⏳ <strong>Cobrar al retirar</strong> — el pedido se prepara sin cobrar y se cobra cuando el
+                    cliente retire (sin descuento de efectivo).
+                  </span>
+                </label>
+              )}
+              {payAtPickupEff && (
+                <p className="pt-1 text-[11px] leading-snug text-amber-700">
+                  Al armar no se cobra: queda pendiente de cobro y el medio real se registra al entregar.
+                </p>
+              )}
+              {!payAtPickupEff && (<>
               {/* Medios de pago: en el modal se recorren con ←/→ y Enter
                   elige (mismo efecto que el clic). El QR va entre
                   Transferencia y Tarjeta. */}
@@ -3932,9 +3983,10 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                   📓 El fiado requiere nombre y celular del cliente.
                 </p>
               )}
+              </>)}
 
               {/* Fiscal: check embebido + receptor colapsable */}
-              {fiscalReady && (
+              {fiscalReady && !payAtPickupEff && (
                 <div className="space-y-1.5 pt-1">
                   {withFiscal && (
                     <FiscalSaleFields
@@ -3954,7 +4006,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
               )}
 
               {/* "¿Con cuánto paga?" (efectivo): el vuelto en vivo antes de cobrar. */}
-              {payment === "efectivo" && (
+              {payment === "efectivo" && !payAtPickupEff && (
                 <CashTender
                   total={payableTotal}
                   value={cashAmount}
@@ -3965,7 +4017,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                 />
               )}
               {/* Pago combinado: desglose por medio con el saldo en vivo. */}
-              {payment === "mixto" && (
+              {payment === "mixto" && !payAtPickupEff && (
                 <PaymentSplit
                   total={payableTotal}
                   rows={splitPayments}
@@ -4149,6 +4201,10 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                           onClick={async () => {
                             const code = giftcardCodeValue.trim();
                             if (!code || !vendorId) return;
+                            if (payAtPickupEff) {
+                              setGiftcardErr("Con cobrar al retirar, la giftcard se canjea recién al cobrar.");
+                              return;
+                            }
                             setGiftcardBusy(true);
                             setGiftcardErr("");
                             try {
@@ -4505,7 +4561,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
               onClick={() => setPayModalOpen(true)}
             >
               <span className="flex w-full items-center justify-between gap-2">
-                <span>{saving ? "Cobrando..." : <>Cobrar{finePointer && <span className="opacity-70 font-normal"> F2</span>}</>}</span>
+                <span>{saving ? "Armando..." : payAtPickupEff ? <>Armar pedido · cobrar al retirar{finePointer && <span className="opacity-70 font-normal"> F2</span>}</> : <>Cobrar{finePointer && <span className="opacity-70 font-normal"> F2</span>}</>}</span>
                 <span className="font-semibold tabular-nums">${payableTotal.toLocaleString("es-AR")}</span>
               </span>
             </Button>
@@ -4575,18 +4631,20 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                       <span className="text-[11px] opacity-90">Facturar</span>
                     </span>
                   )}
-                  <span className={posMode ? "truncate" : undefined}>{saving ? "Cobrando..." : posMode ? "Cobrar" : method === "pickup" ? (isRetail ? "Cobrar + comprobante" : "Cobrar + comprobante de retiro") : "Cobrar y despachar"}</span>
+                  <span className={posMode ? "truncate" : undefined}>{saving ? "Cobrando..." : payAtPickupEff ? "Armar pedido · cobrar al retirar" : posMode ? "Cobrar" : method === "pickup" ? (isRetail ? "Cobrar + comprobante" : "Cobrar + comprobante de retiro") : "Cobrar y despachar"}</span>
                   {finePointer && !saving && <span className="flex-shrink-0 opacity-70 font-normal text-[11px]">F2</span>}
                 </span>
                 {posMode && <span className="flex-shrink-0 font-semibold tabular-nums">${payableTotal.toLocaleString("es-AR")}</span>}
               </span>
             </Button>
+            {!payAtPickupEff && (<>
             <Button className="w-full" variant="outline" disabled={items.length === 0 || saving || shiftBlocked || paymentBlocked} onClick={() => { if (!fiscalReady) { setMsg("Con comprobante fiscal requiere facturación configurada (Config → Fiscal)"); return; } charge(true, undefined, undefined, true); }}>
               <span className="flex max-w-full items-center justify-center gap-2"><span className="truncate">🧾 Con comprobante fiscal</span>{finePointer && <span className="flex-shrink-0 opacity-70 font-normal text-[11px]">F8</span>}</span>
             </Button>
             <Button className="w-full" variant="outline" disabled={items.length === 0 || saving || shiftBlocked || paymentBlocked} onClick={() => charge(false)}>
               {method === "pickup" ? "Cobrar sin comprobante" : "Cobrar sin imprimir comprobante"}
             </Button>
+            </>)}
           </>
         ))}
       </>
@@ -5090,9 +5148,9 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             <p className="text-[11px] text-muted-foreground">
               {items.length} ítems · {method === "direct" ? "Directa" : method === "pickup" ? "Retiro" : "Envío"}
               {" · "}
-              {payment === "qr" ? "📱 Con QR" : PAYMENT_OPTIONS.find((o) => o.key === payment)?.label || payment}
+              {payAtPickupEff ? "⏳ Cobrar al retirar" : payment === "qr" ? "📱 Con QR" : PAYMENT_OPTIONS.find((o) => o.key === payment)?.label || payment}
               {manualDiscountAmount > 0 ? ` · descuento −$${manualDiscountAmount.toLocaleString("es-AR")}` : ""}
-              {withFiscal && fiscalReady ? " · Factura C" : ""}
+              {withFiscal && fiscalReady && !payAtPickupEff ? " · Factura C" : ""}
             </p>
           }
           footer={
@@ -5109,11 +5167,11 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                 <input
                   type="checkbox"
                   checked={withFiscal}
-                  disabled={!fiscalReady}
+                  disabled={!fiscalReady || payAtPickupEff}
                   onChange={(e) => setWithFiscal(e.target.checked)}
                   className="h-4 w-4 rounded border-border"
                 />
-                🧾 Emitir Factura C
+                🧾 Emitir Factura C{payAtPickupEff ? " (al cobrar en el retiro)" : ""}
                 <kbd className="rounded border border-border bg-muted px-1 py-px font-mono text-[9px] font-semibold text-muted-foreground">
                   F8
                 </kbd>
@@ -5123,7 +5181,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
               </label>
               {msg && <p className="text-[11px] leading-snug text-red-600">{msg}</p>}
               <p className="text-center text-[10px] text-muted-foreground">
-                ← → medios · Enter elegir · F2 cobrar · F8 factura
+                {payAtPickupEff ? "F2 armar pedido (sin cobrar)" : "← → medios · Enter elegir · F2 cobrar · F8 factura"}
               </p>
               <div className="flex gap-2">
                 <Button type="button" variant="outline" onClick={() => setPayModalOpen(false)}>
@@ -5135,7 +5193,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                   disabled={items.length === 0 || saving || shiftBlocked || paymentBlocked}
                   onClick={confirmPosCharge}
                 >
-                  {saving ? "Cobrando..." : `Cobrar $${payableTotal.toLocaleString("es-AR")}`}
+                  {saving ? "Armando..." : payAtPickupEff ? `Armar pedido $${payableTotal.toLocaleString("es-AR")} · cobrar al retirar` : `Cobrar $${payableTotal.toLocaleString("es-AR")}`}
                   <span className="ml-1 opacity-70">F2</span>
                 </Button>
               </div>

@@ -776,6 +776,8 @@ export type Order = {
   table_id: string | null;
   paid_at: string | null;
   payment_status?: "paid" | "pending";
+  /** Mostrador retiro: armado sin cobrar, se cobra al retirar (migrate-pay-on-pickup). */
+  pay_at_pickup?: boolean;
   pickup_number?: number | null;
   track_token?: string | null;
   /** Vence la transferencia (M4.2): null = sin vencimiento configurado. */

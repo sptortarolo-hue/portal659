@@ -84,10 +84,17 @@ function OrderCard({
     !["completed", "cancelled"].includes(order.status);
   // Desde "Nuevo" siempre se puede avanzar (aceptar = empezar a preparar);
   // desde "Preparación" se puede marcar Listo sin haber cobrado todavía.
+  const payAtPickupCard =
+    (order as any).pay_at_pickup === true &&
+    order.payment_status === "pending" &&
+    !["completed", "cancelled"].includes(order.status);
   const advanceBlockedCard =
     (weightPendingCard && order.status !== "new") ||
-    (weightUnpaidCard && order.status !== "new" && order.status !== "preparing");
-  const advanceBlockTitle = weightPendingCard
+    (weightUnpaidCard && order.status !== "new" && order.status !== "preparing") ||
+    (payAtPickupCard && order.status === "ready");
+  const advanceBlockTitle = payAtPickupCard && order.status === "ready"
+    ? "Cobralo al retirar desde el detalle del pedido"
+    : weightPendingCard
     ? "Pesá y confirmá el peso real para poder continuar"
     : "El cliente tiene que pagar antes de despachar";
 
@@ -172,6 +179,13 @@ function OrderCard({
             {order.payment_method === "transferencia" && order.channel === "app" && order.payment_status === "pending" && (
               <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-amber-100 text-amber-700 border-amber-200">
                 <AlertTriangle className="h-2.5 w-2.5" /> Pago pendiente
+              </span>
+            )}
+            {/* Cobrar al retirar (Mostrador): se cobra al entregar, desde el detalle. */}
+            {(order as any).pay_at_pickup === true && order.payment_status === "pending" &&
+              !["completed", "cancelled"].includes(order.status) && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-amber-100 text-amber-800 border-amber-200">
+                ⏳ Cobrar al retirar ${Number(order.total).toLocaleString("es-AR")}
               </span>
             )}
             {/* Pesables (modo confirmar): el comercio tiene que pesar y confirmar el total real. */}
@@ -266,7 +280,7 @@ function OrderCard({
           {/* Atajo "Entregar ya": solo cuando salta pasos (desde "Listo" en
               retiro/mesa/mostrador y desde "Enviado" el botón de al lado ya
               llega a Entregado). */}
-          {jumpToDoneAvailable(order, isRetail) && !advanceBlockedCard && (
+          {jumpToDoneAvailable(order, isRetail) && !advanceBlockedCard && !payAtPickupCard && (
             <button
               onClick={(e) => { e.stopPropagation(); onJumpDone(); }}
               className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-primary hover:bg-primary/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"

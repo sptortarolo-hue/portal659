@@ -107,8 +107,13 @@ export async function POST(request: Request) {
     payments,
     bankAccountId,
     deferPayment,
+    payAtPickup: payAtPickupIn,
     fiscal,
   } = body;
+  // Cobrar al retirar (Mostrador, solo retiro): el pedido se arma sin cobrar
+  // (pendiente de cobro hasta el retiro). Distinto del `deferPayment` del QR
+  // (que espera el webhook de MP) y del fiado (deuda en cuenta corriente).
+  const payAtPickup = payAtPickupIn === true;
 
   // Venta directa (mostrador, todos los verticales): vende en el acto sin
   // generar pedido (solo delivery/retiro generan pedido con flow).
@@ -130,6 +135,27 @@ export async function POST(request: Request) {
   const payment = (PAYMENT_METHODS as readonly string[]).includes(paymentMethod)
     ? (paymentMethod as PaymentMethod)
     : "efectivo";
+
+  // Cobrar al retirar: solo retiro (no delivery ni venta directa cobrable en
+  // el acto) y sin combinar con fiado. La giftcard se canjea recién al
+  // cobrar en el retiro — nunca se consume plata de una giftcard en un
+  // pedido que todavía no tiene cobro.
+  if (payAtPickup && isDelivery) {
+    return NextResponse.json({ error: "Cobrar al retirar solo aplica a pedidos de retiro" }, { status: 400 });
+  }
+  if (payAtPickup && payment === "fiado") {
+    return NextResponse.json({ error: "Elegí cobrar al retirar o fiado, no ambos" }, { status: 400 });
+  }
+  if (
+    payAtPickup &&
+    typeof (body as any)?.giftcardCode === "string" &&
+    String((body as any).giftcardCode).trim()
+  ) {
+    return NextResponse.json(
+      { error: "La giftcard se canjea al cobrar el pedido en el retiro" },
+      { status: 400 }
+    );
+  }
 
   // "¿Con cuánto paga?" (mostrador, efectivo): monto con el que abona el
   // cliente. Se valida contra el total REAL más abajo (el servidor lo
@@ -268,6 +294,19 @@ export async function POST(request: Request) {
   const hasPaymentsTable = await hasOrderPaymentsTable();
   // Multi-cuenta: la columna puede no existir si la migración no se aplicó.
   const hasBankAccountCol = await hasColumn(POOL_QUERIER, "orders", "bank_account_id");
+  // Cobrar al retirar (migrate-pay-on-pickup.sql): sin la marca no se puede
+  // distinguir este pendiente del diferido por QR ni del fiado → 503 nombrando
+  // el archivo (nunca un pedido "pendiente" ambiguo).
+  const hasPayPickupCol = await hasColumn(POOL_QUERIER, "orders", "pay_at_pickup");
+  if (payAtPickup && !hasPayPickupCol) {
+    return NextResponse.json(
+      {
+        error: "Falta aplicar migrate-pay-on-pickup.sql (cobrar al retirar)",
+        code: "migration_missing",
+      },
+      { status: 503 }
+    );
+  }
 
   const now = new Date().toISOString();
 
@@ -325,7 +364,7 @@ export async function POST(request: Request) {
     }
     // El ajuste representa plata que entró: una venta fiada o con pago diferido
     // no tiene cobro que corregir.
-    if (payment === "fiado" || deferPayment === true) {
+    if (payment === "fiado" || deferPayment === true || payAtPickup) {
       return NextResponse.json(
         { error: "El ajuste registra una venta cobrada: elegí un medio de pago (no fiado ni diferido)" },
         { status: 400 }
@@ -454,7 +493,9 @@ export async function POST(request: Request) {
         deliveryZones: deliveryCfg?.zones ?? [],
         deliverySelection: deliverySel,
         deliveryAllowManual: true,
-        paymentMethod: payment,
+        // Cobrar al retirar: el medio se define recién al retirar — sin
+        // descuento de efectivo todavía (el total queda congelado así).
+        paymentMethod: payAtPickup ? "transferencia" : payment,
         cashDiscountPct: (gate.vendor as any)?.cash_discount_pct,
         // La balanza del mostrador manda: el peso puede no ser múltiplo del
         // configurado (etiqueta de 0,324 kg) y no debe rebotar.
@@ -464,7 +505,7 @@ export async function POST(request: Request) {
         (it as any).requires_prep = pricedPrep[idx] !== false;
       });
       const cashManual =
-        payment === "efectivo"
+        payment === "efectivo" && !payAtPickup
           ? cashDiscountForItems(
               passthrough.map((i) => ({ unitPrice: i.price, qty: i.qty, hasPromo: false, excluded: null })),
               (gate.vendor as any)?.cash_discount_pct
@@ -499,13 +540,13 @@ export async function POST(request: Request) {
         });
       }
       cashDiscount =
-        payment === "efectivo"
+        payment === "efectivo" && !payAtPickup
           ? cashDiscountForItems(
               passthrough.map((i) => ({ unitPrice: i.price, qty: i.qty, hasPromo: false, excluded: null })),
               (gate.vendor as any)?.cash_discount_pct
             ).cashDiscount
           : 0;
-      cashPct = payment === "efectivo" ? normalizeCashPct((gate.vendor as any)?.cash_discount_pct) : 0;
+      cashPct = payment === "efectivo" && !payAtPickup ? normalizeCashPct((gate.vendor as any)?.cash_discount_pct) : 0;
       finalItems = [...passthrough];
       manualDiscountAmount = manualAmountFor(manualTotal);
       finalTotal = Math.max(0, round2(manualTotal - cashDiscount + deliveryResolved.fee - manualDiscountAmount));
@@ -517,7 +558,7 @@ export async function POST(request: Request) {
     // comanda y usan el flow corto de 2 pasos: new → ready ("Listo").
     // Venta directa retail: nace cerrada (no genera pedido).
     const needsKitchen = finalItems.some((i) => i.requires_prep !== false);
-    const status = direct && !deferPayment ? "completed" : needsKitchen || isDelivery ? "preparing" : "new";
+    const status = direct && !deferPayment && !payAtPickup ? "completed" : needsKitchen || isDelivery ? "preparing" : "new";
 
     // Stock: la venta de mostrador descuenta igual que el canal app (la
     // función es no-op para productos sin stock_control — gastro no nota el
@@ -577,6 +618,7 @@ export async function POST(request: Request) {
     // columna, no se guarda (nunca rompe la venta).
     const cashAmountFinal =
       hasCashAmountCol &&
+      !payAtPickup &&
       payment === "efectivo" &&
       Number.isFinite(cashAmountIn) &&
       cashAmountIn > 0 &&
@@ -586,11 +628,15 @@ export async function POST(request: Request) {
     // Pago combinado (split): se valida contra el total FINAL recién calculado
     // (mismo total que cashAmountFinal). Si no cierra con el real (o falta la
     // tabla) se ignora y la venta sale con el medio único de la pastilla.
-    const split = hasPaymentsTable ? normalizeSplitPayments(payments, finalTotal) : null;
+    // Cobrar al retirar: no hay desglose todavía (se registra al cobrar).
+    const split = hasPaymentsTable && !payAtPickup ? normalizeSplitPayments(payments, finalTotal) : null;
     resolvedSplit = split;
     // Con desglose, `orders.payment_method` guarda el medio de mayor monto
     // (Kanban/tickets/analytics siguen leyendo un valor único como siempre).
-    const paymentMethodDb = split ? primaryMethod(split) : payment;
+    // Cobrar al retirar guarda un provisorio inocuo ("efectivo" pendiente:
+    // el medio real se sella al cobrar; nunca "transferencia", que podría
+    // disparar conciliación bancaria o vencimiento de transferencia).
+    const paymentMethodDb = payAtPickup ? "efectivo" : split ? primaryMethod(split) : payment;
     // payment_status: tolerante a migración sin aplicar (hasColumn nunca
     // lanza; un catch acá envenenaría la tx con 25P02).
     const hasPayStatus = await hasColumn(tx, "orders", "payment_status");
@@ -605,7 +651,7 @@ const entries: Array<[string, unknown]> = [
       ["total", finalTotal],
       ["status", status],
       ["channel", "mostrador"],
-      ["paid_at", (deferPayment === true || payment === "fiado") ? null : stampAt],
+      ["paid_at", (deferPayment === true || payAtPickup || payment === "fiado") ? null : stampAt],
       ["notes", notes || null],
       ["pickup_number", pickupNumber],
       ["is_preview", previewOrder],
@@ -621,9 +667,10 @@ const entries: Array<[string, unknown]> = [
       entries.push(["manual_discount_reason", manualIn ? manualIn.reason : null]);
       entries.push(["manual_discount_value", manualIn ? manualIn.value : null]);
     }
-    if (direct && !deferPayment && hasClosedAt) entries.push(["closed_at", stampAt]);
-    if (direct && !deferPayment && hasDirectCol) entries.push(["is_direct", true]);
-    if (hasPayStatus) entries.push(["payment_status", deferPayment === true ? "pending" : (payment === "fiado" ? "pending" : "paid")]);
+    if (direct && !deferPayment && !payAtPickup && hasClosedAt) entries.push(["closed_at", stampAt]);
+    if (direct && !deferPayment && !payAtPickup && hasDirectCol) entries.push(["is_direct", true]);
+    if (hasPayStatus) entries.push(["payment_status", (deferPayment === true || payAtPickup) ? "pending" : (payment === "fiado" ? "pending" : "paid")]);
+    if (payAtPickup && hasPayPickupCol) entries.push(["pay_at_pickup", true]);
     if (caps.ordersClientKey) entries.push(["client_key", clientKey]);
     if (caps.ordersOccurredAt) entries.push(["occurred_at", occurredAtFinal]);
     // La venta del ajuste se ubica en el día del cierre (Historial/Analytics
@@ -640,7 +687,7 @@ const entries: Array<[string, unknown]> = [
       entries.push(["giftcard_discount", giftcardApplied]);
     }
     if (hasCashAmountCol) entries.push(["cash_amount", cashAmountFinal]);
-    if (hasBankAccountCol && payment === "transferencia") entries.push(["bank_account_id", bankAccountId || null]);
+    if (hasBankAccountCol && !payAtPickup && payment === "transferencia") entries.push(["bank_account_id", bankAccountId || null]);
 
     const cols = entries.map(([c]) => c);
     const vals = entries.map(([, v]) => v);
@@ -698,9 +745,9 @@ const entries: Array<[string, unknown]> = [
     }
 
     // Emisión automática de giftcards vendidas (F2): al cobrar en el acto
-    // (fiado queda pendiente → se emiten al cubrirse o a mano desde el
-    // detalle). Idempotente por (pedido, producto, unidad); preview nunca.
-    if (order?.id && !previewOrder && payment !== "fiado") {
+    // (fiado y cobrar-al-retirar quedan pendientes → se emiten al cubrirse o
+    // a mano desde el detalle). Idempotente por (pedido, producto, unidad); preview nunca.
+    if (order?.id && !previewOrder && payment !== "fiado" && !payAtPickup) {
       const { issueGiftcardsForOrder } = await import("@/lib/giftcards");
       // Sin try/catch-and-continue: un fallo acá se re-lanza para rollback
       // limpio de la venta (un catch que sigue usando la tx la envenena:
@@ -768,7 +815,7 @@ const entries: Array<[string, unknown]> = [
   // cobro. Emitir acá —y no desde el navegador— evita que una venta cobrada
   // quede sin comprobante si se cierra la pestaña. Best-effort: ARCA nunca
   // debe hacer fallar una venta ya registrada.
-  if (order?.id && fiscal && deferPayment !== true) {
+  if (order?.id && fiscal && deferPayment !== true && !payAtPickup) {
     try {
       const { emitFiscalForOrder } = await import("@/lib/arca/emit-for-order");
       fiscalResult = await emitFiscalForOrder({

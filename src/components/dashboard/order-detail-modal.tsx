@@ -31,6 +31,7 @@ import { formatDeliveryWindow } from "@/lib/delivery-schedule";
 import { CourierAssignBox } from "@/components/dashboard/courier-assign-box";
 import { ShipmentBox } from "@/components/dashboard/shipment-box";
 import { FiscalBillButton } from "@/components/dashboard/fiscal-bill-button";
+import { OrderChargeModal } from "@/components/dashboard/order-charge-modal";
 import { orderLineTotal, derivedUnitPrice } from "@/lib/order-line";
 import type { Order, OrderStatus, OrderItem, Product as DBProduct } from "@/types/database";
 
@@ -128,6 +129,8 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
   const [refundBoxId, setRefundBoxId] = useState<string | null>(null);
   const [refundBankAccounts, setRefundBankAccounts] = useState<any[]>([]);
   const [refundBankAccountId, setRefundBankAccountId] = useState<string | null>(null);
+  // Cobrar al retirar (Mostrador): modal de cobro al entregar.
+  const [showCharge, setShowCharge] = useState(false);
   // "📲 Enviar pedido pesado por WhatsApp" (todos los métodos).
   const [weighedBusy, setWeighedBusy] = useState(false);
   const [weighedMsg, setWeighedMsg] = useState("");
@@ -494,6 +497,13 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
     order.payment_method === "transferencia" &&
     order.channel === "app" &&
     order.payment_status === "pending";
+
+  // Cobrar al retirar (Mostrador retiro): armado sin cobrar; se cobra al
+  // entregar con el modal de cobro (el server frena la entrega sin cobro).
+  const isPayAtPickupPending =
+    order.pay_at_pickup === true &&
+    order.payment_status === "pending" &&
+    !isTerminal;
 
   const transferInstructions = isTransferAppPending
     ? buildTransferInstructionsMessage({
@@ -1184,6 +1194,26 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
             </div>
           )}
 
+          {/* Cobrar al retirar: armado sin cobrar, se cobra al entregar */}
+          {isPayAtPickupPending && !editing && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 space-y-2">
+              <p className="text-xs font-bold text-amber-800">
+                ⏳ Cobrar al retirar: ${Number(order.total).toLocaleString("es-AR")}
+              </p>
+              <p className="text-[11px] text-amber-700">
+                El pedido se prepara igual; la plata se cobra cuando el cliente retire. Todavía no entró a la Caja.
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                className="w-full bg-green-600 hover:bg-green-700 text-white"
+                onClick={() => setShowCharge(true)}
+              >
+                💰 Cobrar y entregar
+              </Button>
+            </div>
+          )}
+
           {/* Progress steps */}
           {!isCancelled && !editing && (
             <div className="space-y-2">
@@ -1781,6 +1811,13 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
                   >
                     {apBusy === "remainder" ? "Guardando…" : `✅ Marcar saldo cobrado ($${ap.remainder.toLocaleString("es-AR")})`}
                   </Button>
+                ) : isPayAtPickupPending && nextStatus === "completed" ? (
+                  <Button
+                    className="w-full"
+                    onClick={() => setShowCharge(true)}
+                  >
+                    💰 Cobrar y entregar ${Number(order.total).toLocaleString("es-AR")}
+                  </Button>
                 ) : (weightBlocksNext || weightUnpaidBlocksNext) ? (
                   <div
                     className="w-full h-10 rounded-xl font-bold text-sm border border-border text-muted-foreground bg-muted/50 flex items-center justify-center gap-2 cursor-not-allowed opacity-70"
@@ -1856,6 +1893,7 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
                   mostrador y desde "Enviado" el botón de arriba ya llega a
                   Entregado, así que acá no habría nada que saltar. */}
               {jumpToDoneAvailable(order, isRetail) &&
+                !isPayAtPickupPending &&
                 !isBlockedByPayment &&
                 !weightBlocksNext &&
                 !weightUnpaidBlocksNext &&
@@ -2067,6 +2105,23 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
         }}
         title="¿A qué cuenta va la transferencia?"
         hint="La cuenta elegida queda registrada en el pedido y en los informes."
+      />
+    )}
+    {showCharge && (
+      <OrderChargeModal
+        orderId={order.id}
+        total={Number(order.total) || 0}
+        customerName={order.customer_name}
+        pickupNumber={order.pickup_number ?? null}
+        bankAccounts={bankAccounts}
+        onClose={() => setShowCharge(false)}
+        onCharged={() => {
+          setShowCharge(false);
+          // El server ya entregó el pedido: onAction recarga la lista (su
+          // PATCH de completed dedup contra el mismo estado).
+          onAction(order, "completed");
+          onClose();
+        }}
       />
     )}
     </div>

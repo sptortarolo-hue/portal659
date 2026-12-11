@@ -285,6 +285,9 @@ export async function POST(request: Request) {
 
   // Columnas de descuento manual (tolerante a migración sin aplicar).
   const hasManualCol = await hasColumn(POOL_QUERIER, "orders", "manual_discount");
+  // Snapshot de excluidos del manual (migrate-product-manual-excluded.sql):
+  // sin la columna no se persiste y el ticket sale sin la línea de exclusión.
+  const hasManualExcludedCol = await hasColumn(POOL_QUERIER, "orders", "manual_discount_excluded");
   // Columna "con cuánto abona" (migrate-order-cash-amount.sql, tolerante a
   // migración sin aplicar): sin la columna el mostrador funciona igual, solo
   // no queda registrado el vuelto en el pedido/ticket.
@@ -472,8 +475,12 @@ export async function POST(request: Request) {
     let volumeApplied: ResolvedPricing["volumeApplied"] = [];
     let promoDiscount = 0;
     let manualDiscountAmount = 0;
-    // Descuento manual: % o $ sobre el neto de mercadería (subtotal con
-    // volumen + manuales, sin envío). Capado a la base; el total nunca es < 0.
+    // Snapshot de productos excluidos de la base (ticket/detalle): solo si
+    // hubo descuento manual efectivo; lo calcula pricing desde la DB.
+    let manualExcludedSnapshot: { productId: string; name: string; amount: number }[] = [];
+    // Descuento manual: % o $ sobre la base ELEGIBLE (neto post-volumen de las
+    // líneas no excluidas + manuales "Varios", sin envío). Capado a la base;
+    // el total nunca es < 0.
     const manualAmountFor = (base: number): number => {
       if (!manualIn) return 0;
       const b = Math.max(0, round2(base));
@@ -512,7 +519,8 @@ export async function POST(request: Request) {
             ).cashDiscount
           : 0;
       finalItems = [...pricing.items, ...(passthrough as unknown as OrderItem[])];
-      manualDiscountAmount = manualAmountFor(pricing.subtotal - pricing.volumeDiscount + manualTotal);
+      manualDiscountAmount = manualAmountFor(pricing.manualEligibleSubtotal + manualTotal);
+      if (manualDiscountAmount > 0) manualExcludedSnapshot = pricing.manualExcludedLines;
       finalTotal = Math.max(0, round2(pricing.total + manualTotal - cashManual - manualDiscountAmount));
       cashDiscount = round2(pricing.cashDiscount + cashManual);
       cashPct = pricing.cashPct;
@@ -667,6 +675,7 @@ const entries: Array<[string, unknown]> = [
       entries.push(["manual_discount_reason", manualIn ? manualIn.reason : null]);
       entries.push(["manual_discount_value", manualIn ? manualIn.value : null]);
     }
+    if (hasManualExcludedCol) entries.push(["manual_discount_excluded", JSON.stringify(manualExcludedSnapshot)]);
     if (direct && !deferPayment && !payAtPickup && hasClosedAt) entries.push(["closed_at", stampAt]);
     if (direct && !deferPayment && !payAtPickup && hasDirectCol) entries.push(["is_direct", true]);
     if (hasPayStatus) entries.push(["payment_status", (deferPayment === true || payAtPickup) ? "pending" : (payment === "fiado" ? "pending" : "paid")]);

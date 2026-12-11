@@ -54,6 +54,9 @@ type ProductRow = {
   promo_price: number | null;
   available: boolean;
   cash_discount_excluded: boolean | null;
+  /** Excluido permanente de la base del descuento manual del mostrador
+   *  (migrate-product-manual-excluded.sql). Opcional: sin columna = elegible. */
+  manual_discount_excluded?: boolean | null;
   /** Si se vende en packs (ej: 6), el precio es del paquete. NULL = por unidad.
    *  Opcional: tolera `migrate-pack-size.sql` sin aplicar. */
   pack_size?: number | null;
@@ -121,6 +124,15 @@ export type ResolvedPricing = {
    *  Antes la promo se cocinaba en `items[].price` y no era visible en
    *  ningún total: se persiste en `orders.promo_discount`. */
   promoDiscount: number;
+  /** Base elegible del descuento manual del mostrador: suma del neto
+   *  post-volumen de las líneas NO excluidas (`manual_discount_excluded`).
+   *  El mostrador calcula el manual ($ y %) sobre esta base, nunca sobre el
+   *  subtotal completo. Online no se usa (no hay manual en el checkout). */
+  manualEligibleSubtotal: number;
+  /** Líneas excluidas de la base anterior, agrupadas por producto (para el
+   *  snapshot `orders.manual_discount_excluded` / ticket). `amount` = base
+   *  neta post-volumen que quedó fuera. */
+  manualExcludedLines: { productId: string; name: string; amount: number }[];
   /** Grupos de volumen aplicados (para el mensaje de WhatsApp/ticket). */
   volumeApplied: { groupName: string; label: string; qty: number }[];
 };
@@ -219,6 +231,9 @@ export async function resolveOrderPricing(opts: {
     // Tolerancia a migraciones sin aplicar: `pack_size` y `unit` se consultan
     // sólo si existen. Sin la columna, el producto se comporta como unidad.
     const hasPackSize = await hasColumn(tx, "products", "pack_size");
+    // Exclusión del descuento manual (migrate-product-manual-excluded.sql):
+    // sin la columna, todo es elegible (comportamiento histórico).
+    const hasManualExcluded = await hasColumn(tx, "products", "manual_discount_excluded");
     const hasUnit = await hasColumn(tx, "products", "unit");
     // IVA por producto (migrate-product-iva.sql): sin la columna no hay
     // snapshot y el ticket sale sin discriminar, como siempre.
@@ -228,6 +243,7 @@ export async function resolveOrderPricing(opts: {
       "id", "name", "price", "promo_price", "available", "cash_discount_excluded",
       ...(hasIvaRate ? ["iva_rate"] : []),
       ...(hasPackSize ? ["pack_size"] : []),
+      ...(hasManualExcluded ? ["manual_discount_excluded"] : []),
       ...(hasUnit ? ["unit"] : []),
       ...(hasPackagePrice ? ["package_price"] : []),
       ...(hasCostLast ? ["cost_last"] : []),
@@ -400,6 +416,8 @@ export async function resolveOrderPricing(opts: {
     qtySafe: number;
     labels: string[];
     hasPromo: boolean;
+    /** Excluido permanente del descuento manual del mostrador (producto). */
+    manualExcluded: boolean;
     /** Tamaño del pack (1 = por unidad). */
     pack: number;
   };
@@ -642,6 +660,7 @@ export async function resolveOrderPricing(opts: {
       qtySafe,
       labels,
       hasPromo,
+      manualExcluded: product.manual_discount_excluded === true,
       pack,
     });
 
@@ -809,6 +828,24 @@ export async function resolveOrderPricing(opts: {
       }
   }
 
+  // Base del descuento manual del mostrador: neto post-volumen de las líneas
+  // NO excluidas (flag permanente por producto). Las excluidas se agrupan por
+  // producto para el snapshot del pedido/ticket (trazabilidad). Sin volumen
+  // el neto de la línea es su bruto, igual que el espejo del mostrador.
+  let manualEligibleSubtotal = 0;
+  const manualExcludedByProduct = new Map<string, { productId: string; name: string; amount: number }>();
+  staged.forEach((s, i) => {
+    const lineNet = volumeNetLine.get(i) ?? s.lineGross;
+    if (s.manualExcluded) {
+      const prev = manualExcludedByProduct.get(s.product.id);
+      if (prev) prev.amount = round2(prev.amount + lineNet);
+      else manualExcludedByProduct.set(s.product.id, { productId: s.product.id, name: s.product.name, amount: round2(lineNet) });
+    } else {
+      manualEligibleSubtotal = round2(manualEligibleSubtotal + lineNet);
+    }
+  });
+  const manualExcludedLines = [...manualExcludedByProduct.values()];
+
   // Descuento en efectivo: % sobre la NETO DE LA LÍNEA elegible (pack-native,
   // sin redondeo por unidad). En líneas con volumen + combine_cash corre sobre
   // el neto del grupo; con volumen sin combine queda excluido.
@@ -860,6 +897,8 @@ export async function resolveOrderPricing(opts: {
     cashPct: cashActive ? cashPct : 0,
     volumeDiscount,
     promoDiscount: round2(promoDiscount),
+    manualEligibleSubtotal,
+    manualExcludedLines,
     volumeApplied,
   };
 }

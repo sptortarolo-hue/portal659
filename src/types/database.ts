@@ -431,6 +431,8 @@ export type Product = {
   has_variants?: boolean;
   /** true = la promo de este producto NO recibe el descuento en efectivo. */
   cash_discount_excluded?: boolean;
+  /** Excluido permanente de la base del descuento manual del mostrador. */
+  manual_discount_excluded?: boolean;
   /** Alícuota de IVA incluida en el precio de venta (21 | 10.5 | 0 exento);
    *  solo discrimina en el ticket. undefined = migración sin aplicar. */
   iva_rate?: number | null;

@@ -182,6 +182,18 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
   const refundedTotal = refundsList.reduce((s, r) => s + (Number(r.amount) || 0), 0);
   const refundRemaining = Math.max(0, Math.round(((Number(order.total) || 0) - refundedTotal) * 100) / 100);
   const canRefund = refundablePaid && order.status !== "cancelled" && (order as any)?.is_preview !== true && refundRemaining > 0;
+  // Snapshot de productos excluidos de la base del descuento manual (ticket).
+  const manualExcludedList: { name: string; amount?: number }[] = (() => {
+    const raw: any = (order as any)?.manual_discount_excluded;
+    let arr: any = Array.isArray(raw) ? raw : null;
+    if (!arr && typeof raw === "string" && raw.trim()) {
+      try { arr = JSON.parse(raw); } catch { arr = null; }
+    }
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .map((x: any) => ({ name: String(typeof x === "string" ? x : x?.name || "").trim(), amount: Number(x?.amount) || undefined }))
+      .filter((x: any) => x.name);
+  })();
   useEffect(() => {
     if (!refundablePaid) {
       setRefundsList([]);
@@ -1505,9 +1517,16 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
                 </div>
               )}
               {Number((order as any)?.manual_discount) > 0 && (
-                <div className="flex items-center justify-between text-xs text-muted-foreground">
-                  <span>🏷️ Manual</span>
-                  <span>−${Number((order as any).manual_discount).toLocaleString("es-AR")}</span>
+                <div>
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>🏷️ Manual</span>
+                    <span>−${Number((order as any).manual_discount).toLocaleString("es-AR")}</span>
+                  </div>
+                  {manualExcludedList.length > 0 && (
+                    <div className="text-right text-[11px] text-muted-foreground">
+                      Sin descuento: {manualExcludedList.map((x) => x.amount != null ? `${x.name} ($${Number(x.amount).toLocaleString("es-AR")})` : x.name).join(", ")}
+                    </div>
+                  )}
                 </div>
               )}
               {refundsList.length > 0 && (

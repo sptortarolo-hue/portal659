@@ -278,6 +278,7 @@ export async function POST(request: Request) {
       { col: "size_guide", val: shareDesc ? source.size_guide : null },
       { col: "online_available", val: source.online_available },
       { col: "iva_rate", val: source.iva_rate },
+      { col: "manual_discount_excluded", val: source.manual_discount_excluded === true },
     ];
     for (const { col, val } of optionalCols) {
       const hasCol = await queryOne<{ exists: boolean }>(
@@ -297,7 +298,7 @@ export async function POST(request: Request) {
       if (col === "parent_id") return `$${14 + i}::uuid`;
       if (col === "presentation_qty" || col === "cost_last" || col === "cost_avg" || col === "weight_step_kg" || col === "weight_min_kg" || col === "package_price" || col === "iva_rate") return `$${14 + i}::numeric`;
       if (col === "stock_low_threshold") return `$${14 + i}::int`;
-      if (col === "stock_control" || col === "requires_prep" || col === "has_variants" || col === "cash_discount_excluded" || col === "count_pack" || col === "online_available") return `$${14 + i}::boolean`;
+      if (col === "stock_control" || col === "requires_prep" || col === "has_variants" || col === "cash_discount_excluded" || col === "manual_discount_excluded" || col === "count_pack" || col === "online_available") return `$${14 + i}::boolean`;
       return `$${14 + i}`;
     }).join(", ");
 

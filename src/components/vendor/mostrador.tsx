@@ -99,6 +99,7 @@ type Product = {
   category?: string | null;
   requires_prep?: boolean;
   cash_discount_excluded?: boolean | null;
+  manual_discount_excluded?: boolean | null;
   /** Alícuota de IVA incluida en el precio (21 | 10.5 | 0). */
   iva_rate?: number | null;
   /** Venta en packs (ej: 6). El precio es del paquete; la unidad se deriva. */
@@ -156,6 +157,9 @@ type LineItem = {
   /** Promo vigente + exclusión: reglas del descuento en efectivo. */
   hasPromo: boolean;
   cashExcluded: boolean;
+  /** Excluido permanente de la base del descuento manual ($ y %).
+   *  Opcional: borradores viejos sin el campo se tratan como elegibles. */
+  manualExcluded?: boolean;
   /** Pack (stepper de a N). */
   packSize?: number;
   /** Unidad de venta ("kg" = fraccionado por peso, sin stock). */
@@ -827,7 +831,23 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   // Descuento manual en vivo (espejo; el servidor recalcula y manda): se
   // acumulan las entradas aplicadas (F3 + Enter) y el borrador en curso,
   // cada una sobre lo que deja la anterior. No aplica al fiado.
-  const discountBase = Math.max(0, netSubtotal);
+  // Base ELEGIBLE: neto post-volumen de las líneas no excluidas del manual
+  // (flag permanente por producto; las líneas "Varios" siempre elegibles).
+  // El % corre sobre esta base y el monto $ se topa a ella — igual que el
+  // servidor (pricing.manualEligibleSubtotal + manuales passthrough).
+  const manualExcludedLines = (() => {
+    const byProduct = new Map<string, { productId: string; name: string; amount: number }>();
+    items.forEach((it, idx) => {
+      if (it.manualExcluded !== true) return;
+      const lineNet = Math.round((vol.lines[idx]?.netTotal ?? it.price * it.qty) * 100) / 100;
+      const prev = byProduct.get(it.product_id);
+      if (prev) prev.amount = Math.round((prev.amount + lineNet) * 100) / 100;
+      else byProduct.set(it.product_id, { productId: it.product_id, name: it.name, amount: lineNet });
+    });
+    return [...byProduct.values()];
+  })();
+  const manualExcludedBase = Math.round(manualExcludedLines.reduce((s, x) => s + x.amount, 0) * 100) / 100;
+  const discountBase = Math.max(0, Math.round((netSubtotal - manualExcludedBase) * 100) / 100);
   const discountValNum = Number(discountValue) || 0;
   const discountStack: { id: string; kind: "amount" | "percent"; value: number; reason: string }[] = [
     ...discountEntries,
@@ -1038,6 +1058,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
               available: p.available,
               requires_prep: p.requires_prep,
               cash_discount_excluded: p.cash_discount_excluded,
+              manual_discount_excluded: p.manual_discount_excluded,
               iva_rate: p.iva_rate ?? null,
               pack_size: p.pack_size ?? null,
               has_variants: p.has_variants,
@@ -1176,6 +1197,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         modifiers: [],
         hasPromo: p.promo_price != null,
         cashExcluded: p.cash_discount_excluded === true,
+        manualExcluded: p.manual_discount_excluded === true,
         iva_rate: parseIvaRate(p.iva_rate) ?? undefined,
         unit: "kg",
         label: true,
@@ -1718,6 +1740,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
         requires_prep: p.requires_prep !== false, modifiers,
         hasPromo: v ? v.promo != null : p.promo_price != null,
         cashExcluded: p.cash_discount_excluded === true,
+        manualExcluded: p.manual_discount_excluded === true,
         iva_rate: parseIvaRate(p.iva_rate) ?? undefined,
         packSize: packOf(p),
         unit: (p as any).unit === "kg" ? "kg" : undefined,
@@ -1882,7 +1905,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     setItems((prev) => [...prev, {
       product_id: `manual:${name}`, name, price, qty: 1,
       requires_prep: false, modifiers: undefined,
-      hasPromo: false, cashExcluded: false, manual: true,
+      hasPromo: false, cashExcluded: false, manualExcluded: false, manual: true,
       _sig: sig,
     }]);
     setSelectedKey(lineKey(`manual:${name}`, undefined, undefined, sig));
@@ -2740,6 +2763,12 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             d.doc !== "COMANDA" && payment === "mixto" && splitToSend
               ? splitToSend
               : undefined,
+          // Descuento manual (hoy no viajaba: el total ya venía neto pero sin
+          // la línea) + excluidos de la base para la trazabilidad del ticket.
+          manualDiscount:
+            manualDiscountAmount > 0 && payment !== "fiado" ? manualDiscountAmount : undefined,
+          manualDiscountExcluded:
+            manualExcludedLines.length > 0 && manualDiscountAmount > 0 ? manualExcludedLines : undefined,
           createdAt: Date.now(),
         }).catch(() => ({ printed: false as const }));
         if (r.printed) {
@@ -3786,6 +3815,11 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             ))}
           </div>
         )}
+        {manualExcludedLines.length > 0 && (
+          <p className="text-[11px] text-muted-foreground mt-1">
+            Excluido del descuento manual: {manualExcludedLines.map((x) => x.name).join(", ")} (−${manualExcludedBase.toLocaleString("es-AR")} fuera de la base)
+          </p>
+        )}
         {payment === "fiado" && discountValNum > 0 && (
           <p className="text-[11px] text-amber-700">📓 El descuento manual no aplica al fiado.</p>
         )}
@@ -4292,6 +4326,11 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                         maxLength={120}
                         className="w-full h-9 px-3 text-xs rounded-lg border border-input bg-background"
                       />
+                      {manualExcludedLines.length > 0 && (
+                        <p className="text-[11px] text-muted-foreground">
+                          Excluido del descuento manual: {manualExcludedLines.map((x) => x.name).join(", ")} (−${manualExcludedBase.toLocaleString("es-AR")} fuera de la base)
+                        </p>
+                      )}
                       {payment === "fiado" && discountValNum > 0 && (
                         <p className="text-[11px] text-amber-700">📓 El descuento manual no aplica al fiado.</p>
                       )}

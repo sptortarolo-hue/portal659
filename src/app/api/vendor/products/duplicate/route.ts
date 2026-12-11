@@ -177,6 +177,7 @@ export async function POST(request: Request) {
     { col: "size_guide", val: shareDesc ? source.size_guide : null },
     { col: "online_available", val: source.online_available },
     { col: "iva_rate", val: source.iva_rate },
+    { col: "manual_discount_excluded", val: source.manual_discount_excluded === true },
   ];
   for (const { col, val } of optionalCols) {
     const hasCol = await queryOne<{ exists: boolean }>(

@@ -334,6 +334,9 @@ type OfferFormProps = {
   setOffRequiresPrep?: (v: boolean) => void;
   offCashExcluded?: boolean;
   setOffCashExcluded?: (v: boolean) => void;
+  /** Excluido permanente de la base del descuento manual del mostrador ($ y %). */
+  offManualExcluded?: boolean;
+  setOffManualExcluded?: (v: boolean) => void;
   /** Alícuota de IVA incluida en el precio de venta (21 | 10.5 | 0). */
   offIvaRate?: number;
   setOffIvaRate?: (v: number) => void;
@@ -467,6 +470,7 @@ export function OfferForm({
   showPrep = false,
   offRequiresPrep = true, setOffRequiresPrep,
   offCashExcluded = false, setOffCashExcluded,
+  offManualExcluded = false, setOffManualExcluded,
   offIvaRate = 21, setOffIvaRate,
   offPackSize = "", setOffPackSize,
   showUnit = false,
@@ -724,6 +728,20 @@ export function OfferForm({
             <Switch
               checked={!offCashExcluded}
               onCheckedChange={(v) => setOffCashExcluded(!v)}
+            />
+          </div>
+        )}
+        {setOffManualExcluded && (
+          <div className="flex items-center justify-between">
+            <div>
+              <Label>Recibe descuento manual en el Mostrador</Label>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Si lo apagás, este producto queda fuera de la base del descuento manual ($ y %) del mostrador
+              </p>
+            </div>
+            <Switch
+              checked={!offManualExcluded}
+              onCheckedChange={(v) => setOffManualExcluded(!v)}
             />
           </div>
         )}

@@ -447,6 +447,39 @@ function separatorFor(width: number): string {
   return width >= 48 ? "========================================" : "==============================";
 }
 
+/** Nombres excluidos de la base del descuento manual (snapshot del pedido):
+ *  `orders.manual_discount_excluded` jsonb [{product_id, name, amount}].
+ *  Parseo defensivo (array ya parseado por pg o string JSON). */
+function manualExcludedNames(order: Order): string[] {
+  const raw: any = (order as any)?.manual_discount_excluded;
+  let arr: any = null;
+  if (Array.isArray(raw)) arr = raw;
+  else if (typeof raw === "string" && raw.trim()) {
+    try { arr = JSON.parse(raw); } catch { arr = null; }
+  }
+  if (!Array.isArray(arr)) return [];
+  const names: string[] = [];
+  for (const x of arr) {
+    const n = typeof x === "string" ? x : x?.name;
+    if (typeof n === "string" && n.trim()) names.push(n.trim());
+  }
+  return names;
+}
+
+/** Wrap por palabras a `width` columnas (para la línea de exclusión en 58mm). */
+function wrapPlain(text: string, width: number): string[] {
+  const words = String(text).split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let cur = "";
+  for (const w of words) {
+    if (!cur) { cur = w; continue; }
+    if (cur.length + 1 + w.length <= width) cur += ` ${w}`;
+    else { lines.push(cur); cur = w; }
+  }
+  if (cur) lines.push(cur);
+  return lines.length ? lines : [String(text)];
+}
+
 function composeFooter(printer: any, width: number): void {
   const separator = separatorFor(width);
   printer.alignCenter();
@@ -532,7 +565,11 @@ async function composeComanda(printer: any, vendor: PrinterVendor, order: Order)
   const ticketManual = Number((order as any)?.manual_discount) || 0;
   if (ticketManual > 0) {
     const ticketManualReason = String((order as any)?.manual_discount_reason || "").trim();
-    printer.println(`Desc. manual${ticketManualReason ? ` (${ticketManualReason})` : ""}: -$${ticketManual.toLocaleString("es-AR")}`);
+    printer.println(`Descuento${ticketManualReason ? ` (${ticketManualReason})` : ""}: -$${ticketManual.toLocaleString("es-AR")}`);
+    const ticketExcluded = manualExcludedNames(order);
+    if (ticketExcluded.length > 0) {
+      for (const line of wrapPlain(`Sin descuento: ${ticketExcluded.join(", ")}`, width)) printer.println(line);
+    }
   }
   const ticketShip = deliveryFeeLine(order);
   if (ticketShip) {
@@ -874,7 +911,11 @@ async function composeReceipt(
     const receiptManual = hasItemOverride ? 0 : Number((order as any)?.manual_discount) || 0;
     if (receiptManual > 0) {
       const receiptManualReason = String((order as any)?.manual_discount_reason || "").trim();
-      printer.println(`Desc. manual${receiptManualReason ? ` (${receiptManualReason})` : ""}: -$${receiptManual.toLocaleString("es-AR")}`);
+      printer.println(`Descuento${receiptManualReason ? ` (${receiptManualReason})` : ""}: -$${receiptManual.toLocaleString("es-AR")}`);
+      const receiptExcluded = manualExcludedNames(order);
+      if (receiptExcluded.length > 0) {
+        for (const line of wrapPlain(`Sin descuento: ${receiptExcluded.join(", ")}`, width)) printer.println(line);
+      }
     }
     const receiptShip = hasItemOverride ? null : deliveryFeeLine(order);
     if (receiptShip) {
@@ -1150,7 +1191,7 @@ async function composePrecuenta(
     printer.println(`Desc. volumen: -$${volume.amount.toLocaleString("es-AR")}`);
   }
   if (manual && manual.amount > 0) {
-    printer.println(`Desc. manual: -$${manual.amount.toLocaleString("es-AR")}`);
+    printer.println(`Descuento: -$${manual.amount.toLocaleString("es-AR")}`);
   }
   printer.bold(true);
   printer.setTextSize(1, 1);

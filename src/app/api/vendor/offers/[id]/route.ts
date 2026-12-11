@@ -37,7 +37,7 @@ export async function PATCH(
     "name", "description", "price", "category", "image_url",
     "available", "featured_today", "stock", "promo_price",
     "stock_low_threshold", "currency", "neighborhood", "type", "unit",
-    "has_variants", "stock_control", "requires_prep", "cash_discount_excluded",
+    "has_variants", "stock_control", "requires_prep", "cash_discount_excluded", "manual_discount_excluded",
     "pack_size", "size_guide", "promo_only", "sku", "supplier_id", "expires_at",
     "online_available", "scale_plu", "margin_list_id",
     "count_pack", "package_price",
@@ -396,6 +396,18 @@ export async function PATCH(
   }
   if ("cash_discount_excluded" in safeUpdate) {
     safeUpdate.cash_discount_excluded = safeUpdate.cash_discount_excluded === true;
+  }
+  // Exclusión del descuento manual del mostrador: tolerante a migración sin
+  // aplicar (sin la columna se ignora en silencio, el producto queda elegible).
+  if ("manual_discount_excluded" in safeUpdate) {
+    const hasManualExcluded = await queryOne<{ exists: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'products' AND column_name = 'manual_discount_excluded') AS exists`
+    ).catch(() => ({ exists: false }));
+    if (hasManualExcluded?.exists === true) {
+      safeUpdate.manual_discount_excluded = safeUpdate.manual_discount_excluded === true;
+    } else {
+      delete safeUpdate.manual_discount_excluded;
+    }
   }
   // IVA discriminable (migrate-product-iva.sql): 21 | 10.5 | 0, incluida en
   // el precio. Tolerante a migración sin aplicar: el 21% (default) se

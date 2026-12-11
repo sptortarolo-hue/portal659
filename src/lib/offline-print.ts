@@ -49,8 +49,10 @@ export type ContingencyDoc = {
   payments?: { method: string; amount: number; tendered?: number | null }[];
   /** Descuento por pack aplicado (precuenta de mesa). */
   volumeDiscount?: number | null;
-  /** Descuento manual aplicado (precuenta de mesa). */
+  /** Descuento manual aplicado (precuenta de mesa / ticket de mostrador). */
   manualDiscount?: number | null;
+  /** Productos excluidos de la base del descuento manual (trazabilidad). */
+  manualDiscountExcluded?: { productId?: string; name: string; amount?: number }[] | null;
   createdAt?: number;
   /** 48 = 80mm, 32 = 58mm. */
   width?: 48 | 32;
@@ -236,7 +238,13 @@ export function buildContingencyBytes(doc: ContingencyDoc): Uint8Array {
     p.text(`Desc. volumen: -${money(doc.volumeDiscount as number)}`);
   }
   if ((doc.manualDiscount ?? 0) > 0) {
-    p.text(`Desc. manual: -${money(doc.manualDiscount as number)}`);
+    p.text(`Descuento: -${money(doc.manualDiscount as number)}`);
+    const exclNames = (doc.manualDiscountExcluded || [])
+      .map((x) => String(x?.name || "").trim())
+      .filter(Boolean);
+    if (exclNames.length > 0) {
+      for (const line of wrap(`Sin descuento: ${exclNames.join(", ")}`, width)) p.text(line);
+    }
   }
   p.text(`TOTAL: ${money(doc.total)}`);
   p.doubleSize(false).bold(false);

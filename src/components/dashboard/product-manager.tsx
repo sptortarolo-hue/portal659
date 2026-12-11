@@ -59,6 +59,7 @@ type OfferRow = {
   promo_price: number | null;
   requires_prep?: boolean;
   cash_discount_excluded?: boolean;
+  manual_discount_excluded?: boolean;
   /** Alícuota de IVA incluida en el precio (21 | 10.5 | 0). */
   iva_rate?: number | null;
   has_variants?: boolean;
@@ -217,6 +218,7 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
   // aunque el switch no se muestre (así no entran al flow de cocina del POS).
   const [offRequiresPrep, setOffRequiresPrep] = useState(showPrep);
   const [offCashExcluded, setOffCashExcluded] = useState(false);
+  const [offManualExcluded, setOffManualExcluded] = useState(false);
   const [offIvaRate, setOffIvaRate] = useState(21);
   const [offSku, setOffSku] = useState("");
   // Proveedor habitual y vencimiento (inventario).
@@ -300,6 +302,7 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
     setOffStockLowThreshold(5);
     setOffRequiresPrep(showPrep);
     setOffCashExcluded(false);
+    setOffManualExcluded(false);
     setOffIvaRate(21);
     setOffSku("");
     setOffSupplierId("");
@@ -334,6 +337,7 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
     // Sin switch visible (retail): al guardar queda en false, nunca cocina.
     setOffRequiresPrep(showPrep ? offer.requires_prep !== false : false);
     setOffCashExcluded(!!offer.cash_discount_excluded);
+    setOffManualExcluded(!!offer.manual_discount_excluded);
     setOffIvaRate(normalizeIvaRate(offer.iva_rate));
     setOffSku((offer as { sku?: string | null }).sku ?? "");
     setOffSupplierId(offer.supplier_id ? String(offer.supplier_id) : "");
@@ -367,7 +371,7 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
     editingId: string | null; offName: string; offDesc: string; offPrice: string;
     offCategory: string; offPreview: string | null; offStock: number;
     offStockControl: boolean; offPromoPrice: string; offCost: string;
-    offStockLowThreshold: number; offRequiresPrep: boolean; offCashExcluded: boolean; offIvaRate: number;
+    offStockLowThreshold: number; offRequiresPrep: boolean; offCashExcluded: boolean; offManualExcluded: boolean; offIvaRate: number;
     offHasVariants: boolean; offSizeGuide: string; offSku: string;
     offSupplierId: string; offExpiresAt: string; offPackSize: string; variantRows: VariantRow[];
     hadFile: boolean;
@@ -378,14 +382,14 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
   const productDraft = useFormDraft<ProductDraft>({
     vendorId,
     key: "product-manager",
-    watch: [showForm, editingId, offName, offDesc, offPrice, offCategory, offPreview, offStock, offStockControl, offPromoPrice, offCost, offStockLowThreshold, offRequiresPrep, offCashExcluded, offIvaRate, offHasVariants, offSizeGuide, offSku, offSupplierId, offExpiresAt, offPackSize, variantRows],
+    watch: [showForm, editingId, offName, offDesc, offPrice, offCategory, offPreview, offStock, offStockControl, offPromoPrice, offCost, offStockLowThreshold, offRequiresPrep, offCashExcluded, offManualExcluded, offIvaRate, offHasVariants, offSizeGuide, offSku, offSupplierId, offExpiresAt, offPackSize, variantRows],
     snapshot: () => {
       if (!showForm) return null;
       if (!editingId && !offName.trim() && !offPrice && !offDesc.trim()) return null;
       return {
         editingId, offName, offDesc, offPrice, offCategory, offPreview, offStock,
         offStockControl, offPromoPrice, offCost, offStockLowThreshold, offRequiresPrep,
-        offCashExcluded, offIvaRate, offHasVariants, offSizeGuide, offSku, offSupplierId, offExpiresAt, offPackSize, variantRows,
+        offCashExcluded, offManualExcluded, offIvaRate, offHasVariants, offSizeGuide, offSku, offSupplierId, offExpiresAt, offPackSize, variantRows,
         hadFile: offFile != null,
       };
     },
@@ -405,6 +409,7 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
       setOffStockLowThreshold(typeof d.offStockLowThreshold === "number" ? d.offStockLowThreshold : 5);
       setOffRequiresPrep(showPrep ? d.offRequiresPrep !== false : false);
       setOffCashExcluded(d.offCashExcluded === true);
+      setOffManualExcluded(d.offManualExcluded === true);
       setOffIvaRate(normalizeIvaRate((d as { offIvaRate?: unknown }).offIvaRate));
       setOffHasVariants(d.offHasVariants === true);
       setOffSizeGuide(d.offSizeGuide || "");
@@ -593,6 +598,7 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
           stock_low_threshold: offStockLowThreshold,
           requires_prep: offRequiresPrep,
           cash_discount_excluded: offCashExcluded,
+          manual_discount_excluded: offManualExcluded,
           iva_rate: offIvaRate,
           has_variants: offHasVariants,
           size_guide: offSizeGuide.trim() || null,
@@ -620,6 +626,7 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
           stock_low_threshold: offStockControl ? offStockLowThreshold : null,
           requires_prep: offRequiresPrep,
           cash_discount_excluded: offCashExcluded,
+          manual_discount_excluded: offManualExcluded,
           iva_rate: offIvaRate,
           sku: offSku.trim() || null,
           cost_last: canEditCost && offCost.trim() !== "" && Number.isFinite(Number(offCost)) ? Math.round(Number(offCost) * 100) / 100 : undefined,
@@ -806,6 +813,15 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
         </div>
         <div><Label>Precio promo ($)</Label><Input type="number" step="0.01" value={offPromoPrice} onChange={(e) => setOffPromoPrice(e.target.value)} placeholder="Vacío si no está en oferta" /></div>
         <IvaRateSelect value={offIvaRate} onChange={setOffIvaRate} price={offPrice} promoPrice={offPromoPrice} />
+        <div className="flex items-center justify-between">
+          <div>
+            <Label>Recibe descuento manual en el Mostrador</Label>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Si lo apagás, este producto queda fuera de la base del descuento manual ($ y %) del mostrador
+            </p>
+          </div>
+          <Switch checked={!offManualExcluded} onCheckedChange={(v) => setOffManualExcluded(!v)} />
+        </div>
         {!offHasVariants && (
           <div>
             <Label>Se vende de a… (pack)</Label>
@@ -995,6 +1011,7 @@ export function ProductManager({ isModa = false, isComercio = false, showCatalog
         showPrep={showPrep}
         offRequiresPrep={offRequiresPrep} setOffRequiresPrep={setOffRequiresPrep}
         offCashExcluded={offCashExcluded} setOffCashExcluded={setOffCashExcluded}
+        offManualExcluded={offManualExcluded} setOffManualExcluded={setOffManualExcluded}
         offIvaRate={offIvaRate} setOffIvaRate={setOffIvaRate}
         showCost={canEditCost}
         offCost={offCost} setOffCost={setOffCost}

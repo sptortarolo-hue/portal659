@@ -109,6 +109,7 @@ export async function POST(request: Request) {
   const requires_prep = body.requires_prep !== false;
   const has_variants = body.has_variants === true;
   const cash_discount_excluded = body.cash_discount_excluded === true;
+  const manual_discount_excluded = body.manual_discount_excluded === true;
   const is_combo = body.is_combo === true;
   const combo_items = Array.isArray(body.combo_items)
     ? body.combo_items
@@ -543,6 +544,17 @@ export async function POST(request: Request) {
       extraVals.push(parsed);
     }
   }
+  // Exclusión permanente del descuento manual del mostrador
+  // (migrate-product-manual-excluded.sql). Tolerante: sin la columna no se
+  // persiste (el producto queda elegible, como siempre).
+  const hasManualExcludedCol = await queryOne<{ exists: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'products' AND column_name = 'manual_discount_excluded') AS exists`
+  ).catch(() => ({ exists: false }));
+  if (hasManualExcludedCol?.exists === true) {
+    extraCols.push("manual_discount_excluded");
+    extraVals.push(manual_discount_excluded);
+  }
+
   // $15 = available (false mientras no tenga precio); las columnas extra arrancan en $16.
   const extraPlaceholders = extraVals.map((_, i) => `$${16 + i}`).join(", ");
   // Foto remota sugerida por lookup (Open Food Facts): se descarga a uploads

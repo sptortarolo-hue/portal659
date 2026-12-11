@@ -1312,6 +1312,9 @@ export function TransferConfig({
         </p>
       </div>
       <BankAccountsManager />
+      <a href="/vendor/dashboard?tab=bancos" className="text-xs font-medium underline">
+        Ver el libro de cada cuenta y conciliar el extracto (Finanzas → Bancos) →
+      </a>
       <div className="flex items-center justify-between pt-1 border-t border-border">
         <div>
           <Label>Bloquear hasta confirmar pago</Label>

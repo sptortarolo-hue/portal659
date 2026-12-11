@@ -47,6 +47,20 @@ export function GiftcardsManager({
   const [buyer, setBuyer] = useState("");
   const [expires, setExpires] = useState("");
   const [payMethod, setPayMethod] = useState("efectivo");
+  const [bankAccounts, setBankAccounts] = useState<any[]>([]);
+  const [bankAccountId, setBankAccountId] = useState("");
+  useEffect(() => {
+    fetch("/api/vendor/bank-accounts")
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d.accounts)) {
+          const actives = d.accounts.filter((a: any) => a.active !== false);
+          setBankAccounts(actives);
+          setBankAccountId(actives.find((a: any) => a.is_default)?.id || actives[0]?.id || "");
+        }
+      })
+      .catch(() => {});
+  }, []);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
   const [lastCode, setLastCode] = useState<string | null>(null);
@@ -233,7 +247,7 @@ export function GiftcardsManager({
       const res = await fetch("/api/vendor/giftcards", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "sell", amount: Number(amount), customer_name: buyer.trim() || undefined, expires_at: expires || undefined, payment_method: payMethod, cashBoxId: getActiveCashBoxId() || undefined }),
+        body: JSON.stringify({ action: "sell", amount: Number(amount), customer_name: buyer.trim() || undefined, expires_at: expires || undefined, payment_method: payMethod, ...(payMethod === "transferencia" && bankAccountId ? { bank_account_id: bankAccountId } : {}), cashBoxId: getActiveCashBoxId() || undefined }),
       });
       const data = await res.json();
       if (data.error) {
@@ -475,6 +489,13 @@ export function GiftcardsManager({
             <option value="tarjeta">Tarjeta</option>
             <option value="mixto">Mixto</option>
           </select>
+          {payMethod === "transferencia" && bankAccounts.length > 0 && (
+            <select value={bankAccountId} onChange={(e) => setBankAccountId(e.target.value)} className="h-9 text-sm mt-1.5 w-full rounded-md border border-input bg-background px-2" aria-label="Cuenta bancaria que recibe">
+              {bankAccounts.map((a: any) => (
+                <option key={a.id} value={a.id}>{a.label}</option>
+              ))}
+            </select>
+          )}
         </div>
         <Button size="sm" className="w-full" onClick={sell} disabled={saving}>
           {saving ? "Generando..." : "🎁 Emitir giftcard"}

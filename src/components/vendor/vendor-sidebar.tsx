@@ -19,6 +19,7 @@ import {
   Calculator,
   Bot,
   DollarSign,
+  Landmark,
   Receipt,
   Users,
   MessageSquare,
@@ -39,7 +40,7 @@ import { PanelUiSwitch } from "@/components/panel-ui/panel-ui-switch";
 import { StoreSwitcher, type OwnerStore } from "@/components/vendor/store-switcher";
 import { useState, useEffect, useCallback } from "react";
 
-type Tab = "hoy" | "config" | "menu" | "quick" | "orders" | "pedidos" | "mostrador" | "history" | "comanda" | "analytics" | "pos" | "mesas" | "caja" | "gastos" | "clientes" | "reviews" | "recetas" | "fiscal" | "inventario" | "galeria" | "promos" | "tarjetas" | "pantalla" | "servicios" | "taller";
+type Tab = "hoy" | "config" | "menu" | "quick" | "orders" | "pedidos" | "mostrador" | "history" | "comanda" | "analytics" | "pos" | "mesas" | "caja" | "gastos" | "bancos" | "clientes" | "reviews" | "recetas" | "fiscal" | "inventario" | "galeria" | "promos" | "tarjetas" | "pantalla" | "servicios" | "taller";
 
 interface VendorSidebarProps {
   open: boolean;
@@ -122,6 +123,7 @@ const GESTION_ITEMS: { tab: Tab; label: string; short: string; icon: typeof Uten
   { tab: "recetas", label: "Preparación y Costo", short: "Costo", icon: Calculator, show: (g, _m, c) => g || c },
   { tab: "clientes", label: "Clientes", short: "Clientes", icon: Users, show: (g, m, c) => g || c || m },
   { tab: "gastos", label: "Gastos", short: "Gastos", icon: Receipt, show: (g, m, c) => g || c || m },
+  { tab: "bancos", label: "Bancos", short: "Bancos", icon: Landmark, show: (g, m, c) => g || c || m },
   { tab: "tarjetas", label: "Tarjetas", short: "Tarjetas", icon: Gift, show: (g, m, c) => c || m },
   // Pantalla TV: carta en el televisor del local (planes con `screens`).
   // Se pasa por prop porque el gate es del plan, no del vertical.
@@ -395,6 +397,7 @@ export default function VendorSidebar({
       });
     }
     railItems.push({ tab: "quick", label: "Alta", title: "Alta rápida", icon: Camera });
+    if (canPos) railItems.push({ tab: "bancos", label: "Bancos", title: "Bancos y conciliación", icon: Landmark });
     railItems.push({ tab: "config", label: "Config", title: "Configuracion", icon: Settings });
   }
   // ---- Contenido reutilizable ----
@@ -683,6 +686,9 @@ export default function VendorSidebar({
                       {canPos && (
                         <NavButton active={currentTab === "gastos"} onClick={() => handleTab("gastos")} icon={Receipt} label="Gastos" />
                       )}
+                      {canPos && (
+                        <NavButton active={currentTab === "bancos"} onClick={() => handleTab("bancos")} icon={Landmark} label="Bancos" />
+                      )}
                       {isEstetica && canFiscal && (
                         <NavButton active={currentTab === "fiscal"} onClick={() => handleTab("fiscal")} icon={Receipt} label="Facturación" />
                       )}
@@ -896,6 +902,9 @@ export default function VendorSidebar({
                           label={item.label}
                         />
                       ))}
+                      {canPos && (
+                        <NavButton active={currentTab === "bancos"} onClick={() => handleTab("bancos")} icon={Landmark} label="Bancos" />
+                      )}
                       {canFiscal && (
                         <NavButton active={currentTab === "fiscal"} onClick={() => handleTab("fiscal")} icon={Receipt} label="Facturación" />
                       )}

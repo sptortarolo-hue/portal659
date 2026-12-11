@@ -9,6 +9,8 @@ import {
   type ExpenseSource,
 } from "@/lib/expenses";
 import { recordExpense } from "@/lib/expenses-server";
+import { isUsableAccount } from "@/lib/bank-accounts-server";
+import { hasColumn, queryMany as qm } from "@/lib/db";
 
 const GATE_MSG = "Los gastos forman parte del plan Gestión integral";
 const MAX_RANGE_DAYS = 366;
@@ -67,9 +69,15 @@ export async function GET(request: Request) {
         `(LOWER(COALESCE(e.supplier, '')) LIKE $${params.length} OR LOWER(COALESCE(e.note, '')) LIKE $${params.length} OR LOWER(e.category) LIKE $${params.length})`
       );
     }
+    const hasBankCol = await hasColumn(
+      { query: <T extends Record<string, any>>(sql: string, p: unknown[] = []) => qm<T>(sql, p) },
+      "expenses",
+      "bank_account_id"
+    ).catch(() => false);
     rows = await queryMany<Record<string, any>>(
       `SELECT e.id, e.source, e.source_id, e.category, e.amount, e.spent_at,
               e.supplier, e.note, e.payment_method, e.created_at,
+              ${hasBankCol ? "e.bank_account_id," : "NULL::uuid AS bank_account_id,"}
               p.full_name AS created_by_name
        FROM expenses e LEFT JOIN profiles p ON p.id = e.created_by
        WHERE ${conds.join(" AND ")}
@@ -113,6 +121,7 @@ export async function GET(request: Request) {
       supplier: r.supplier,
       note: r.note,
       payment_method: r.payment_method,
+      bank_account_id: r.bank_account_id || null,
       created_by_name: r.created_by_name || null,
       created_at: r.created_at,
     })),
@@ -234,6 +243,14 @@ export async function POST(request: Request) {
       ? body.spent_at
       : null;
 
+  let bankAccountId: string | null = null;
+  if (typeof body?.bank_account_id === "string" && body.bank_account_id.trim()) {
+    if (!(await isUsableAccount(gate.vendor.id, body.bank_account_id.trim()))) {
+      return NextResponse.json({ error: "La cuenta bancaria elegida no es del comercio" }, { status: 400 });
+    }
+    bankAccountId = body.bank_account_id.trim();
+  }
+
   const id = await recordExpense({
     vendorId: gate.vendor.id,
     source: "manual",
@@ -250,6 +267,7 @@ export async function POST(request: Request) {
         : typeof body?.cash_box_id === "string" && body.cash_box_id.trim()
           ? body.cash_box_id.trim()
           : null,
+    bankAccountId,
   });
   if (!id) {
     return NextResponse.json(

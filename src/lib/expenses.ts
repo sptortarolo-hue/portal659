@@ -43,6 +43,7 @@ export type Expense = {
   supplier: string | null;
   note: string | null;
   payment_method: string | null;
+  bank_account_id?: string | null;
   created_by_name: string | null;
   created_at: string;
 };

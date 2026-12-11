@@ -31,6 +31,7 @@ import {
   History,
   Star,
   Banknote,
+  Landmark,
   MessageSquare,
   DollarSign,
   Users,
@@ -93,6 +94,7 @@ import { Mostrador } from "@/components/vendor/mostrador";
 import { Mesas } from "@/components/vendor/mesas";
 import { CajaManager } from "@/components/dashboard/caja-manager";
 import { ExpensesManager } from "@/components/dashboard/expenses-manager";
+import { BankReconciliationManager } from "@/components/dashboard/bank-reconciliation-manager";
 import { FiscalConfigSection } from "@/components/dashboard/fiscal-config-section";
 import { InventoryTab } from "@/components/dashboard/inventory-tab";
 import { CustomersManager } from "@/components/dashboard/customers-manager";
@@ -173,7 +175,7 @@ type Offer = DBProduct;
 
 type MenuCategory = { id: string; name: string; position: number };
 
-  type DashTab = "hoy" | "config" | "menu" | "quick" | "orders" | "pedidos" | "mostrador" | "history" | "comanda" | "analytics" | "pos" | "mesas" | "caja" | "gastos" | "clientes" | "reviews" | "recetas" | "fiscal" | "inventario" | "galeria" | "promos" | "tarjetas" | "pantalla" | "servicios" | "taller";
+  type DashTab = "hoy" | "config" | "menu" | "quick" | "orders" | "pedidos" | "mostrador" | "history" | "comanda" | "analytics" | "pos" | "mesas" | "caja" | "gastos" | "bancos" | "clientes" | "reviews" | "recetas" | "fiscal" | "inventario" | "galeria" | "promos" | "tarjetas" | "pantalla" | "servicios" | "taller";
 
 /**
  * Segunda columna de Configuración en desktop (estilo Fudo): la usan todas
@@ -235,6 +237,7 @@ const MemoMostrador = memo(Mostrador);
 const MemoMesas = memo(Mesas);
 const MemoCajaManager = memo(CajaManager);
 const MemoExpensesManager = memo(ExpensesManager);
+const MemoBankReconciliationManager = memo(BankReconciliationManager);
 const MemoCustomersManager = memo(CustomersManager);
 const MemoComandaKDS = memo(ComandaKDS);
 const MemoVendorAnalytics = memo(VendorAnalytics);
@@ -456,7 +459,7 @@ function VendorDashboardInner() {
   const dashDraftReady = useRef(false);
   const pendingOrderId = useRef<string | null>(null);
   const [bookingHighlight, setBookingHighlight] = useState<string | null>(null);
-  const VALID_TABS: DashTab[] = ["hoy", "config", "menu", "quick", "orders", "pedidos", "mostrador", "history", "comanda", "analytics", "pos", "mesas", "caja", "gastos", "clientes", "reviews", "recetas", "fiscal", "inventario", "promos", "tarjetas", "pantalla", "servicios", "taller"];
+  const VALID_TABS: DashTab[] = ["hoy", "config", "menu", "quick", "orders", "pedidos", "mostrador", "history", "comanda", "analytics", "pos", "mesas", "caja", "gastos", "bancos", "clientes", "reviews", "recetas", "fiscal", "inventario", "promos", "tarjetas", "pantalla", "servicios", "taller"];
   useEffect(() => {
     if (dashDraftReady.current || !vendor?.id) return;
     dashDraftReady.current = true;
@@ -1917,6 +1920,7 @@ function VendorDashboardInner() {
     : tab === "mesas" ? "Mesas"
     : tab === "caja" ? "Caja"
     : tab === "gastos" ? "Gastos"
+    : tab === "bancos" ? "Bancos"
     : tab === "clientes" ? "Clientes"
     : tab === "recetas" ? "Preparación y Costo"
     : tab === "analytics" ? "Estadísticas"
@@ -2143,12 +2147,23 @@ function VendorDashboardInner() {
         )}
 
         {/* Tab content */}
-        <div className={`flex-1 px-4 mt-4 pb-28 lg:pb-10 ${tab === "comanda" ? "w-full max-w-none" : `mx-auto w-full ${["orders", "pedidos", "mostrador", "history", "pos", "mesas", "caja", "gastos", "clientes", "analytics", "recetas", "inventario", "hoy", "menu", "promos", "tarjetas", "pantalla", "servicios"].includes(tab) ? "max-w-7xl" : "max-w-4xl"}`}`}>
+        <div className={`flex-1 px-4 mt-4 pb-28 lg:pb-10 ${tab === "comanda" ? "w-full max-w-none" : `mx-auto w-full ${["orders", "pedidos", "mostrador", "history", "pos", "mesas", "caja", "gastos", "bancos", "clientes", "analytics", "recetas", "inventario", "hoy", "menu", "promos", "tarjetas", "pantalla", "servicios"].includes(tab) ? "max-w-7xl" : "max-w-4xl"}`}`}>
           <TabErrorBoundary tab={tab || "dashboard"}>
           {isService ? (
             <div className="space-y-4">
               {tab === "quick" ? (
                 <TabErrorBoundary tab="quick">{quickCaptureContent}</TabErrorBoundary>
+              ) : tab === "bancos" ? (
+                <TabErrorBoundary tab="bancos">
+                  {effectivePlan.can("pos") && !isEmployee ? (
+                    <MemoBankReconciliationManager />
+                  ) : (
+                    <PlanLock
+                      title="Bancos y conciliación"
+                      description="Libro bancario por cuenta con saldo corrido, descarga Excel/CSV para conciliar a mano e importación del extracto. Parte del plan Gestión integral."
+                    />
+                  )}
+                </TabErrorBoundary>
               ) : isHybrid && tab === "pedidos" ? (
                 <TabErrorBoundary tab="orders">{ordersContent}</TabErrorBoundary>
               ) : isHybrid && tab === "menu" ? (
@@ -2432,6 +2447,18 @@ function VendorDashboardInner() {
                   )}
                 </div>
               )}
+              {mountedTabs.has("bancos") && (
+                <div className={tab === "bancos" ? "" : "hidden"}>
+                  {effectivePlan.can("pos") && !isEmployee ? (
+                    <MemoBankReconciliationManager />
+                  ) : (
+                    <PlanLock
+                      title="Bancos y conciliación"
+                      description="Libro bancario por cuenta con saldo corrido, descarga Excel/CSV para conciliar a mano e importación del extracto. Parte del plan Gestión integral."
+                    />
+                  )}
+                </div>
+              )}
               {mountedTabs.has("clientes") && (
                 <div className={tab === "clientes" ? "" : "hidden"}>
                   {effectivePlan.can("crm") ? (
@@ -2645,7 +2672,7 @@ function VendorDashboardInner() {
             )}
               </>
             )}
-            <button onClick={() => setMoreOpen((v) => !v)} className={`flex-1 flex flex-col items-center gap-0.5 py-2.5 text-[10px] font-medium transition-colors ${["config", "menu", "analytics", "history", "reviews", "recetas", "caja", "gastos", "clientes", "inventario", "pedidos", "mostrador", "promos", "tarjetas"].includes(tab) ? "text-primary" : "text-muted-foreground"}`}>
+            <button onClick={() => setMoreOpen((v) => !v)} className={`flex-1 flex flex-col items-center gap-0.5 py-2.5 text-[10px] font-medium transition-colors ${["config", "menu", "analytics", "history", "reviews", "recetas", "caja", "gastos", "bancos", "clientes", "inventario", "pedidos", "mostrador", "promos", "tarjetas"].includes(tab) ? "text-primary" : "text-muted-foreground"}`}>
               <span className="text-lg">{moreOpen ? <X className="h-5 w-5" /> : <MoreHorizontal className="h-5 w-5" />}</span>Más
             </button>
           </div>
@@ -2715,6 +2742,11 @@ function VendorDashboardInner() {
                       <Receipt className="h-5 w-5" />Gastos
                     </button>
                   )}
+                  {!isEmployee && effectivePlan.can("pos") && (
+                    <button onClick={() => { setTab("bancos"); setMoreOpen(false); }} className={`flex items-center gap-2 p-3 rounded-xl border text-sm font-medium ${tab === "bancos" ? "border-primary text-primary bg-primary/5" : "border-border bg-background"}`}>
+                      <Landmark className="h-5 w-5" />Bancos
+                    </button>
+                  )}
                   {isHybrid && effectivePlan.can("fiscal") && !isEmployee && (
                     <button onClick={() => { setTab("fiscal"); setMoreOpen(false); }} className={`flex items-center gap-2 p-3 rounded-xl border text-sm font-medium ${tab === "fiscal" ? "border-primary text-primary bg-primary/5" : "border-border bg-background"}`}>
                       <Receipt className="h-5 w-5" />Facturación
@@ -2776,6 +2808,11 @@ function VendorDashboardInner() {
               {(isGastro || isComercio || isModa) && !isEmployee && (
                 <button onClick={() => { setTab("gastos"); setMoreOpen(false); }} className={`flex items-center gap-2 p-3 rounded-xl border text-sm font-medium ${tab === "gastos" ? "border-primary text-primary bg-primary/5" : "border-border bg-background"}`}>
                   <Receipt className="h-5 w-5" />Gastos
+                </button>
+              )}
+              {(isGastro || isComercio || isModa) && !isEmployee && effectivePlan.can("pos") && (
+                <button onClick={() => { setTab("bancos"); setMoreOpen(false); }} className={`flex items-center gap-2 p-3 rounded-xl border text-sm font-medium ${tab === "bancos" ? "border-primary text-primary bg-primary/5" : "border-border bg-background"}`}>
+                  <Landmark className="h-5 w-5" />Bancos
                 </button>
               )}
               {(isGastro || isComercio || isModa) && !isEmployee && (

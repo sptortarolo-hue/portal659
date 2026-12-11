@@ -1,5 +1,6 @@
 import { gateRequest, gateError } from "@/lib/subscription-gate";
-import { queryMany, queryOne, withTransaction } from "@/lib/db";
+import { queryMany, queryOne, withTransaction, hasColumn } from "@/lib/db";
+import { isUsableAccount } from "@/lib/bank-accounts-server";
 import { NextResponse } from "next/server";
 import { canSellGiftcards, newGiftCode, normalizeGiftAmount } from "@/lib/giftcards";
 
@@ -105,25 +106,31 @@ export async function POST(request: Request) {
             : typeof body.cash_box_id === "string" && body.cash_box_id.trim()
               ? body.cash_box_id.trim()
               : null;
-        if (cashBoxId) {
-          await queryOne(
-            `INSERT INTO manual_income (vendor_id, kind, ref_id, amount, payment_method, note, created_by, cash_box_id)
-             VALUES ($1, 'giftcard', $2, $3, $4, $5, $6, $7)`,
-            [gate.vendor.id, (card as { id: string }).id, amount, pm, note, creator, cashBoxId]
-          ).catch(async () => {
-            await queryOne(
-              `INSERT INTO manual_income (vendor_id, kind, ref_id, amount, payment_method, note, created_by)
-               VALUES ($1, 'giftcard', $2, $3, $4, $5, $6)`,
-              [gate.vendor.id, (card as { id: string }).id, amount, pm, note, creator]
-            ).catch(() => undefined);
-          });
-        } else {
-          await queryOne(
-            `INSERT INTO manual_income (vendor_id, kind, ref_id, amount, payment_method, note, created_by)
-             VALUES ($1, 'giftcard', $2, $3, $4, $5, $6)`,
-            [gate.vendor.id, (card as { id: string }).id, amount, pm, note, creator]
-          ).catch(() => undefined);
+        const bankAccountId =
+          pm === "transferencia" && typeof body.bank_account_id === "string" && body.bank_account_id.trim() && (await isUsableAccount(gate.vendor.id, body.bank_account_id.trim()))
+            ? body.bank_account_id.trim()
+            : null;
+        const miPool = { query: <T extends Record<string, any>>(sql: string, p: unknown[] = []) => queryMany<T>(sql, p) };
+        const miCols = ["vendor_id", "kind", "ref_id", "amount", "payment_method", "note", "created_by"];
+        const miVals: unknown[] = [gate.vendor.id, "giftcard", (card as { id: string }).id, amount, pm, note, creator];
+        if (cashBoxId && (await hasColumn(miPool, "manual_income", "cash_box_id").catch(() => false))) {
+          miCols.push("cash_box_id");
+          miVals.push(cashBoxId);
         }
+        if (bankAccountId && (await hasColumn(miPool, "manual_income", "bank_account_id").catch(() => false))) {
+          miCols.push("bank_account_id");
+          miVals.push(bankAccountId);
+        }
+        const miPlaceholders = miCols.map((_, i) => (miCols[i] === "kind" ? `'giftcard'` : `$${i + 1}`));
+        // kind ya está en los valores para contar posiciones: se rearma sin duplicar.
+        const finalCols = miCols.filter((c) => c !== "kind");
+        const finalVals = miVals.filter((_, i) => miCols[i] !== "kind");
+        const finalPlaceholders = finalCols.map((_, i) => `$${i + 1}`);
+        await queryOne(
+          `INSERT INTO manual_income (${["kind", ...finalCols].join(", ")}) VALUES ('giftcard', ${finalPlaceholders.join(", ")})`,
+          finalVals
+        ).catch(() => undefined);
+        void miPlaceholders;
       }
       return NextResponse.json({ giftcard: card });
     }

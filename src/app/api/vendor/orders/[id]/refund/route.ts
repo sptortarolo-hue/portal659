@@ -1,5 +1,6 @@
 import { gateRequest, gateError } from "@/lib/subscription-gate";
-import { queryMany, queryOne, withTransaction } from "@/lib/db";
+import { queryMany, queryOne, withTransaction, hasColumn } from "@/lib/db";
+import { isUsableAccount } from "@/lib/bank-accounts-server";
 import { resolveRequestedCashBox } from "@/lib/cash-boxes-server";
 import { getOpenShift } from "@/lib/cash-closing";
 import { adjustStockForItems, stockItemsForMovement, type StockMove } from "@/lib/stock";
@@ -145,6 +146,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     );
   }
 
+  let bankAccountId: string | null = null;
+  if (method === "transferencia" && typeof body?.bank_account_id === "string" && body.bank_account_id.trim()) {
+    if (!(await isUsableAccount(gate.vendor.id, body.bank_account_id.trim()))) {
+      return NextResponse.json({ error: "La cuenta bancaria elegida no es del comercio" }, { status: 400 });
+    }
+    bankAccountId = body.bank_account_id.trim();
+  }
+  const hasRefundBankCol = bankAccountId
+    ? await hasColumn({ query: <T extends Record<string, any>>(sql: string, p: unknown[] = []) => queryMany<T>(sql, p) }, "payment_refunds", "bank_account_id").catch(() => false)
+    : false;
+
   const box = await resolveRequestedCashBox(
     gate.vendor.id,
     typeof body?.cashBoxId === "string" ? body.cashBoxId : typeof body?.cash_box_id === "string" ? body.cash_box_id : null
@@ -167,11 +179,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       : null;
 
   const refund = await withTransaction(async (tx) => {
-    const row = await tx.queryOne<Record<string, any>>(
-      `INSERT INTO payment_refunds (vendor_id, order_id, amount, method, cash_box_id, reason, restock, external_ref, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
-      [gate.vendor.id, id, amount, method, cashBoxIdForRefund, reason, restock, externalRef, userId]
-    );
+    const row = hasRefundBankCol
+      ? await tx.queryOne<Record<string, any>>(
+          `INSERT INTO payment_refunds (vendor_id, order_id, amount, method, cash_box_id, reason, restock, external_ref, created_by, bank_account_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+          [gate.vendor.id, id, amount, method, cashBoxIdForRefund, reason, restock, externalRef, userId, bankAccountId]
+        )
+      : await tx.queryOne<Record<string, any>>(
+          `INSERT INTO payment_refunds (vendor_id, order_id, amount, method, cash_box_id, reason, restock, external_ref, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+          [gate.vendor.id, id, amount, method, cashBoxIdForRefund, reason, restock, externalRef, userId]
+        );
     if (restock && order.items && order.items.length > 0 && order.channel !== "mesa") {
       const moves: StockMove[] = await adjustStockForItems(
         tx,

@@ -839,6 +839,20 @@ export function EsteticaPacksManager({ onChanged }: { onChanged?: () => void }) 
   const [phone, setPhone] = useState("");
   const [sellPackId, setSellPackId] = useState("");
   const [packPayMethod, setPackPayMethod] = useState("efectivo");
+  const [packBankAccounts, setPackBankAccounts] = useState<any[]>([]);
+  const [packBankAccountId, setPackBankAccountId] = useState("");
+  useEffect(() => {
+    fetch("/api/vendor/bank-accounts")
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d.accounts)) {
+          const actives = d.accounts.filter((a: any) => a.active !== false);
+          setPackBankAccounts(actives);
+          setPackBankAccountId(actives.find((a: any) => a.is_default)?.id || actives[0]?.id || "");
+        }
+      })
+      .catch(() => {});
+  }, []);
   const [credits, setCredits] = useState<Credit[]>([]);
   const [creditsLoading, setCreditsLoading] = useState(false);
   const [creditsMsg, setCreditsMsg] = useState("");
@@ -948,7 +962,7 @@ export function EsteticaPacksManager({ onChanged }: { onChanged?: () => void }) 
       const res = await fetch("/api/vendor/service-packs/credits", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "sell", pack_id: sellPackId, customer_phone: phone.trim(), payment_method: packPayMethod, cashBoxId: getActiveCashBoxId() || undefined }),
+        body: JSON.stringify({ action: "sell", pack_id: sellPackId, customer_phone: phone.trim(), payment_method: packPayMethod, ...(packPayMethod === "transferencia" && packBankAccountId ? { bank_account_id: packBankAccountId } : {}), cashBoxId: getActiveCashBoxId() || undefined }),
       });
       const data = await res.json();
       if (data.error) {
@@ -1063,6 +1077,13 @@ export function EsteticaPacksManager({ onChanged }: { onChanged?: () => void }) 
             <option value="tarjeta">Tarjeta</option>
             <option value="mixto">Mixto</option>
           </select>
+          {packPayMethod === "transferencia" && packBankAccounts.length > 0 && (
+            <select value={packBankAccountId} onChange={(e) => setPackBankAccountId(e.target.value)} className="h-9 text-sm mt-1.5 w-full rounded-md border border-input bg-background px-2" aria-label="Cuenta bancaria que recibe">
+              {packBankAccounts.map((a: any) => (
+                <option key={a.id} value={a.id}>{a.label}</option>
+              ))}
+            </select>
+          )}
         </div>
         <div className="flex gap-2">
           <Button size="sm" variant="outline" className="flex-1" onClick={lookupCredits} disabled={creditsLoading}>

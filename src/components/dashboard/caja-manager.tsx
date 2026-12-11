@@ -1169,7 +1169,9 @@ export function CajaManager({
                   <div className="pl-3 space-y-0.5">
                     {summary.transferByAccount.map((a) => (
                       <div key={a.accountId} className="flex justify-between text-[11px] text-muted-foreground">
-                        <span>↳ {a.label} <span className="text-[10px]">({a.count})</span></span>
+                        <a href={`/vendor/dashboard?tab=bancos&account=${encodeURIComponent(a.accountId)}`} title="Ver el libro de esta cuenta en Finanzas → Bancos" className="hover:underline">
+                          ↳ {a.label} <span className="text-[10px]">({a.count})</span>
+                        </a>
                         <span className="tabular-nums">{money(a.total)}</span>
                       </div>
                     ))}

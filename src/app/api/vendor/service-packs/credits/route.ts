@@ -1,5 +1,6 @@
 import { gateRequest, gateError } from "@/lib/subscription-gate";
-import { queryMany, queryOne } from "@/lib/db";
+import { queryMany, queryOne, hasColumn } from "@/lib/db";
+import { isUsableAccount } from "@/lib/bank-accounts-server";
 import { toE164 } from "@/lib/phone";
 import { NextResponse } from "next/server";
 
@@ -72,25 +73,25 @@ export async function POST(request: Request) {
             : typeof body.cash_box_id === "string" && body.cash_box_id.trim()
               ? body.cash_box_id.trim()
               : null;
-        if (cashBoxId) {
-          await queryOne(
-            `INSERT INTO manual_income (vendor_id, kind, ref_id, amount, payment_method, note, created_by, cash_box_id)
-             VALUES ($1, 'pack', $2, $3, $4, $5, $6, $7)`,
-            [gate.vendor.id, pack.id, price, pm, `Pack ${packId}`, creator, cashBoxId]
-          ).catch(async () => {
-            await queryOne(
-              `INSERT INTO manual_income (vendor_id, kind, ref_id, amount, payment_method, note, created_by)
-               VALUES ($1, 'pack', $2, $3, $4, $5, $6)`,
-              [gate.vendor.id, pack.id, price, pm, `Pack ${packId}`, creator]
-            ).catch(() => undefined);
-          });
-        } else {
-          await queryOne(
-            `INSERT INTO manual_income (vendor_id, kind, ref_id, amount, payment_method, note, created_by)
-             VALUES ($1, 'pack', $2, $3, $4, $5, $6)`,
-            [gate.vendor.id, pack.id, price, pm, `Pack ${packId}`, creator]
-          ).catch(() => undefined);
+        const bankAccountId =
+          pm === "transferencia" && typeof body.bank_account_id === "string" && body.bank_account_id.trim() && (await isUsableAccount(gate.vendor.id, body.bank_account_id.trim()))
+            ? body.bank_account_id.trim()
+            : null;
+        const miPool = { query: <T extends Record<string, any>>(sql: string, p: unknown[] = []) => queryMany<T>(sql, p) };
+        const miCols = ["vendor_id", "ref_id", "amount", "payment_method", "note", "created_by"];
+        const miVals: unknown[] = [gate.vendor.id, pack.id, price, pm, `Pack ${packId}`, creator];
+        if (cashBoxId && (await hasColumn(miPool, "manual_income", "cash_box_id").catch(() => false))) {
+          miCols.push("cash_box_id");
+          miVals.push(cashBoxId);
         }
+        if (bankAccountId && (await hasColumn(miPool, "manual_income", "bank_account_id").catch(() => false))) {
+          miCols.push("bank_account_id");
+          miVals.push(bankAccountId);
+        }
+        await queryOne(
+          `INSERT INTO manual_income (kind, ${miCols.join(", ")}) VALUES ('pack', ${miCols.map((_, i) => `$${i + 1}`).join(", ")})`,
+          miVals
+        ).catch(() => undefined);
       }
       return NextResponse.json({ credit });
     }

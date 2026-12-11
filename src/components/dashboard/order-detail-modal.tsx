@@ -126,6 +126,8 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
   const [refundsList, setRefundsList] = useState<any[]>([]);
   const [refundBoxes, setRefundBoxes] = useState<any[]>([]);
   const [refundBoxId, setRefundBoxId] = useState<string | null>(null);
+  const [refundBankAccounts, setRefundBankAccounts] = useState<any[]>([]);
+  const [refundBankAccountId, setRefundBankAccountId] = useState<string | null>(null);
   // "📲 Enviar pedido pesado por WhatsApp" (todos los métodos).
   const [weighedBusy, setWeighedBusy] = useState(false);
   const [weighedMsg, setWeighedMsg] = useState("");
@@ -195,6 +197,23 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
         }
       })
       .catch(() => {});
+    fetch("/api/vendor/bank-accounts")
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d.accounts)) {
+          const actives = d.accounts.filter((a: any) => a.active !== false);
+          setRefundBankAccounts(actives);
+          setRefundBankAccountId(
+            (prev) =>
+              prev ||
+              (order as any)?.bank_account_id ||
+              actives.find((a: any) => a.is_default)?.id ||
+              actives[0]?.id ||
+              null
+          );
+        }
+      })
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order.id]);
   async function handleRefund() {
@@ -218,6 +237,7 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
           reason: refundReason.trim(),
           restock: refundRestock,
           ...(refundBoxId ? { cashBoxId: refundBoxId } : {}),
+          ...(refundBankAccountId ? { bank_account_id: refundBankAccountId } : {}),
         }),
       });
       const d = await res.json().catch(() => null);
@@ -1504,6 +1524,18 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
                         >
                           {refundBoxes.map((b: any) => (
                             <option key={b.id || "default"} value={b.id || ""}>{b.name}</option>
+                          ))}
+                        </select>
+                      )}
+                      {refundBankAccounts.length > 0 && order.payment_method === "transferencia" && (
+                        <select
+                          value={refundBankAccountId || ""}
+                          onChange={(e) => setRefundBankAccountId(e.target.value || null)}
+                          aria-label="Cuenta bancaria desde la que sale la devolución"
+                          className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm"
+                        >
+                          {refundBankAccounts.map((a: any) => (
+                            <option key={a.id} value={a.id}>{a.label}</option>
                           ))}
                         </select>
                       )}

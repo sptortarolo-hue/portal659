@@ -51,7 +51,23 @@ export function ExpensesManager() {
   const [fSupplier, setFSupplier] = useState("");
   const [fNote, setFNote] = useState("");
   const [fPay, setFPay] = useState("efectivo");
+  const [fBankAccounts, setFBankAccounts] = useState<any[]>([]);
+  const [fBankAccountId, setFBankAccountId] = useState<string>("");
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/vendor/bank-accounts")
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d.accounts)) {
+          const actives = d.accounts.filter((a: any) => a.active !== false);
+          setFBankAccounts(actives);
+          setFBankAccountId(actives.find((a: any) => a.is_default)?.id || actives[0]?.id || "");
+        }
+      })
+      .catch(() => {});
+  }, []);
+  const fIsTransfer = fPay.trim().toLowerCase().includes("transfer");
   const [deleting, setDeleting] = useState<string | null>(null);
 
   // Gastos automáticos no se borran acá: se corrigen en su origen (la compra
@@ -121,6 +137,7 @@ export function ExpensesManager() {
           supplier: fSupplier.trim() || undefined,
           note: fNote.trim() || undefined,
           payment_method: fPay.trim() || undefined,
+          ...(fIsTransfer && fBankAccountId ? { bank_account_id: fBankAccountId } : {}),
           cashBoxId: getActiveCashBoxId() || undefined,
         }),
       });
@@ -352,6 +369,17 @@ export function ExpensesManager() {
                 <input type="text" value={fPay} onChange={(e) => setFPay(e.target.value)} placeholder="efectivo" maxLength={40} className="mt-1 w-full h-10 rounded-md border border-input bg-background px-3 text-sm min-w-0" />
               </div>
             </div>
+            {fIsTransfer && fBankAccounts.length > 0 && (
+              <div className="min-w-0">
+                <label className="text-xs text-muted-foreground">Cuenta bancaria desde la que sale</label>
+                <select value={fBankAccountId} onChange={(e) => setFBankAccountId(e.target.value)} className="mt-1 w-full h-10 rounded-md border border-input bg-background px-2 text-sm min-w-0">
+                  {fBankAccounts.map((a: any) => (
+                    <option key={a.id} value={a.id}>{a.label}</option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-muted-foreground mt-1">Queda en el libro de esa cuenta (Finanzas → Bancos).</p>
+              </div>
+            )}
             <div className="min-w-0">
               <label className="text-xs text-muted-foreground">Proveedor (opcional)</label>
               <input type="text" value={fSupplier} onChange={(e) => setFSupplier(e.target.value)} placeholder="Quién cobró" maxLength={120} className="mt-1 w-full h-10 rounded-md border border-input bg-background px-3 text-sm min-w-0" />

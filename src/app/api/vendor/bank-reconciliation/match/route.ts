@@ -19,6 +19,13 @@ type EntryInfo = { amount: number; bankAccountId: string | null; isCredit: boole
 
 async function entryInfo(vendorId: string, sourceType: string, sourceId: string): Promise<EntryInfo | null> {
   try {
+    if (sourceType === "settlement") {
+      const r = await queryOne<{ net: number }>(
+        `SELECT net FROM provider_settlements WHERE id = $1 AND vendor_id = $2`,
+        [sourceId, vendorId]
+      );
+      return r ? { amount: round2(Number(r.net) || 0), bankAccountId: null, isCredit: true } : null;
+    }
     if (sourceType === "bank_manual") {
       const r = await queryOne<{ amount: number; kind: string; from_account_id: string | null; to_account_id: string | null }>(
         `SELECT amount, kind, from_account_id, to_account_id FROM bank_movements_manual WHERE id = $1 AND vendor_id = $2`,
@@ -121,7 +128,7 @@ export async function POST(request: Request) {
 
   const sourceType = String(body?.sourceType || "");
   const sourceId = String(body?.sourceId || "");
-  if (!sourceId || !(SOURCE_TABLE[sourceType] || sourceType === "bank_manual")) {
+  if (!sourceId || !(SOURCE_TABLE[sourceType] || sourceType === "bank_manual" || sourceType === "settlement")) {
     return NextResponse.json({ error: "Falta el movimiento del libro a conciliar" }, { status: 400 });
   }
   const info = await entryInfo(gate.vendor.id, sourceType, sourceId);

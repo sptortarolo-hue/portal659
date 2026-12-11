@@ -61,6 +61,9 @@ export function BankReconciliationManager() {
   const [importOpening, setImportOpening] = useState("");
   const [importClosing, setImportClosing] = useState("");
   const [importing, setImporting] = useState(false);
+  const [settlementProvider, setSettlementProvider] = useState<"mercadopago" | "stripe">("mercadopago");
+  const [importingSettlement, setImportingSettlement] = useState(false);
+  const settlementFileRef = useRef<HTMLInputElement | null>(null);
   // Movimiento manual de cuenta
   const [movOpen, setMovOpen] = useState(false);
   const [movKind, setMovKind] = useState<"in" | "out" | "transfer">("in");
@@ -142,6 +145,19 @@ export function BankReconciliationManager() {
     return map;
   }, [entries]);
 
+  const settlements: any[] = data?.settlements || [];
+  const settlementsByKey = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const s of settlements) {
+      map.set(
+        `settlement:${s.id}`,
+        `Liquidación ${s.provider === "stripe" ? "Stripe" : "Mercado Pago"} · ${money(s.net)}`
+      );
+    }
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+
   const downloadHref = (format: "xlsx" | "csv") => {
     if (!accountId) return "#";
     const p = new URLSearchParams({ accountId, from: fromDay, to: toDay, format });
@@ -172,6 +188,28 @@ export function BankReconciliationManager() {
     } finally {
       setImporting(false);
       if (fileRef.current) fileRef.current.value = "";
+    }
+  }
+
+  async function handleSettlementImport(file: File) {
+    setImportingSettlement(true);
+    setMsg("");
+    try {
+      const form = new FormData();
+      form.set("file", file);
+      form.set("provider", settlementProvider);
+      const res = await fetch("/api/vendor/bank-settlements/import", { method: "POST", body: form });
+      const d = await res.json().catch(() => null);
+      if (!res.ok || !d?.ok) throw new Error(d?.error || "No se pudieron importar las liquidaciones.");
+      setMsg(
+        `Liquidaciones importadas: ${d.inserted} nuevas${d.skippedDuplicates ? ` (${d.skippedDuplicates} ya estaban)` : ""}. El neto de cada una debe aparecer como crédito en el extracto del banco.`
+      );
+      await load();
+    } catch (e: any) {
+      setMsg(e?.message || "No se pudieron importar las liquidaciones.");
+    } finally {
+      setImportingSettlement(false);
+      if (settlementFileRef.current) settlementFileRef.current.value = "";
     }
   }
 
@@ -369,6 +407,9 @@ export function BankReconciliationManager() {
         <input type="date" value={fromDay} onChange={(e) => { setPreset("custom"); setFromDay(e.target.value); }} className="h-9 rounded-md border border-input bg-background px-2 text-sm" aria-label="Desde" />
         <input type="date" value={toDay} onChange={(e) => { setPreset("custom"); setToDay(e.target.value); }} className="h-9 rounded-md border border-input bg-background px-2 text-sm" aria-label="Hasta" />
         <div className="flex gap-1.5 ml-auto">
+          <a href={`/vendor/bancos/reporte?accountId=${encodeURIComponent(accountId)}&from=${fromDay}&to=${toDay}`} target="_blank" rel="noreferrer">
+            <Button type="button" variant="outline" size="sm">🖨️ A4</Button>
+          </a>
           <a href={downloadHref("xlsx")} target="_blank" rel="noreferrer">
             <Button type="button" variant="outline" size="sm">⭳ Excel</Button>
           </a>
@@ -549,6 +590,65 @@ export function BankReconciliationManager() {
         </section>
       )}
 
+      {/* Liquidaciones MP/Stripe */}
+      <section className="rounded-xl border border-border bg-card">
+        <div className="px-3 py-2.5 border-b border-border">
+          <h3 className="text-sm font-semibold">Liquidaciones MP/Stripe</h3>
+          <p className="text-[11px] text-muted-foreground">
+            El procesador libera el dinero <span className="font-medium">neto</span> (bruto − comisiones) y recién ahí cae en tu cuenta
+            bancaria: importá el reporte de Liberaciones/payouts y empatá cada neto contra el crédito del extracto acá abajo.
+          </p>
+        </div>
+        <div className="p-3 space-y-2">
+          {!data?.settlementsReady ? (
+            <p className="text-sm text-muted-foreground">
+              Para importar liquidaciones falta aplicar la migración{" "}
+              <span className="font-mono">migrate-provider-settlements.sql</span> en la base. El resto de Bancos sigue igual.
+            </p>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <input ref={settlementFileRef} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden" onChange={(ev) => { const f = ev.target.files?.[0]; if (f) handleSettlementImport(f); }} />
+                <select value={settlementProvider} onChange={(e) => setSettlementProvider(e.target.value as any)} className="h-9 rounded-md border border-input bg-background px-2 text-sm" aria-label="Procesador">
+                  <option value="mercadopago">Mercado Pago (Liberaciones)</option>
+                  <option value="stripe">Stripe (payouts)</option>
+                </select>
+                <Button type="button" variant="outline" size="sm" onClick={() => settlementFileRef.current?.click()} disabled={importingSettlement}>
+                  {importingSettlement ? "Importando…" : "📥 Importar liquidaciones"}
+                </Button>
+                {settlements.length > 0 && (
+                  <span className="text-xs text-muted-foreground">
+                    En el período: bruto {money(data?.settlementTotals?.gross)} − comisiones {money(data?.settlementTotals?.fees)} ={" "}
+                    <span className="font-medium text-foreground">neto {money(data?.settlementTotals?.net)}</span>
+                  </span>
+                )}
+              </div>
+              {settlements.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Sin liquidaciones en el período elegido.</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {settlements.map((s: any) => {
+                    const st = Number(s.matchedAmount || 0) >= Number(s.net || 0) - 0.01 && Number(s.net) > 0 ? "Conciliado" : Number(s.matchedAmount || 0) > 0 ? "Parcial" : "Pendiente";
+                    return (
+                      <div key={s.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-border px-2.5 py-2">
+                        <span className="text-xs whitespace-nowrap">{fmtDay(s.releasedOn)}</span>
+                        <span className="text-sm font-medium">{s.provider === "stripe" ? "Stripe" : "Mercado Pago"}</span>
+                        <span className="text-xs text-muted-foreground">
+                          bruto {money(s.gross)} − comisiones {money(s.fees)}
+                        </span>
+                        <span className="flex-1" />
+                        <span className="text-sm font-semibold whitespace-nowrap">neto {money(s.net)}</span>
+                        <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${chipClass[st]}`}>{st}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </section>
+
       {/* Importar + conciliar */}
       <section className="rounded-xl border border-border bg-card">
         <div className="px-3 py-2.5 border-b border-border">
@@ -627,7 +727,7 @@ export function BankReconciliationManager() {
                       const ent = entryByKey.get(`${m.sourceType}:${m.sourceId}`);
                       return (
                         <div key={m.matchId} className="flex flex-wrap items-center gap-2 text-xs pl-2">
-                          <span className="text-emerald-700 dark:text-emerald-300">↳ {ent ? `${ent.reference} · ${ent.concept}` : m.sourceType} ({money(m.allocated)})</span>
+                          <span className="text-emerald-700 dark:text-emerald-300">↳ {ent ? `${ent.reference} · ${ent.concept}` : settlementsByKey.get(`${m.sourceType}:${m.sourceId}`) || m.sourceType} ({money(m.allocated)})</span>
                           <button type="button" className="underline text-muted-foreground" onClick={() => unlinkMatch(m.matchId)}>
                             Deshacer
                           </button>
@@ -641,7 +741,7 @@ export function BankReconciliationManager() {
                           return (
                             <div key={`${s.sourceType}:${s.sourceId}`} className="flex flex-wrap items-center gap-2 text-xs">
                               <span>
-                                ◆ {ent ? `${ent.reference} · ${ent.concept} · ${money(Number(ent.credit) > 0 ? ent.credit : ent.debit)}` : s.sourceType} ({s.reason})
+                                ◆ {ent ? `${ent.reference} · ${ent.concept} · ${money(Number(ent.credit) > 0 ? ent.credit : ent.debit)}` : settlementsByKey.get(`${s.sourceType}:${s.sourceId}`) || s.sourceType} ({s.reason})
                               </span>
                               <Button
                                 type="button"

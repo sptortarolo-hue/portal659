@@ -27,6 +27,10 @@ const dashboard = read("src/app/vendor/dashboard/page.tsx");
 const cajaManager = read("src/components/dashboard/caja-manager.tsx");
 const migration = read("supabase/self-host/migrate-bank-reconciliation.sql");
 const manager = read("src/components/dashboard/bank-reconciliation-manager.tsx");
+const settlementsMigration = read("supabase/self-host/migrate-provider-settlements.sql");
+const settlementsImport = read("src/app/api/vendor/bank-settlements/import/route.ts");
+const settlementsLib = read("src/lib/provider-settlements.ts");
+const a4page = read("src/app/vendor/bancos/reporte/page.tsx");
 
 // 1) Misma fuente de verdad que la Caja: preview/cancelados/ajustes fuera.
 ok("el libro excluye ventas de ajuste post-cierre", ledger.includes("adjustmentSalesFilter"));
@@ -122,6 +126,41 @@ ok(
     migration.includes("bank_statements") &&
     migration.includes("bank_statement_lines") &&
     migration.includes("bank_matches")
+);
+
+// 13) Liquidaciones MP/Stripe: dedupe por liquidación del procesador.
+ok(
+  "liquidaciones con dedupe por proveedor + external_id",
+  settlementsMigration.includes("UNIQUE (vendor_id, provider, external_id)") &&
+    settlementsImport.includes("ON CONFLICT (vendor_id, provider, external_id) DO NOTHING")
+);
+
+// 14) El importador reconoce MP (Liberaciones) y Stripe (payouts).
+ok(
+  "importador flexible MP/Stripe",
+  settlementsImport.includes('"liberacion"') &&
+    settlementsImport.includes('"arrival"') &&
+    settlementsImport.includes("bruto") &&
+    settlementsImport.includes('"neto"')
+);
+
+// 15) El neto de la liquidación entra a las sugerencias y a la descarga.
+ok(
+  "liquidaciones en sugerencias y en el XLSX/CSV",
+  report.includes('sourceType: "settlement"') &&
+    report.includes('"Liquidaciones MP/Stripe"') &&
+    settlementsLib.includes("source_type = 'settlement'")
+);
+
+// 16) El match acepta liquidaciones (source_type settlement).
+ok("el matcher acepta liquidaciones del procesador", matchRoute.includes('sourceType === "settlement"'));
+
+// 17) A4 imprimible del libro bancario.
+ok(
+  "A4 del libro bancario con datos del informe",
+  a4page.includes("@page") &&
+    a4page.includes("LIBRO BANCARIO") &&
+    a4page.includes("/api/vendor/bank-reconciliation/report")
 );
 
 let failed = 0;

@@ -3,6 +3,7 @@ import { queryMany, queryOne } from "@/lib/db";
 import { NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { fetchBankLedger, type BankLedgerEntry } from "@/lib/bank-ledger";
+import { fetchSettlements, settlementState } from "@/lib/provider-settlements";
 import { suggestMatches, type MatchableLine } from "@/lib/bank-match";
 import { listVendorBankAccounts } from "@/lib/bank-accounts-server";
 import { hasTable } from "@/lib/db";
@@ -117,6 +118,10 @@ export async function GET(request: Request) {
     openingBalance,
   });
 
+  const settlements = unassignedMode
+    ? { ready: false, rows: [] as Awaited<ReturnType<typeof fetchSettlements>>["rows"], totalGross: 0, totalFees: 0, totalNet: 0, totalMatched: 0 }
+    : await fetchSettlements(vendorId, fromDay, toDay);
+
   let statements: Record<string, any>[] = [];
   if (statementsReady && account) {
     statements = (await queryMany<Record<string, any>>(
@@ -170,8 +175,19 @@ export async function GET(request: Request) {
       : []
   );
 
+  const settlementEntries = settlements.rows.map((s) => ({
+    sourceType: "settlement",
+    sourceId: s.id,
+    date: s.releasedOn,
+    concept: `Liquidación ${s.provider === "stripe" ? "Stripe" : "Mercado Pago"}`,
+    reference: `Liquidación ${s.provider === "stripe" ? "Stripe" : "Mercado Pago"}`,
+    counterparty: s.provider === "stripe" ? "Stripe" : "Mercado Pago",
+    debit: 0,
+    credit: s.net,
+    matchedAmount: s.matchedAmount,
+  }));
   const suggestions = statement
-    ? Object.fromEntries(suggestMatches(lines, ledger.entries))
+    ? Object.fromEntries(suggestMatches(lines, [...ledger.entries, ...settlementEntries]))
     : {};
 
   // Resumen de cierre: qué queda sin emparejar de cada lado.
@@ -228,6 +244,14 @@ export async function GET(request: Request) {
         egressesAttributed: ledger.egressesAttributed,
       },
       statementsReady,
+      settlementsReady: settlements.ready,
+      settlements: settlements.rows,
+      settlementTotals: {
+        gross: settlements.totalGross,
+        fees: settlements.totalFees,
+        net: settlements.totalNet,
+        matched: settlements.totalMatched,
+      },
       migration: statementsReady ? null : MIGRATION,
       statements,
       statement: statement
@@ -365,6 +389,27 @@ export async function GET(request: Request) {
         })
       );
     }
+    if (settlements.rows.length > 0) {
+      table(
+        "Liquidaciones MP/Stripe",
+        [
+          { header: "Fecha liberación", key: "fecha", width: 16 },
+          { header: "Proveedor", key: "proveedor", width: 16 },
+          { header: "Bruto", key: "bruto", width: 16, numFmt: moneyFmt },
+          { header: "Comisiones", key: "comisiones", width: 16, numFmt: moneyFmt },
+          { header: "Neto acreditado", key: "neto", width: 16, numFmt: moneyFmt },
+          { header: "Estado en el banco", key: "estado", width: 16 },
+        ],
+        settlements.rows.map((s) => ({
+          fecha: fmtDay(s.releasedOn),
+          proveedor: s.provider === "stripe" ? "Stripe" : "Mercado Pago",
+          bruto: s.gross,
+          comisiones: s.fees,
+          neto: s.net,
+          estado: settlementState(s),
+        }))
+      );
+    }
     const buf = await wb.xlsx.writeBuffer();
     return new NextResponse(buf as unknown as BodyInit, {
       headers: {
@@ -394,6 +439,15 @@ export async function GET(request: Request) {
     linesCsv.push("", "Sin asignar");
     linesCsv.push(["Fecha", "Concepto", "Referencia", "Contraparte", "Débito", "Crédito", "Origen"].map(cell).join(";"));
     for (const r of unassignedRows) linesCsv.push([r.fecha, r.concepto, r.referencia, r.contraparte, r.debito, r.credito, r.origen].map(cell).join(";"));
+  }
+  if (settlements.rows.length > 0) {
+    linesCsv.push("", "Liquidaciones MP/Stripe (neto que debe acreditarse en el banco)");
+    linesCsv.push(["Fecha liberación", "Proveedor", "Bruto", "Comisiones", "Neto acreditado", "Estado en el banco"].map(cell).join(";"));
+    for (const s of settlements.rows) {
+      linesCsv.push(
+        [fmtDay(s.releasedOn), s.provider === "stripe" ? "Stripe" : "Mercado Pago", s.gross, s.fees, s.net, settlementState(s)].map(cell).join(";")
+      );
+    }
   }
   return new NextResponse("\uFEFF" + linesCsv.join("\r\n"), {
     headers: {

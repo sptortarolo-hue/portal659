@@ -1071,6 +1071,16 @@ async function composeRetiroReceipt(printer: any, vendor: PrinterVendor, order: 
   printer.bold(false);
   printer.println(separator);
 
+  // Ticket abierto (cobrar al retirar): el talón lleva nombre + monto a
+  // cobrar para encontrar la bolsa al retirar. El retiro pagado no cambia.
+  if ((order as any).pay_at_pickup === true && !order.paid_at) {
+    printer.bold(true);
+    printer.println(order.customer_name || "");
+    printer.bold(false);
+    printer.println(`A cobrar al retirar: $${Number(order.total).toLocaleString("es-AR")}`);
+    printer.println(separator);
+  }
+
   printer.println("Retirá tu pedido en el mostrador");
   printer.println("con tu número.");
   printer.println(separator);

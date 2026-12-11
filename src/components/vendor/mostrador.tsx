@@ -234,10 +234,41 @@ export type MostradorAdjustContext = {
   reason?: string | null;
 };
 
+/** Pedido pendiente de cobro cargado para ajustar al retirar (agregar/quitar). */
+export type MostradorLoadOrder = {
+  orderId: string;
+  pickupNumber?: number | null;
+  customerName?: string;
+  customerPhone?: string | null;
+  items: Array<{
+    product_id?: string;
+    variant_id?: string;
+    name: string;
+    price: number;
+    qty: number;
+    pack_size?: number;
+    modifiers?: string[];
+    requires_prep?: boolean;
+    unit?: string;
+    manual?: boolean;
+    iva_rate?: number | null;
+    combo_members?: Array<{
+      product_id: string;
+      name?: string;
+      qty: number;
+      variant_id?: string | null;
+      color?: string | null;
+      talle?: string | null;
+    }>;
+  }>;
+};
+
 export function Mostrador({
   vendorId,
   adjustContext,
   onAdjustDone,
+  loadOrder,
+  onLoadDone,
   active = true,
 }: {
   vendorId?: string | null;
@@ -245,6 +276,10 @@ export function Mostrador({
    *  fecha del cierre elegido (el servidor estampa fechas y crea el ajuste). */
   adjustContext?: MostradorAdjustContext | null;
   onAdjustDone?: () => void;
+  /** Pedido pendiente de cobro para ajustar al retirar: "cobrar" guarda los
+   *  cambios (PATCH de ítems) y vuelve al detalle en vez de crear una venta. */
+  loadOrder?: MostradorLoadOrder | null;
+  onLoadDone?: (updatedOrder: any, orderId?: string) => void;
   /** El dashboard deja el Mostrador montado pero oculto con CSS al pasar a
    *  otra pestaña. Sus listeners de window (escáner, reenfoque y atajos)
    *  deben vivir solo mientras está en pantalla: si no, el Enter del lector
@@ -439,6 +474,69 @@ export function Mostrador({
   // Cobrar al retirar efectivo: toggle prendido + modalidad Retiro (el toggle
   // solo se ofrece ahí; un borrador puede traerlo con otra modalidad).
   const payAtPickupEff = payAtPickup && method === "pickup" && !adjustContext?.closingId;
+  // Carga de un pedido pendiente para ajustar al retirar (una vez por pedido).
+  const loadHandledRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!loadOrder?.orderId) {
+      loadHandledRef.current = null;
+      return;
+    }
+    if (loadHandledRef.current === loadOrder.orderId) return;
+    loadHandledRef.current = loadOrder.orderId;
+    if (
+      items.length > 0 &&
+      !window.confirm("Hay una venta en curso en el Mostrador. ¿La reemplazamos por el pedido pendiente para ajustarlo?")
+    ) {
+      onLoadDone?.(null, loadOrder.orderId);
+      return;
+    }
+    const mapped: LineItem[] = loadOrder.items.map((it, idx) => ({
+      product_id: it.product_id || `manual:${it.name}`,
+      variant_id: it.variant_id,
+      name: it.name,
+      price: Number(it.price) || 0,
+      qty: Number(it.qty) || 1,
+      requires_prep: it.requires_prep !== false,
+      modifiers: (it.modifiers || []).map((label) => ({ label }) as any),
+      hasPromo: false,
+      cashExcluded: false,
+      manualExcluded: false,
+      packSize: it.pack_size,
+      unit: it.unit,
+      manual: it.manual === true || !it.product_id ? true : undefined,
+      comboMembers: it.combo_members?.map((m) => ({
+        product_id: m.product_id,
+        name: m.name || "",
+        qty: m.qty,
+        variant_id: m.variant_id ?? undefined,
+        color: m.color,
+        talle: m.talle,
+      })) as LineItem["comboMembers"],
+      _sig:
+        it.manual === true || !it.product_id
+          ? `load-manual-${idx}-${loadOrder.orderId}`
+          : comboMembersSignature(it.combo_members),
+      iva_rate: parseIvaRate(it.iva_rate ?? undefined) ?? undefined,
+    }));
+    setItems(mapped);
+    setCustomerName(loadOrder.customerName || "");
+    setCustomerPhone(loadOrder.customerPhone || "");
+    setMethod("pickup");
+    setPayAtPickup(true);
+    setNotes("");
+    setWithFiscal(false);
+    setGiftcardAmount(0);
+    setGiftcardCodeValue("");
+    setGiftcardErr("");
+    setCashAmount("");
+    setSplitPayments([]);
+    clearManualDiscount();
+    setMsg(
+      `Pedido ${loadOrder.pickupNumber != null ? `Nro. ${loadOrder.pickupNumber}` : ""} cargado para ajustar`
+    );
+    // Solo al llegar un pedido nuevo: el resto de las deps ya están en refs/estado.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadOrder?.orderId]);
   const [msg, setMsg] = useState("");
   // El mensaje vive dentro del sheet mobile: al cambiar, se scrollea a la
   // vista (antes los errores quedaban tapados detrás y parecía que no pasaba nada).
@@ -1803,6 +1901,9 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
   // Restaurar una sola vez al montar (si hay borrador con ítems).
   useEffect(() => {
     if (draftReady.current || !vendorId) return;
+    // Con un pedido pendiente cargado para ajustar, manda esa carga: el
+    // borrador de venta no debe pisar los ítems recién cargados al montar.
+    if (loadOrder) return;
     draftReady.current = true;
     try {
       const d = loadDraft<SaleDraft>(vendorId, "mostrador");
@@ -2552,6 +2653,46 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     }
   };
 
+  // Modo ajuste de pedido pendiente: guarda la modificación (PATCH de ítems,
+  // el servidor recalcula y devuelve el pedido a preparación si estaba listo)
+  // y vuelve al detalle, donde se cobra. No crea una venta nueva.
+  async function saveLoadedOrder() {
+    if (!loadOrder) return;
+    if (items.length === 0) {
+      setMsg("El pedido no puede quedar sin productos");
+      return;
+    }
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setMsg("Sin conexión: el ajuste del pedido se guarda online");
+      return;
+    }
+    setSaving(true);
+    setMsg("");
+    try {
+      const res = await fetchWithAuthRefresh(`/api/vendor/orders/${loadOrder.orderId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: items.map((i) => ({ ...i, modifiers: (i.modifiers || []).map((m) => m.label) })),
+          modification_notes: notes.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.error) {
+        setMsg(data.error || "No se pudo guardar el ajuste");
+        setSaving(false);
+        return;
+      }
+      const updated = data.order ?? null;
+      const orderId = loadOrder.orderId;
+      clearSaleForm();
+      onLoadDone?.(updated, orderId);
+    } catch {
+      setMsg("No se pudo guardar el ajuste (error de red)");
+      setSaving(false);
+    }
+  }
+
   async function chargeInner(payment: string, withReceipt: boolean, defer?: boolean, fiscalOverride?: boolean) {
     if (items.length === 0) return;
 
@@ -2577,6 +2718,20 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
     if (pendingKg) {
       setMsg(`Ingresá el peso de "${pendingKg.name}" o tocá Pesar con la balanza`);
       setFocusKgKey(lineKey(pendingKg.product_id, pendingKg.variant_id, pendingKg.modifiers));
+      return;
+    }
+
+    // Modo ajuste de pedido pendiente: el cobro guarda la modificación y
+    // vuelve al detalle (el cobro real sigue desde ahí).
+    if (loadOrder) {
+      await saveLoadedOrder();
+      return;
+    }
+
+    // Cobrar al retirar: ticket abierto con nombre (así se lo busca al retirar).
+    if (payAtPickupEff && !customerName.trim()) {
+      setMsg("El pedido pendiente de cobro requiere el nombre del cliente");
+      setClientOpen(true);
       return;
     }
 
@@ -3930,7 +4085,9 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
               )}
               {payAtPickupEff && (
                 <p className="pt-1 text-[11px] leading-snug text-amber-700">
-                  Al armar no se cobra: queda pendiente de cobro y el medio real se registra al entregar.
+                  {customerName.trim()
+                    ? "Al armar no se cobra: queda pendiente de cobro y el medio real se registra al entregar."
+                    : "⚠️ El pedido pendiente requiere el nombre del cliente (cargalo arriba)."}
                 </p>
               )}
               {!payAtPickupEff && (<>
@@ -4468,6 +4625,39 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
             hint="La cuenta elegida queda registrada en el cobro y en los informes."
           />
         )}
+        {loadOrder && (
+          <div className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2">
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-amber-900">
+                ✏️ Ajustando pedido {loadOrder.pickupNumber != null ? `Nro. ${loadOrder.pickupNumber}` : ""} · {loadOrder.customerName}
+              </p>
+              <p className="text-[11px] leading-snug text-amber-900/90">
+                Agregá o quitá productos y tocá <strong>Guardar cambios</strong>: el pedido vuelve al detalle (si estaba
+                listo, regresa a preparación para re-empaquetar) y desde ahí se cobra.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 flex-shrink-0">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void saveLoadedOrder()}
+                className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+              >
+                {saving ? "Guardando…" : "💾 Guardar cambios"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearSaleForm();
+                  onLoadDone?.(null, loadOrder.orderId);
+                }}
+                className="text-xs font-medium text-amber-900 underline"
+              >
+                Descartar
+              </button>
+            </div>
+          </div>
+        )}
         {adjustContext?.closingId && (
           <div className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2">
             <div className="min-w-0">
@@ -4600,7 +4790,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
               onClick={() => setPayModalOpen(true)}
             >
               <span className="flex w-full items-center justify-between gap-2">
-                <span>{saving ? "Armando..." : payAtPickupEff ? <>Armar pedido · cobrar al retirar{finePointer && <span className="opacity-70 font-normal"> F2</span>}</> : <>Cobrar{finePointer && <span className="opacity-70 font-normal"> F2</span>}</>}</span>
+                <span>{saving ? (loadOrder ? "Guardando..." : "Armando...") : loadOrder ? <>💾 Guardar cambios{finePointer && <span className="opacity-70 font-normal"> F2</span>}</> : payAtPickupEff ? <>Armar pedido · cobrar al retirar{finePointer && <span className="opacity-70 font-normal"> F2</span>}</> : <>Cobrar{finePointer && <span className="opacity-70 font-normal"> F2</span>}</>}</span>
                 <span className="font-semibold tabular-nums">${payableTotal.toLocaleString("es-AR")}</span>
               </span>
             </Button>
@@ -4670,7 +4860,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                       <span className="text-[11px] opacity-90">Facturar</span>
                     </span>
                   )}
-                  <span className={posMode ? "truncate" : undefined}>{saving ? "Cobrando..." : payAtPickupEff ? "Armar pedido · cobrar al retirar" : posMode ? "Cobrar" : method === "pickup" ? (isRetail ? "Cobrar + comprobante" : "Cobrar + comprobante de retiro") : "Cobrar y despachar"}</span>
+                  <span className={posMode ? "truncate" : undefined}>{saving ? (loadOrder ? "Guardando..." : "Cobrando...") : loadOrder ? "💾 Guardar cambios" : payAtPickupEff ? "Armar pedido · cobrar al retirar" : posMode ? "Cobrar" : method === "pickup" ? (isRetail ? "Cobrar + comprobante" : "Cobrar + comprobante de retiro") : "Cobrar y despachar"}</span>
                   {finePointer && !saving && <span className="flex-shrink-0 opacity-70 font-normal text-[11px]">F2</span>}
                 </span>
                 {posMode && <span className="flex-shrink-0 font-semibold tabular-nums">${payableTotal.toLocaleString("es-AR")}</span>}
@@ -5232,7 +5422,7 @@ const [fiscalReceptorCond, setFiscalReceptorCond] = useState("6");  // Pedido co
                   disabled={items.length === 0 || saving || shiftBlocked || paymentBlocked}
                   onClick={confirmPosCharge}
                 >
-                  {saving ? "Armando..." : payAtPickupEff ? `Armar pedido $${payableTotal.toLocaleString("es-AR")} · cobrar al retirar` : `Cobrar $${payableTotal.toLocaleString("es-AR")}`}
+                  {saving ? (loadOrder ? "Guardando..." : "Armando...") : loadOrder ? "💾 Guardar cambios" : payAtPickupEff ? `Armar pedido $${payableTotal.toLocaleString("es-AR")} · cobrar al retirar` : `Cobrar $${payableTotal.toLocaleString("es-AR")}`}
                   <span className="ml-1 opacity-70">F2</span>
                 </Button>
               </div>

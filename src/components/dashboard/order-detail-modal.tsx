@@ -477,7 +477,12 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
   const isCancelled = order.status === "cancelled";
   const isCompleted = order.status === "completed";
   const isTerminal = isCancelled || isCompleted;
-  const canModify = order.status === "new" && !isTerminal;
+  // Cobrar al retirar: el ticket abierto se puede modificar hasta el retiro
+  // (el servidor lo devuelve a preparación si estaba listo).
+  const canModify =
+    (order.status === "new" ||
+      (order.pay_at_pickup === true && order.payment_status === "pending")) &&
+    !isTerminal;
   // Entregado con transferencia aún no acreditada: el servidor acepta el PATCH
   // de pago en estado final, pero el bloque de acciones ya no se renderiza.
   // Dejamos la confirmación disponible también acá (cancelados nunca).
@@ -516,6 +521,25 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
     order.pay_at_pickup === true &&
     order.payment_status === "pending" &&
     !isTerminal;
+
+  // Ajustar al retirar: carga el pedido en el Mostrador para agregar/quitar
+  // productos con el flujo habitual (escáner, balanza, variantes) y después
+  // sigue el cobro desde el detalle.
+  const openAdjustInMostrador = () => {
+    window.dispatchEvent(
+      new CustomEvent("portal:load-pending-order", {
+        detail: {
+          orderId: order.id,
+          pickupNumber: order.pickup_number ?? null,
+          customerName: order.customer_name,
+          customerPhone: order.customer_phone,
+          items: order.items,
+        },
+      })
+    );
+    setShowCharge(false);
+    onClose();
+  };
 
   const transferInstructions = isTransferAppPending
     ? buildTransferInstructionsMessage({
@@ -831,7 +855,7 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
     }
   };
 
-  async function handlePrint(type: "comanda" | "ticket" | "despacho" = isRetail ? "ticket" : "comanda") {
+  async function handlePrint(type: "comanda" | "ticket" | "despacho" | "retiro" = isRetail ? "ticket" : "comanda") {
     setPrinting(true);
     setPrintStatus(null);
     try {
@@ -1215,14 +1239,37 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
               <p className="text-[11px] text-amber-700">
                 El pedido se prepara igual; la plata se cobra cuando el cliente retire. Todavía no entró a la Caja.
               </p>
-              <Button
-                type="button"
-                size="sm"
-                className="w-full bg-green-600 hover:bg-green-700 text-white"
-                onClick={() => setShowCharge(true)}
-              >
-                💰 Cobrar y entregar
-              </Button>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  className="flex-1 bg-green-600 hover:bg-green-700 text-white"
+                  onClick={() => setShowCharge(true)}
+                >
+                  💰 Cobrar y entregar
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="flex-1 border-amber-300 bg-white text-amber-800 hover:bg-amber-100"
+                  onClick={openAdjustInMostrador}
+                >
+                  🛒 Ajustar en Mostrador
+                </Button>
+              </div>
+              {(order.status === "preparing" || order.status === "ready") && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="w-full border-amber-300 bg-white text-amber-800 hover:bg-amber-100"
+                  disabled={printing}
+                  onClick={() => handlePrint("retiro")}
+                >
+                  {printing ? "🖨️ Imprimiendo..." : "🖨️ Imprimir talón de retiro (nombre + Nro.)"}
+                </Button>
+              )}
             </div>
           )}
 
@@ -2133,6 +2180,7 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
         customerName={order.customer_name}
         pickupNumber={order.pickup_number ?? null}
         bankAccounts={bankAccounts}
+        onAdjustInPos={openAdjustInMostrador}
         onClose={() => setShowCharge(false)}
         onCharged={() => {
           setShowCharge(false);

@@ -1174,14 +1174,36 @@ function VendorDashboardInner() {
       // El server devuelve items/total recalculados: usar esos (precios DB, no locales).
       const resolvedItems = (data.order?.items as OrderItem[] | undefined) ?? items;
       const resolvedNotes = (data.order?.modification_notes as string | null | undefined) ?? modificationNotes;
+      // Cobrar al retirar: modificar en "listo" devuelve el pedido a preparación
+      // y el servidor resetea el tildado — reflejarlo en la lista y el detalle.
+      const resolvedStatus = (data.order?.status as Order["status"] | undefined) ?? null;
+      const resolvedKitchenDone = (data.order?.kitchen_done as boolean[] | undefined) ?? null;
       setMsg(`Pedido ${orders.find((o) => o.id === orderId)?.pickup_number != null ? `Nro. ${orders.find((o) => o.id === orderId)?.pickup_number}` : `#${orderId.slice(0, 8)}`} modificado`);
       setOrders((prev) =>
         prev.map((o) =>
-          o.id === orderId ? { ...o, items: resolvedItems, modification_notes: resolvedNotes ?? null, total } : o
+          o.id === orderId
+            ? {
+                ...o,
+                items: resolvedItems,
+                modification_notes: resolvedNotes ?? null,
+                total,
+                ...(resolvedStatus ? { status: resolvedStatus } : {}),
+                ...(resolvedKitchenDone ? { kitchen_done: resolvedKitchenDone } : {}),
+              }
+            : o
         )
       );
       setSelectedOrder((prev) =>
-        prev && prev.id === orderId ? { ...prev, items: resolvedItems, modification_notes: resolvedNotes ?? null, total } : prev
+        prev && prev.id === orderId
+          ? {
+              ...prev,
+              items: resolvedItems,
+              modification_notes: resolvedNotes ?? null,
+              total,
+              ...(resolvedStatus ? { status: resolvedStatus } : {}),
+              ...(resolvedKitchenDone ? { kitchen_done: resolvedKitchenDone } : {}),
+            }
+          : prev
       );
       return { ok: true };
     } catch (err) {
@@ -1402,6 +1424,57 @@ function VendorDashboardInner() {
     window.addEventListener("portal:adjust-sale", handler);
     return () => window.removeEventListener("portal:adjust-sale", handler);
   }, [handleTabChange, isHybrid, vendor?.id]);
+
+  // Cobrar al retirar: cargar un pedido pendiente en el Mostrador para
+  // ajustarlo al retirar (agregar/quitar productos) y volver al detalle.
+  type LoadPendingCtx = {
+    orderId: string;
+    pickupNumber: number | null;
+    customerName: string;
+    customerPhone: string | null;
+    items: OrderItem[];
+  };
+  const [loadPendingCtx, setLoadPendingCtx] = useState<LoadPendingCtx | null>(null);
+  const clearLoadPendingCtx = useCallback(() => setLoadPendingCtx(null), []);
+  const handleLoadDone = useCallback(
+    (updatedOrder: any, orderId?: string) => {
+      setLoadPendingCtx(null);
+      handleTabChange("pedidos");
+      if (updatedOrder?.id) {
+        setOrders((prev) => prev.map((o) => (o.id === updatedOrder.id ? { ...o, ...updatedOrder } : o)));
+        setSelectedOrder((prev) =>
+          prev && prev.id === updatedOrder.id ? ({ ...prev, ...updatedOrder } as Order) : prev
+        );
+        if (updatedOrder?.id) {
+          setSelectedOrder((prev) =>
+            prev?.id === updatedOrder.id
+              ? (prev as Order)
+              : ({ ...(orders.find((o) => o.id === updatedOrder.id) ?? {}), ...updatedOrder } as Order)
+          );
+        }
+      } else if (orderId) {
+        void loadOrdersOnly();
+      }
+    },
+    [handleTabChange, loadOrdersOnly, orders]
+  );
+  useEffect(() => {
+    const handler = (ev: Event) => {
+      const d = (ev as CustomEvent<Partial<LoadPendingCtx>>).detail;
+      if (!d?.orderId || !Array.isArray(d.items)) return;
+      setLoadPendingCtx({
+        orderId: d.orderId,
+        pickupNumber: d.pickupNumber ?? null,
+        customerName: d.customerName || "",
+        customerPhone: d.customerPhone ?? null,
+        items: d.items as OrderItem[],
+      });
+      setSelectedOrder(null);
+      handleTabChange(isHybrid ? "mostrador" : "pos");
+    };
+    window.addEventListener("portal:load-pending-order", handler);
+    return () => window.removeEventListener("portal:load-pending-order", handler);
+  }, [handleTabChange, isHybrid]);
 
   const dashboardProps = useMemo(() => ({
     vendor, offers, categories, modifiers, gallery, bookings, msg,
@@ -2223,6 +2296,8 @@ function VendorDashboardInner() {
                       vendorId={vendor.id}
                       adjustContext={adjustCtx}
                       onAdjustDone={clearAdjustCtx}
+                      loadOrder={loadPendingCtx}
+                      onLoadDone={handleLoadDone}
                       active={tab === "mostrador"}
                     />
                   ) : (
@@ -2402,7 +2477,7 @@ function VendorDashboardInner() {
               {mountedTabs.has("pos") && (
                 <div className={tab === "pos" ? "" : "hidden"}>
                   {effectivePlan.can("pos") ? (
-                    <TabErrorBoundary tab="pos"><MemoMostrador vendorId={vendor.id} adjustContext={adjustCtx} onAdjustDone={clearAdjustCtx} active={tab === "pos"} /></TabErrorBoundary>
+                    <TabErrorBoundary tab="pos"><MemoMostrador vendorId={vendor.id} adjustContext={adjustCtx} onAdjustDone={clearAdjustCtx} loadOrder={loadPendingCtx} onLoadDone={handleLoadDone} active={tab === "pos"} /></TabErrorBoundary>
                   ) : (
                     <PlanLock
                       title="Mostrador"

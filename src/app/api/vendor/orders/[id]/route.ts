@@ -81,7 +81,7 @@ function customerNotificationText(
 }
 
 const RETURN_COLUMNS =
-  "customer_phone, customer_name, customer_address, total, payment_method, payment_status, notes, modification_notes, method, items, pickup_number, transfer_proof_url, track_token, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'cancel_reason') THEN cancel_reason ELSE NULL END AS cancel_reason, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'cancelled_by') THEN cancelled_by ELSE NULL END AS cancelled_by, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'kitchen_done') THEN kitchen_done ELSE '[]'::jsonb END AS kitchen_done, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_zone_id') THEN delivery_zone_id ELSE NULL END AS delivery_zone_id, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_zone_name') THEN delivery_zone_name ELSE NULL END AS delivery_zone_name, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_out_of_area') THEN delivery_out_of_area ELSE false END AS delivery_out_of_area, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_fee') THEN delivery_fee ELSE 0 END AS delivery_fee, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'weight_confirmed_at') THEN weight_confirmed_at ELSE NULL END AS weight_confirmed_at, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'weight_estimated_total') THEN weight_estimated_total ELSE NULL END AS weight_estimated_total, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'weight_approved_at') THEN weight_approved_at ELSE NULL END AS weight_approved_at, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'cash_box_id') THEN cash_box_id ELSE NULL END AS cash_box_id, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'pay_at_pickup') THEN pay_at_pickup ELSE false END AS pay_at_pickup";
+  "status, customer_phone, customer_name, customer_address, total, payment_method, payment_status, notes, modification_notes, method, items, pickup_number, transfer_proof_url, track_token, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'cancel_reason') THEN cancel_reason ELSE NULL END AS cancel_reason, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'cancelled_by') THEN cancelled_by ELSE NULL END AS cancelled_by, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'kitchen_done') THEN kitchen_done ELSE '[]'::jsonb END AS kitchen_done, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_zone_id') THEN delivery_zone_id ELSE NULL END AS delivery_zone_id, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_zone_name') THEN delivery_zone_name ELSE NULL END AS delivery_zone_name, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_out_of_area') THEN delivery_out_of_area ELSE false END AS delivery_out_of_area, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'delivery_fee') THEN delivery_fee ELSE 0 END AS delivery_fee, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'weight_confirmed_at') THEN weight_confirmed_at ELSE NULL END AS weight_confirmed_at, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'weight_estimated_total') THEN weight_estimated_total ELSE NULL END AS weight_estimated_total, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'weight_approved_at') THEN weight_approved_at ELSE NULL END AS weight_approved_at, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'cash_box_id') THEN cash_box_id ELSE NULL END AS cash_box_id, CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'pay_at_pickup') THEN pay_at_pickup ELSE false END AS pay_at_pickup";
 
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const params = await context.params;
@@ -382,7 +382,12 @@ export async function PATCH(
   // pesa cuando el producto está en la balanza, no cuando el pedido entra.
   const isWeightPending =
     currentOrder.weight_confirmed_at == null && currentOrder.weight_estimated_total != null;
-  if (isModifyOnly && currentOrder.status !== "new" && !(isWeightPending && currentOrder.status !== "completed" && currentOrder.status !== "cancelled")) {
+  // Cobrar al retirar: el ticket abierto sigue editable hasta el retiro
+  // (agregar/quitar productos en preparación o listo). Al modificar en
+  // "listo" vuelve a preparación y el tildado se rehace (abajo).
+  const payPickupEditable =
+    isPayAtPickupPending && (currentOrder.status === "preparing" || currentOrder.status === "ready");
+  if (isModifyOnly && currentOrder.status !== "new" && !payPickupEditable && !(isWeightPending && currentOrder.status !== "completed" && currentOrder.status !== "cancelled")) {
     return NextResponse.json(
       { error: "Solo se pueden modificar pedidos en estado nuevo" },
       { status: 400 }
@@ -482,6 +487,9 @@ export async function PATCH(
   try {
     order = await withTransaction(async (tx) => {
       const updateData: Record<string, unknown> = {};
+      // Cobrar al retirar: modificar un pedido "listo" lo devuelve a
+      // preparación (se re-tilda el empaque antes de cobrar).
+      let statusRevertedToPreparing = false;
       // Tolerante a migración de progreso de cocina sin aplicar.
       let hasKitchenCol = false;
       try {
@@ -680,7 +688,12 @@ export async function PATCH(
           method: currentOrder.method,
           deliveryFee: fullVendor?.delivery_fee,
           freeDeliveryMin: fullVendor?.free_delivery_min,
-          paymentMethod: currentOrder.payment_method,
+          // Cobrar al retirar: el medio provisorio guardado es "efectivo" pero
+          // todavía no hay medio — sin descuento de efectivo al recalcular.
+          paymentMethod:
+            currentOrder.pay_at_pickup === true && currentOrder.payment_status === "pending"
+              ? "transferencia"
+              : currentOrder.payment_method,
           cashDiscountPct: fullVendor?.cash_discount_pct ?? null,
           // El comercio edita el peso real: la balanza manda, sin paso/mínimo.
           skipWeightRules: true,
@@ -736,6 +749,12 @@ export async function PATCH(
           updateData.kitchen_done = JSON.stringify(
             Array.from({ length: pricing.items.length }, () => false)
           );
+        }
+        // Cobrar al retirar: si estaba listo para retirar, vuelve a
+        // preparación — se re-empaqueta y se reimprime el talón antes de cobrar.
+        if (payPickupEditable && currentOrder.status === "ready") {
+          updateData.status = "preparing";
+          statusRevertedToPreparing = true;
         }
       }
 
@@ -830,6 +849,12 @@ export async function PATCH(
         await tx.queryVoid(
           `INSERT INTO order_status_log (order_id, status) VALUES ($1, $2)`,
           [params.id, status]
+        );
+      }
+      if (statusRevertedToPreparing) {
+        await tx.queryVoid(
+          `INSERT INTO order_status_log (order_id, status) VALUES ($1, 'preparing')`,
+          [params.id]
         );
       }
 

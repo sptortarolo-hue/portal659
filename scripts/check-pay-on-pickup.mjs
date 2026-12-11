@@ -27,6 +27,8 @@ const mostrador = read("src/components/vendor/mostrador.tsx");
 const detail = read("src/components/dashboard/order-detail-modal.tsx");
 const kanban = read("src/components/dashboard/orders-kanban.tsx");
 const chargeModal = read("src/components/dashboard/order-charge-modal.tsx");
+const thermal = read("src/lib/thermal-printer.ts");
+const dashboardPage = read("src/app/vendor/dashboard/page.tsx");
 const migrationPath = join(root, "supabase/self-host/migrate-pay-on-pickup.sql");
 
 let failures = 0;
@@ -72,7 +74,7 @@ check("vuelto insuficiente → 400", /El monto entregado no alcanza el total del
 check("sella medio + pago al cobrar", /updateData\.payment_method = charge\.method/.test(patchRoute) && /updateData\.payment_status = "paid"/.test(patchRoute));
 check("filas del desglose en la misma tx", /insertOrderPayments\(tx, \{[\s\S]*?orderId: params\.id/.test(patchRoute));
 check("RETURN_COLUMNS tolerante a la migración", /column_name = 'pay_at_pickup'\) THEN pay_at_pickup ELSE false END AS pay_at_pickup/.test(patchRoute));
-check("sin estado de pedido nuevo (el flow no cambia)", !/pay_at_pickup.*status.*=.*"pending"/.test(patchRoute));
+check("sin estado de pedido nuevo (el flow no cambia)", !/updateData\.status = "pending"/.test(patchRoute) && !/status:\s*"pending"/.test(patchRoute));
 
 // --- 4. UI ------------------------------------------------------------------
 check("modal de cobro manda status + charge_on_complete", /status: "completed",\s*charge_on_complete/.test(chargeModal));
@@ -84,6 +86,22 @@ check("detalle: banner + botón cobrar y entregar", /isPayAtPickupPending/.test(
 check("detalle: el atajo Entregar ya se oculta", /!isPayAtPickupPending &&\s*\n\s*!isBlockedByPayment/.test(detail));
 check("Kanban: badge al retirar", /Cobrar al retirar \$/.test(kanban));
 check("Kanban: avance frenado en Listo", /payAtPickupCard && order\.status === "ready"/.test(kanban));
+
+// --- 5. nombre + talón + modificar al retirar ------------------------------
+check("nombre obligatorio al armar (server)", /El pedido pendiente de cobro requiere el nombre del cliente/.test(posRoute));
+check("nombre obligatorio al armar (Mostrador)", /payAtPickupEff && !customerName\.trim\(\)/.test(mostrador));
+check("PATCH: excepción de edición para pendientes", /payPickupEditable =\s*\n?\s*isPayAtPickupPending && \(currentOrder\.status === "preparing" \|\| currentOrder\.status === "ready"\)/.test(patchRoute));
+check("PATCH: modificar en listo vuelve a preparación", /updateData\.status = "preparing"/.test(patchRoute) && /statusRevertedToPreparing/.test(patchRoute));
+check("PATCH: edición sin descuento de efectivo anticipado", /pay_at_pickup === true && currentOrder\.payment_status === "pending"\s*\n?\s*\? "transferencia"/.test(patchRoute));
+check("PATCH: RETURN_COLUMNS incluye status (refresh tras modificar)", /const RETURN_COLUMNS =\s*\n\s*"status,/.test(patchRoute));
+check("talón: nombre + monto solo para pendientes", /pay_at_pickup === true && !order\.paid_at/.test(thermal) && /A cobrar al retirar:/.test(thermal));
+check("detalle: modificar habilitado en pendientes", /order\.pay_at_pickup === true && order\.payment_status === "pending"/.test(detail));
+check("detalle: botón de talón al estar en preparación/listo", /Imprimir talón de retiro/.test(detail) && /handlePrint\("retiro"\)/.test(detail));
+check("detalle: puente a Mostrador", /portal:load-pending-order/.test(detail) && /onAdjustInPos/.test(detail));
+check("modal de cobro: ajustar en Mostrador", /onAdjustInPos/.test(chargeModal) && /Ajustar productos en Mostrador/.test(chargeModal));
+check("dashboard: escucha y pasa el contexto al Mostrador", /portal:load-pending-order/.test(dashboardPage) && /loadOrder=\{loadPendingCtx\}/.test(dashboardPage));
+check("Mostrador: modo carga con guardado por PATCH de ítems", /saveLoadedOrder/.test(mostrador) && /onLoadDone\?\.\(updated, orderId\)/.test(mostrador));
+check("Mostrador: la carga no pisa en silencio una venta en curso", /Hay una venta en curso en el Mostrador/.test(mostrador));
 
 if (failures > 0) {
   console.error(`\n${failures} invariante(s) incumplida(s)`);

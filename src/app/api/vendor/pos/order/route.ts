@@ -156,6 +156,15 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
+  // Cobrar al retirar es un ticket abierto CON NOMBRE (así se busca al
+  // retirar): sin nombre real no se arma. "Mostrador" es el placeholder del
+  // panel cuando el campo va vacío — tampoco cuenta como nombre.
+  if (payAtPickup && (!String(customerName || "").trim() || String(customerName || "").trim() === "Mostrador")) {
+    return NextResponse.json(
+      { error: "El pedido pendiente de cobro requiere el nombre del cliente" },
+      { status: 400 }
+    );
+  }
 
   // "¿Con cuánto paga?" (mostrador, efectivo): monto con el que abona el
   // cliente. Se valida contra el total REAL más abajo (el servidor lo

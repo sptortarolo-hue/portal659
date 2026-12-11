@@ -17,6 +17,8 @@ type Props = {
   customerName?: string | null;
   pickupNumber?: number | null;
   bankAccounts?: VendorBankAccount[] | null;
+  /** Carga el pedido en el Mostrador para agregar/quitar productos y volver. */
+  onAdjustInPos?: () => void;
   onClose: () => void;
   /** Cobro registrado (el server ya pasó el pedido a entregado). */
   onCharged: (order: Record<string, unknown>) => void;
@@ -35,7 +37,7 @@ const SINGLE_METHODS: { key: SplitMethod; label: string }[] = [
  * atómico al servidor. La Factura C se emite después desde el detalle con
  * el botón "Facturar" de siempre.
  */
-export function OrderChargeModal({ orderId, total, customerName, pickupNumber, bankAccounts, onClose, onCharged }: Props) {
+export function OrderChargeModal({ orderId, total, customerName, pickupNumber, bankAccounts, onAdjustInPos, onClose, onCharged }: Props) {
   const [mode, setMode] = useState<"single" | "split">("single");
   const [method, setMethod] = useState<SplitMethod>("efectivo");
   const [tendered, setTendered] = useState("");
@@ -203,6 +205,18 @@ export function OrderChargeModal({ orderId, total, customerName, pickupNumber, b
             compact
             accounts={bankAccounts || null}
           />
+        )}
+
+        {onAdjustInPos && (
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+            onClick={onAdjustInPos}
+            disabled={busy}
+          >
+            🛒 Ajustar productos en Mostrador
+          </Button>
         )}
 
         {error && (

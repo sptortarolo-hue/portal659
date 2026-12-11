@@ -46,6 +46,7 @@ export function MxCatalogManager({ products, overrides, disabled = false, disabl
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [shown, setShown] = useState(PAGE);
@@ -106,6 +107,12 @@ export function MxCatalogManager({ products, overrides, disabled = false, disabl
     [products, rows]
   );
 
+  /** Ocultos por el eje MX (`hidden_in_mx`): los únicos que "Mostrar todo" puede devolver. */
+  const hiddenMxCount = useMemo(
+    () => products.filter((p) => rows[p.id]?.hiddenInMx === true).length,
+    [products, rows]
+  );
+
   async function patch(p: Product, body: Record<string, unknown>, successMsg?: string) {
     if (disabled) return;
     setBusyId(p.id);
@@ -157,8 +164,17 @@ export function MxCatalogManager({ products, overrides, disabled = false, disabl
     setEditingId(null);
   }
 
+  /** Refrescar overrides desde el servidor (una sola fuente) tras un bulk. */
+  async function refreshOverrides() {
+    const cfg = await fetch("/api/vendor/menu-experience", { cache: "no-store" }).then((r) => r.json()).catch(() => ({}));
+    const fresh = (cfg.overrides || {}) as Record<string, MxProductOverride>;
+    setRows(fresh);
+    onOverridesChange?.(fresh);
+  }
+
   async function hideOutOfStock() {
-    if (disabled) return;
+    if (disabled || bulkBusy) return;
+    setBulkBusy(true);
     setMsg("");
     try {
       const res = await fetch("/api/vendor/menu-experience/hide-out-of-stock", { method: "POST" });
@@ -172,14 +188,38 @@ export function MxCatalogManager({ products, overrides, disabled = false, disabl
         setMsg("No hay productos visibles con stock 0.");
         return;
       }
-      // Refrescar overrides desde el servidor (una sola fuente).
-      const cfg = await fetch("/api/vendor/menu-experience", { cache: "no-store" }).then((r) => r.json()).catch(() => ({}));
-      const fresh = (cfg.overrides || {}) as Record<string, MxProductOverride>;
-      setRows(fresh);
-      onOverridesChange?.(fresh);
+      await refreshOverrides();
       setMsg(`${hiddenIds.length} productos sin stock quedaron ocultos.`);
     } catch {
       setMsg("No se pudieron ocultar los sin stock.");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  /** Contrapartida bulk: devuelve a la carta todo lo oculto en MX (ver endpoint). */
+  async function showAllHidden() {
+    if (disabled || bulkBusy) return;
+    setBulkBusy(true);
+    setMsg("");
+    try {
+      const res = await fetch("/api/vendor/menu-experience/show-all-hidden", { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMsg(data.error || "No se pudieron mostrar los productos ocultos.");
+        return;
+      }
+      const shownIds: string[] = Array.isArray(data.ids) ? data.ids : [];
+      if (!shownIds.length) {
+        setMsg("No hay productos ocultos en la carta.");
+        return;
+      }
+      await refreshOverrides();
+      setMsg(`${shownIds.length} productos volvieron a mostrarse en la carta.`);
+    } catch {
+      setMsg("No se pudieron mostrar los productos ocultos.");
+    } finally {
+      setBulkBusy(false);
     }
   }
 
@@ -194,8 +234,17 @@ export function MxCatalogManager({ products, overrides, disabled = false, disabl
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" onClick={hideOutOfStock} disabled={disabled}>
+            <Button variant="secondary" size="sm" onClick={hideOutOfStock} disabled={disabled || bulkBusy}>
               Ocultar sin stock
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={showAllHidden}
+              disabled={disabled || bulkBusy || hiddenMxCount === 0}
+              title={hiddenMxCount === 0 ? "No hay productos ocultos en la carta" : "Vuelve a mostrar todo lo oculto en la carta (no reactiva productos no disponibles u offline del catálogo)"}
+            >
+              {bulkBusy ? "…" : hiddenMxCount > 0 ? `Mostrar todo (${hiddenMxCount})` : "Mostrar todo"}
             </Button>
           </div>
         </div>

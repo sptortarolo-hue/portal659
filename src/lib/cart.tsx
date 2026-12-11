@@ -115,8 +115,8 @@ type CartContextValue = {
   vendor: CartVendor | null;
   items: CartItem[];
   addItem: (vendor: CartVendor, item: CartItem) => boolean;
-  removeItem: (offerId: string, modifiers?: CartModifier[]) => void;
-  setQty: (offerId: string, qty: number, modifiers?: CartModifier[]) => void;
+  removeItem: (offerId: string, modifiers?: CartModifier[], comboMembers?: CartItem["comboMembers"]) => void;
+  setQty: (offerId: string, qty: number, modifiers?: CartModifier[], comboMembers?: CartItem["comboMembers"]) => void;
   loadOrder: (vendor: CartVendor, items: CartItem[]) => void;
   clear: () => void;
   total: number;
@@ -220,13 +220,15 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     return switched;
   }, []);
 
-  const removeItem = useCallback((offerId: string, modifiers?: CartModifier[]) => {
+  const removeItem = useCallback((offerId: string, modifiers?: CartModifier[], comboMembers?: CartItem["comboMembers"]) => {
     setState((prev) => {
       const modifierKey = JSON.stringify(modifiers || []);
+      const membersKey = comboMembers === undefined ? null : comboMembersKey(comboMembers);
       const next = {
         vendor: prev.vendor,
         items: prev.items.filter(
-          (i) => !(i.offerId === offerId && JSON.stringify(i.modifiers || []) === modifierKey)
+          (i) => !(i.offerId === offerId && JSON.stringify(i.modifiers || []) === modifierKey
+            && (membersKey === null || comboMembersKey(i.comboMembers) === membersKey))
         ),
       };
       saveCart(next);
@@ -234,18 +236,16 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const setQty = useCallback((offerId: string, qty: number, modifiers?: CartModifier[]) => {
+  const setQty = useCallback((offerId: string, qty: number, modifiers?: CartModifier[], comboMembers?: CartItem["comboMembers"]) => {
     setState((prev) => {
       const modifierKey = JSON.stringify(modifiers || []);
+      const membersKey = comboMembers === undefined ? null : comboMembersKey(comboMembers);
+      const matches = (i: CartItem) =>
+        i.offerId === offerId && JSON.stringify(i.modifiers || []) === modifierKey
+        && (membersKey === null || comboMembersKey(i.comboMembers) === membersKey);
       const items = qty <= 0
-        ? prev.items.filter(
-            (i) => !(i.offerId === offerId && JSON.stringify(i.modifiers || []) === modifierKey)
-          )
-        : prev.items.map((i) =>
-            i.offerId === offerId && JSON.stringify(i.modifiers || []) === modifierKey
-              ? { ...i, qty }
-              : i
-          );
+        ? prev.items.filter((i) => !matches(i))
+        : prev.items.map((i) => (matches(i) ? { ...i, qty } : i));
       const next = { vendor: prev.vendor, items };
       saveCart(next);
       return next;

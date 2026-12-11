@@ -402,12 +402,12 @@ function ProductCard({ p }: { p: any }) {
   const packSize = Number(p.pack_size) >= 2 ? Number(p.pack_size) : null;
   // Se puede sumar a la lista aunque no haya pedido (carta sola): la lista es
   // informativa y vive en su propio almacenamiento.
-  // Combos y venta por kilo no se agregan con un toque (necesitan armado/peso):
-  // en modo pedido no hay quick-add; en lista informativa sí (es un apunte).
+  // Combos y venta por kilo nunca van con un toque (necesitan armado/peso):
+  // la tarjeta abre la ficha, que ya arma el combo y pesa con reglas.
   const isCombo = (p as { mx_combo?: boolean }).mx_combo === true;
   const isKg = p.unit === "kg";
   const canQuickAdd = (ordering || informative) && vendor && available && variants.length === 0
-    && !(ordering && (isCombo || isKg));
+    && !(isCombo || isKg);
   const price = p.promo_price != null ? Number(p.promo_price) : Number(p.price ?? 0);
 
   return (

@@ -30,9 +30,13 @@ La carta completa sólo se sirve si `enabled && published`. En borrador/pausada,
 
 `POST /api/menu-experience/order` (rate-limit 10/min): revalida mesa con token, plan `mesas`, horario, productos ocultos en MX e idempotencia por `client_key` (tolerante). Crea `orders.channel='mesa'` con `table_id`, marca la mesa `ocupada`, campana + push al dueño y descuentos (`cash/promo/volume`) persistidos. **No reserva stock** (descuenta al cerrar la mesa, como el flujo de mesas actual) y no genera ficha CRM (el teléfono de mesa no es del cliente). El pago se define al cerrar la mesa; en el panel MX sólo se registra el medio elegido (no cobra online).
 
+**Paridad de venta en la ficha**: combos armables por unidad (constructor compartido en modo línea; el modelo público expone `comboMembersByProduct` + variantes de miembros con la misma allowlist, sin costos) y venta por kilo con las reglas del comercio (`weight_step_kg`/`weight_min_kg`: input decimal, chips, ± por paso y error en vivo). En la carta sola (`menu_only`) ambos entran a la lista informativa con su snapshot (`comboMembers` / `unit:'kg'`), que nunca toca el carrito. Las tarjetas nunca hacen quick-add de combo/kilo: abren la ficha.
+
+**Catálogo (panel)**: “Ocultar sin stock” (bulk) tiene su contrapartida **“Mostrar todo (N)”** (`POST /api/vendor/menu-experience/show-all-hidden`): devuelve a la carta todo lo oculto con `hidden_in_mx`; no reactiva `available=false` ni `online_available=false` (ejes del catálogo, se manejan por producto).
+
 ## Datos
 
-Reusa `vendors`, `products`, `vendor_categories`, `product_variants`, `product_images`, `product_modifiers`/`modifier_groups`, `combo_items` (sólo lectura de precio al pedir), `orders`, `tables`. Nuevo `menu_experience*` sólo presentación; `products.ingredients`/`products.allergens` nullable. **Nunca** `cost_*`, `mp_*`, `fiscal_*`, `preview_token`, `print_token`, supplier ni márgenes en el payload público.
+Reusa `vendors`, `products`, `vendor_categories`, `product_variants`, `product_images`, `product_modifiers`/`modifier_groups`, `combo_items` (componentes para armar en la ficha), `orders`, `tables`. Nuevo `menu_experience*` sólo presentación; `products.ingredients`/`products.allergens` nullable. **Nunca** `cost_*`, `mp_*`, `fiscal_*`, `preview_token`, `print_token`, supplier ni márgenes en el payload público.
 
 ## Migraciones
 

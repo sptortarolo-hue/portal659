@@ -161,7 +161,7 @@ function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initial
 
       {(effectiveOrdering || informative) && (
         <MxOrderPanel
-          vendor={{ id: cartVendor.id, slug: cartVendor.slug, storeName: cartVendor.storeName, whatsapp: cartVendor.whatsapp, vertical: cartVendor.vertical ?? null, hours: cartVendor.hours ?? null }}
+          vendor={{ id: cartVendor.id, slug: cartVendor.slug, storeName: cartVendor.storeName, whatsapp: cartVendor.whatsapp, vertical: cartVendor.vertical ?? null, hours: cartVendor.hours ?? null, weightStepKg: cartVendor.weightStepKg ?? null, weightMinKg: cartVendor.weightMinKg ?? null }}
           methods={activeMethods}
           mesaName={hasMesaTable ? table?.name ?? null : null}
           tableId={hasMesaTable ? table?.id ?? null : null}
@@ -175,6 +175,8 @@ function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initial
         <MxProductDetail
           product={openProduct}
           variants={(model.variantsByProduct[String(openProduct.id)] as any) || []}
+          comboMembers={(model.comboMembersByProduct?.[String(openProduct.id)] as any) || []}
+          comboVariantsBy={(model.variantsByProduct as any) || {}}
           modifiers={(model.modifiersByProduct[String(openProduct.id)] as any) || []}
           images={(model.imagesByProduct[String(openProduct.id)] as any) || []}
           override={overridesTyped[String(openProduct.id)] || null}

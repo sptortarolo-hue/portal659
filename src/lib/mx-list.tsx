@@ -34,6 +34,8 @@ export type MxListItem = {
   packPrice?: number | null;
   /** "kg" = fraccionado por peso (qty decimal). */
   unit?: string | null;
+  /** Componentes elegidos si el ítem es un combo (armado por unidad). */
+  comboMembers?: { product_id: string; name: string; qty: number; variant_id?: string | null; color?: string | null; talle?: string | null }[];
   image?: string | null;
 };
 
@@ -43,7 +45,7 @@ export type MxListState = { items: MxListItem[]; notes: string; savedAt?: number
 export const MX_LIST_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** Clave de línea: todo lo que identifica a una línea (para add/setQty/remove). */
-export type MxListLineKey = Pick<MxListItem, "offerId" | "variantId" | "modifiers" | "unit">;
+export type MxListLineKey = Pick<MxListItem, "offerId" | "variantId" | "modifiers" | "unit" | "comboMembers">;
 
 type MxListApi = {
   items: MxListItem[];
@@ -68,6 +70,8 @@ function storageKey(vendorId: string): string {
  * Firma ÚNICA de línea (add/setQty/remove la comparten: antes cada una firmaba
  * distinto y las líneas con variante/unidad quedaban inmutables).
  */
+type ComboMemberKey = { product_id: string; variant_id?: string | null; qty: number };
+
 export function mxListLineSignature(i: MxListLineKey): string {
   return JSON.stringify([
     String(i.offerId),
@@ -75,6 +79,8 @@ export function mxListLineSignature(i: MxListLineKey): string {
     // Orden independiente: las mismas opciones en otro orden son la misma línea.
     (i.modifiers || []).map((m) => [m.group, m.label]).sort((a, b) => `${a[0]}|${a[1]}`.localeCompare(`${b[0]}|${b[1]}`)),
     i.unit ?? null,
+    // Dos armados distintos del mismo combo NO se fusionan (misma regla que el carrito).
+    (i.comboMembers || []).map((m: ComboMemberKey) => [String(m.product_id), String(m.variant_id || ""), Number(m.qty) || 1]),
   ]);
 }
 
@@ -128,7 +134,11 @@ export function MxListProvider({ vendorId, children }: { vendorId: string; child
   useEffect(() => { saveList(vendorId, state); }, [vendorId, state]);
 
   const addItem = useCallback((item: MxListItem) => {
-    const clean: MxListItem = { ...item, qty: Math.max(1, Number(item.qty) || 1) };
+    // Por peso la cantidad es decimal (0,5 kg): nunca forzar entero ni piso 1.
+    const clean: MxListItem = item.unit === "kg"
+      ? { ...item, qty: Math.round((Number(item.qty) || 0) * 1000) / 1000 }
+      : { ...item, qty: Math.max(1, Number(item.qty) || 1) };
+    if (clean.unit === "kg" && !(clean.qty > 0)) return false;
     let created = false;
     setState((prev) => {
       const sig = signature(clean);

@@ -224,6 +224,8 @@ export type MxPublicModel = {
   featuredIds: string[];
   modifiersByProduct: Record<string, unknown[]>;
   variantsByProduct: Record<string, unknown[]>;
+  /** Combo → componentes (combo_items de combos visibles), para armar en la ficha. */
+  comboMembersByProduct: Record<string, { product_id: string; name: string; qty: number }[]>;
   imagesByProduct: Record<string, unknown[]>;
   overrides: Record<string, MxProductOverride>;
   table: MxTable | null;
@@ -270,21 +272,40 @@ export async function buildMxPublicModel(opts: {
     .filter((p: any) => !overrides[String(p.id)]?.hiddenInMx)
     .map((p: any) => sanitizePublicProduct({ ...p, ...(overrides[String(p.id)] ? { mx: publicOverride(overrides[String(p.id)]) } : {}) }));
 
-  // Combos: la carta MX no arma combos por variante todavía. Se marca el
-  // producto para que la UI no ofrezca compra directa (quick-add) y en su
-  // lugar se pida en el local. Tolerante a la migración sin aplicar.
+  // Combos: componentes de los combos visibles (combo_items) para armarlos
+  // en la ficha igual que el micrositio. Se marca `mx_combo` para que la UI
+  // no ofrezca quick-add directo (necesita armado). Tolerante a la migración
+  // sin aplicar. Las variantes de los miembros se suman más abajo.
+  const comboMembersByProduct: Record<string, { product_id: string; name: string; qty: number }[]> = {};
+  const comboMemberIds = new Set<string>();
   try {
     if (await hasTable(poolTx(), "combo_items") && products.length) {
-      const comboRows = await queryMany<{ combo_product_id: string }>(
-        `SELECT DISTINCT combo_product_id FROM combo_items WHERE vendor_id = $1 AND combo_product_id = ANY($2::uuid[])`,
+      const comboRows = await queryMany<{
+        combo_product_id: string; member_product_id: string; qty: number; member_name: string;
+      }>(
+        `SELECT ci.combo_product_id, ci.member_product_id, ci.qty, p.name AS member_name
+           FROM combo_items ci
+           JOIN products p ON p.id = ci.member_product_id
+          WHERE ci.vendor_id = $1 AND ci.combo_product_id = ANY($2::uuid[])
+          ORDER BY ci.combo_product_id, ci.position`,
         [vendorId, products.map((p) => String(p.id))]
-      ).catch(() => [] as { combo_product_id: string }[]);
-      const comboIds = new Set((comboRows || []).map((r) => String(r.combo_product_id)));
-      if (comboIds.size) {
-        for (const p of products) if (comboIds.has(String(p.id))) (p as Record<string, unknown>).mx_combo = true;
+      ).catch(() => []);
+      for (const r of comboRows || []) {
+        const comboId = String(r.combo_product_id);
+        (comboMembersByProduct[comboId] ||= []).push({
+          product_id: String(r.member_product_id),
+          name: String(r.member_name ?? ""),
+          qty: Math.max(1, Math.floor(Number(r.qty) || 1)),
+        });
+        comboMemberIds.add(String(r.member_product_id));
+      }
+      if (Object.keys(comboMembersByProduct).length) {
+        for (const p of products) {
+          if (comboMembersByProduct[String(p.id)]?.length) (p as Record<string, unknown>).mx_combo = true;
+        }
       }
     }
-  } catch { /* sin marca: comportamiento anterior */ }
+  } catch { /* sin combos: comportamiento anterior */ }
 
   const featuredIds = mxFeaturedIds(products as MxProduct[], mx, overrides);
 
@@ -346,6 +367,23 @@ export async function buildMxPublicModel(opts: {
     position: r.position as number,
   }));
   const variantsByProduct = sanitizeByProduct(carta.variantsByProduct, visibleIds, pickPublicVariant);
+  // Variantes de COMPONENTES de combo que no son productos visibles de la
+  // carta (la carta-data sólo las trae para has_variants visibles): sin esto
+  // el armado por unidad no tiene qué elegir. Misma allowlist pública.
+  const missingMemberIds = [...comboMemberIds].filter((id) => !(variantsByProduct[id]?.length));
+  if (missingMemberIds.length) {
+    try {
+      const memberVariantRows = await queryMany<Record<string, unknown>>(
+        `SELECT * FROM product_variants WHERE product_id = ANY($1::uuid[]) ORDER BY position ASC`,
+        [missingMemberIds]
+      ).catch(() => []);
+      for (const r of memberVariantRows || []) {
+        const pid = String(r.product_id ?? "");
+        if (!pid) continue;
+        (variantsByProduct[pid] ||= []).push(pickPublicVariant(r));
+      }
+    } catch { /* sin variantes de miembros: el combo se pide tal cual */ }
+  }
   const imagesByProduct = sanitizeByProduct(carta.imagesByProduct, visibleIds, pickPublicImage);
 
   // Overrides públicos: sólo visibles y sólo los campos de presentación.
@@ -394,6 +432,7 @@ export async function buildMxPublicModel(opts: {
     featuredIds: [...featuredIds],
     modifiersByProduct,
     variantsByProduct,
+    comboMembersByProduct,
     imagesByProduct,
     overrides: publicOverrides,
     table,

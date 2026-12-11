@@ -8,10 +8,11 @@ import { toE164 } from "@/lib/phone";
 import { mesaNameLabel } from "@/lib/menu-experience";
 import { newClientKey } from "@/lib/offline-actions";
 import { useMxList, type MxListModifier } from "@/lib/mx-list";
+import { readWeightRules, nudgeWeight } from "@/lib/weight-rules";
 import { MxConfirmation } from "./mx-confirmation";
 import { MxWaiterList } from "./mx-waiter-list";
 
-type VendorBrief = { id: string; slug: string; storeName: string; whatsapp?: string | null; vertical?: string | null; hours?: string | null };
+type VendorBrief = { id: string; slug: string; storeName: string; whatsapp?: string | null; vertical?: string | null; hours?: string | null; weightStepKg?: number | null; weightMinKg?: number | null };
 
 type Props = {
   vendor: VendorBrief;
@@ -34,6 +35,7 @@ type Line = {
   modifiers?: (CartModifier | MxListModifier)[];
   packSize?: number | null;
   unit?: string | null;
+  comboMembers?: CartItem["comboMembers"];
 };
 
 /** Fuente de ítems según el modo: carrito (pedido real) o lista MX (informativa). */
@@ -71,6 +73,7 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering, 
               variantId: line.variantId ?? null,
               modifiers: (line.modifiers as MxListModifier[]) ?? [],
               unit: line.unit ?? null,
+              comboMembers: line.comboMembers ?? undefined,
             },
             qty
           ),
@@ -80,6 +83,7 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering, 
             variantId: line.variantId ?? null,
             modifiers: (line.modifiers as MxListModifier[]) ?? [],
             unit: line.unit ?? null,
+            comboMembers: line.comboMembers ?? undefined,
           }),
         clear: mxList.clear,
         notes: mxList.notes,
@@ -90,8 +94,8 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering, 
       items: cart.items as unknown as Line[],
       count: cart.count,
       subtotal: cart.total,
-      setQty: (line, qty) => cart.setQty(line.offerId, qty, (line.modifiers as CartModifier[]) ?? null),
-      removeItem: (line) => cart.removeItem(line.offerId, (line.modifiers as CartModifier[]) ?? null),
+      setQty: (line, qty) => cart.setQty(line.offerId, qty, (line.modifiers as CartModifier[]) ?? null, line.comboMembers),
+      removeItem: (line) => cart.removeItem(line.offerId, (line.modifiers as CartModifier[]) ?? null, line.comboMembers),
       clear: cart.clear,
       notes: "",
       setNotes: () => {},
@@ -139,7 +143,18 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering, 
   const lines = useMemo(() => source.items, [source.items]);
   const subtotal = source.subtotal;
   const itemsCount = source.count;
-  function keyOf(i: Line) { return JSON.stringify(i.modifiers || []); }
+  function keyOf(i: Line) {
+    return JSON.stringify([
+      i.modifiers || [],
+      (i.comboMembers || []).map((m) => [m.product_id, m.variant_id || "", m.qty]),
+    ]);
+  }
+  const weightRules = useMemo(
+    () => readWeightRules(vendor.weightStepKg, vendor.weightMinKg),
+    [vendor.weightStepKg, vendor.weightMinKg]
+  );
+  const fmtQty = (i: Line) =>
+    i.unit === "kg" ? `${Number(i.qty).toLocaleString("es-AR", { maximumFractionDigits: 3 })} kg` : String(i.qty);
 
   async function submit() {
     setError("");
@@ -252,12 +267,17 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering, 
                 <div style={{ minWidth: 0 }}>
                   <p style={{ fontWeight: 600, fontSize: 14 }}>{i.name}</p>
                   {i.modifiers?.length ? <p className="mx-muted" style={{ fontSize: 12 }}>{i.modifiers.map((m) => m.label).join(", ")}</p> : null}
+                  {i.comboMembers?.length ? (
+                    <p className="mx-muted" style={{ fontSize: 12 }}>
+                      🧩 {(i.comboMembers || []).map((m) => (m.qty > 1 ? `${m.qty}× ${m.name}` : m.name)).join(" + ")}
+                    </p>
+                  ) : null}
                   <p className="mx-muted" style={{ fontSize: 12 }}>{money(cartLineTotal(i as never))}</p>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <button aria-label="Menos" onClick={() => source.setQty(i, Math.max(0, i.qty - (i.packSize && i.packSize >= 2 ? i.packSize : i.unit === "kg" ? 0.1 : 1)))} style={{ width: 44, height: 44, borderRadius: 8, border: "1px solid color-mix(in srgb, var(--mx-text) 14%, transparent)", background: "var(--mx-surface)" }}><Minus size={14} /></button>
-                  <span style={{ minWidth: 28, textAlign: "center", fontWeight: 700 }}>{i.unit === "kg" ? `${i.qty}kg` : i.qty}</span>
-                  <button aria-label="Más" onClick={() => source.setQty(i, i.qty + (i.packSize && i.packSize >= 2 ? i.packSize : i.unit === "kg" ? 0.1 : 1))} style={{ width: 44, height: 44, borderRadius: 8, border: "1px solid color-mix(in srgb, var(--mx-text) 14%, transparent)", background: "var(--mx-surface)" }}><Plus size={14} /></button>
+                  <button aria-label="Menos" onClick={() => source.setQty(i, i.unit === "kg" ? nudgeWeight(i.qty, -1, weightRules) : Math.max(0, i.qty - (i.packSize && i.packSize >= 2 ? i.packSize : 1)))} style={{ width: 44, height: 44, borderRadius: 8, border: "1px solid color-mix(in srgb, var(--mx-text) 14%, transparent)", background: "var(--mx-surface)" }}><Minus size={14} /></button>
+                  <span style={{ minWidth: 28, textAlign: "center", fontWeight: 700 }}>{fmtQty(i)}</span>
+                  <button aria-label="Más" onClick={() => source.setQty(i, i.unit === "kg" ? nudgeWeight(i.qty, 1, weightRules) : i.qty + (i.packSize && i.packSize >= 2 ? i.packSize : 1))} style={{ width: 44, height: 44, borderRadius: 8, border: "1px solid color-mix(in srgb, var(--mx-text) 14%, transparent)", background: "var(--mx-surface)" }}><Plus size={14} /></button>
                   <button aria-label="Quitar" onClick={() => source.removeItem(i)} style={{ width: 44, height: 44, borderRadius: 8, border: 0, background: "transparent", color: "var(--mx-muted)" }}><Trash2 size={14} /></button>
                 </div>
               </div>

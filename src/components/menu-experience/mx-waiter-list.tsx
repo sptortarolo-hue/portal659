@@ -82,16 +82,25 @@ export function MxWaiterList({ items, notes, total, mesaName, storeName, onClose
         <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
           {items.map((i) => (
             <li
-              key={`${i.offerId}-${i.variantId ?? ""}-${(i.modifiers || []).map((m) => m.label).join("|")}`}
+              key={`${i.offerId}-${i.variantId ?? ""}-${i.unit ?? ""}-${(i.modifiers || []).map((m) => m.label).join("|")}-${(i.comboMembers || []).map((m) => `${m.product_id}:${m.variant_id ?? ""}:${m.qty}`).join("|")}`}
               style={{
                 display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12,
                 padding: "10px 0", borderBottom: "1px solid color-mix(in srgb, var(--mx-text) 10%, transparent)",
               }}
             >
               <div style={{ minWidth: 0 }}>
-                <p style={{ fontWeight: 700, fontSize: 17, margin: 0 }}>{i.qty} × {i.name}</p>
+                <p style={{ fontWeight: 700, fontSize: 17, margin: 0 }}>
+                  {i.unit === "kg"
+                    ? `${Number(i.qty).toLocaleString("es-AR", { maximumFractionDigits: 3 })} kg de ${i.name}`
+                    : `${i.qty} × ${i.name}`}
+                </p>
                 {i.modifiers?.length ? (
                   <p className="mx-muted" style={{ fontSize: 12, marginTop: 2 }}>{i.modifiers.map((m) => m.label).join(", ")}</p>
+                ) : null}
+                {i.comboMembers?.length ? (
+                  <p className="mx-muted" style={{ fontSize: 12, marginTop: 2 }}>
+                    🧩 {(i.comboMembers || []).map((m) => (m.qty > 1 ? `${m.qty}× ${m.name}` : m.name)).join(" + ")}
+                  </p>
                 ) : null}
               </div>
               <strong style={{ fontSize: 16, whiteSpace: "nowrap" }}>{money(cartLineTotal(i as never))}</strong>

@@ -8,14 +8,20 @@ import type { ProductModifier, ProductVariant } from "@/types/database";
 import type { MxProductOverride, MxTheme } from "@/lib/menu-experience";
 import { mesaNameLabel } from "@/lib/menu-experience";
 import { mxRootStyle } from "./mx-theme-engine";
-import { activeOptions, isTotalMode, effectiveOptionPrice } from "@/lib/modifier-select";
+import { activeOptions, isTotalMode, effectiveOptionPrice, selectionHasPromo } from "@/lib/modifier-select";
 import { dimSuffix } from "@/lib/variant-utils";
+import { readWeightRules, isValidWeight, weightError, weightChips, weightStepLabel, nudgeWeight, weightToInput } from "@/lib/weight-rules";
 import { MxPrice } from "./mx-price";
 import { MxNoPhoto } from "./mx-no-photo";
 import { MxImage } from "./mx-image";
 import { AddToCartButton } from "@/components/offers/add-to-cart-button";
 import { VariantSelector } from "@/components/store/variant-selector";
-import type { CartVendor } from "@/lib/cart";
+import { ComboBuilderSheet } from "@/components/store/combo-builder";
+import { ModifierPicker } from "@/components/offers/modifier-picker";
+import { useCart, type CartModifier, type CartVendor } from "@/lib/cart";
+import { useMxList } from "@/lib/mx-list";
+import { useToast } from "@/lib/toast";
+import type { ComboMemberRow } from "@/lib/combo";
 
 type Props = {
   product: Record<string, unknown> & {
@@ -34,6 +40,10 @@ type Props = {
   };
   variants?: ProductVariant[];
   modifiers?: ProductModifier[];
+  /** Componentes del combo (combo_items) si el producto es combo: se arma acá. */
+  comboMembers?: { product_id: string; name: string; qty: number }[];
+  /** Variantes por producto del modelo (para las piezas del combo). */
+  comboVariantsBy?: Record<string, ProductVariant[]>;
   images?: { image_url: string; color?: string | null; position?: number }[];
   override?: MxProductOverride | null;
   vertical?: string | null;
@@ -54,6 +64,8 @@ export function MxProductDetail({
   product,
   variants = [],
   modifiers = [],
+  comboMembers = [],
+  comboVariantsBy = {},
   images = [],
   override,
   vertical,
@@ -130,6 +142,80 @@ export function MxProductDetail({
   const isMesa = !!mesaName;
   const waNumber = String(whatsapp ?? "").replace(/\D/g, "");
   const waHref = waNumber ? `https://wa.me/${waNumber}?text=${encodeURIComponent(`Hola, consulta por ${product.name}`)}` : null;
+
+  // --- Paridad de venta (combo / por kilo): mismos hooks que el micrositio.
+  const { addItem } = useCart();
+  const mxList = useMxList();
+  const { addToast } = useToast();
+  const [showCombo, setShowCombo] = useState(false);
+  const [kg, setKg] = useState("");
+  const [showKgMods, setShowKgMods] = useState(false);
+  const unitPrice = product.promo_price != null ? Number(product.promo_price) : Number(product.price ?? 0);
+  const isCombo = comboMembers.length > 0;
+  const isKgProduct = product.unit === "kg";
+  const weightRules = readWeightRules(vendor?.weightStepKg, vendor?.weightMinKg);
+  const kgNum = Number(String(kg).trim().replace(",", "."));
+  const kgOk = isValidWeight(kgNum, weightRules);
+  const kgErr = String(kg).trim() !== "" && !kgOk ? weightError(kgNum, weightRules, product.name) : null;
+
+  function finishAdd(toastMsg: string) {
+    addToast(toastMsg);
+    onAdd?.();
+    closeSheet();
+  }
+
+  /** Combo armado (constructor en modo línea): snapshot de piezas + modificadores propios. */
+  function addCombo(result: { members: ComboMemberRow[]; mods: { group: string; label: string }[] }) {
+    if (!vendor) return;
+    // El builder pasa los modificadores elegidos en runtime (con price_mod); el tipo público los angosta a {group,label}.
+    const mods = (result.mods as unknown as CartModifier[]) || [];
+    if (informative && !ordering) {
+      mxList.addItem({
+        offerId: product.id, name: product.name, price: unitPrice, qty: 1,
+        modifiers: mods.map((m) => ({ group: m.group, label: m.label, price_mod: m.price_mod, price_total: m.price_total })),
+        comboMembers: result.members, image: currentImg,
+      });
+      finishAdd(`${product.name} sumado a tu lista`);
+      return;
+    }
+    addItem(vendor, {
+      offerId: product.id, name: product.name, price: unitPrice, qty: 1,
+      modifiers: mods.length ? mods : undefined,
+      comboMembers: result.members,
+      cashExcluded: product.cash_discount_excluded === true || selectionHasPromo(modifiers, mods),
+      origPrice: Number(product.price ?? 0), hasPromo: product.promo_price != null,
+      image: currentImg,
+    });
+    finishAdd(`${product.name} agregado a tu pedido`);
+  }
+
+  /** Por kilo: cantidad decimal validada con las reglas del comercio (paso/mínimo). */
+  function addKg(mods: CartModifier[]) {
+    if (!vendor || !kgOk) return;
+    if (informative && !ordering) {
+      mxList.addItem({
+        offerId: product.id, name: product.name, price: unitPrice, qty: kgNum,
+        modifiers: mods.map((m) => ({ group: m.group, label: m.label, price_mod: m.price_mod, price_total: m.price_total })),
+        unit: "kg", image: currentImg,
+      });
+      finishAdd(`${product.name} (${kgNum.toLocaleString("es-AR", { maximumFractionDigits: 3 })} kg) sumado a tu lista`);
+      return;
+    }
+    addItem(vendor, {
+      offerId: product.id, name: product.name, price: unitPrice, qty: kgNum,
+      modifiers: mods.length ? mods : undefined,
+      cashExcluded: product.cash_discount_excluded === true || selectionHasPromo(modifiers, mods),
+      origPrice: Number(product.price ?? 0), hasPromo: product.promo_price != null,
+      unit: "kg", image: currentImg,
+    });
+    finishAdd(`${product.name} (${kgNum.toLocaleString("es-AR", { maximumFractionDigits: 3 })} kg) agregado a tu pedido`);
+  }
+
+  function handleKgAdd() {
+    if (!kgOk) return;
+    if (modifiers.length > 0) { setShowKgMods(true); return; }
+    addKg([]);
+  }
 
   const variantPriceRange =
     variants.length > 0
@@ -255,9 +341,9 @@ export function MxProductDetail({
           )}
 
           {/* F5/F6 personalización + agregar; server revalida precio/stock/mods.
-              Combos y venta por kilo: en modo pedido no se agregan acá (necesitan
-              armado/peso) — se piden en el local. En lista informativa sí entran. */}
-          {(ordering || informative) && vendor && !(ordering && ((product as { mx_combo?: boolean }).mx_combo === true || product.unit === "kg")) ? (
+              Combos (armado por unidad) y venta por kilo (peso con reglas del
+              comercio) tienen paridad con el micrositio: se arman/pesan acá. */}
+          {(ordering || informative) && vendor ? (
             <>
               <p className="mx-sheet-context">
                 {informative
@@ -266,7 +352,69 @@ export function MxProductDetail({
                   ? `Sumar a la ${mesaNameLabel(mesaName)}.`
                   : "Sumar a tu pedido."}
               </p>
-              {variants.length > 0 ? (
+              {isCombo ? (
+                <div className="mx-sheet-add" style={{ display: "grid", gap: 8 }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowCombo(true)}
+                    className="mx-bg-primary"
+                    style={{ minHeight: 44, padding: "0.8rem 1rem", borderRadius: 14, fontWeight: 700, border: 0, cursor: "pointer" }}
+                  >
+                    Armar el combo
+                  </button>
+                  <p className="mx-muted" style={{ fontSize: 12 }}>
+                    Incluye: {comboMembers.map((m) => (m.qty > 1 ? `${m.qty}× ${m.name}` : m.name)).join(" + ")}
+                  </p>
+                </div>
+              ) : isKgProduct && variants.length === 0 ? (
+                <div style={{ display: "grid", gap: 8 }}>
+                  <p style={{ fontSize: 13, fontWeight: 700 }}>¿Cuántos kilos?</p>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <button type="button" aria-label="Menos kilos" onClick={() => setKg(weightToInput(nudgeWeight(kgNum, -1, weightRules)))} style={{ width: 44, height: 44, borderRadius: 10, border: "1px solid color-mix(in srgb, var(--mx-text) 14%, transparent)", background: "var(--mx-surface)", color: "var(--mx-text)", fontWeight: 800, cursor: "pointer", flexShrink: 0 }}>−</button>
+                    <input
+                      value={kg}
+                      onChange={(e) => setKg(e.target.value)}
+                      inputMode="decimal"
+                      placeholder="0,5"
+                      aria-label={`Cantidad en kilos de ${product.name}`}
+                      style={{ flex: 1, minWidth: 0, minHeight: 44, padding: "0.6rem 0.7rem", borderRadius: 10, border: "1px solid color-mix(in srgb, var(--mx-text) 14%, transparent)", background: "var(--mx-surface)", color: "var(--mx-text)", textAlign: "center", fontWeight: 700 }}
+                    />
+                    <button type="button" aria-label="Más kilos" onClick={() => setKg(weightToInput(nudgeWeight(kgNum, 1, weightRules)))} style={{ width: 44, height: 44, borderRadius: 10, border: "1px solid color-mix(in srgb, var(--mx-text) 14%, transparent)", background: "var(--mx-surface)", color: "var(--mx-text)", fontWeight: 800, cursor: "pointer", flexShrink: 0 }}>+</button>
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    {weightChips(weightRules.step).map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        onClick={() => setKg(weightToInput(chip))}
+                        aria-pressed={kgNum === chip}
+                        style={{ minHeight: 36, padding: "0.4rem 0.8rem", borderRadius: 999, border: "1px solid color-mix(in srgb, var(--mx-text) 14%, transparent)", background: kgNum === chip ? "var(--mx-primary)" : "var(--mx-surface)", color: kgNum === chip ? "var(--mx-on-primary, #fff)" : "var(--mx-text)", fontWeight: 700, fontSize: 13, cursor: "pointer" }}
+                      >
+                        {chip.toLocaleString("es-AR")} kg
+                      </button>
+                    ))}
+                  </div>
+                  <p className="mx-muted" style={{ fontSize: 12 }}>
+                    {[weightStepLabel(weightRules.step) ? `Se vende ${weightStepLabel(weightRules.step)}` : null, weightRules.min > 0 ? `mínimo ${(weightRules.min * 1000).toLocaleString("es-AR")} g` : null].filter(Boolean).join(" · ") || "Indicá el peso en kilos y te lo cobramos por kilo."}
+                  </p>
+                  {kgErr ? <p role="alert" style={{ color: "#e11d48", fontSize: 13 }}>{kgErr}</p> : null}
+                  {kgOk ? (
+                    <p style={{ fontSize: 13 }}>
+                      Total: <strong>${(unitPrice * kgNum).toLocaleString("es-AR")}</strong>{" "}
+                      <span className="mx-muted">({kgNum.toLocaleString("es-AR", { maximumFractionDigits: 3 })} kg)</span>
+                    </p>
+                  ) : null}
+                  <button
+                    type="button"
+                    disabled={!kgOk}
+                    onClick={handleKgAdd}
+                    className="mx-bg-primary"
+                    style={{ minHeight: 44, padding: "0.8rem 1rem", borderRadius: 14, fontWeight: 700, border: 0, cursor: kgOk ? "pointer" : "not-allowed", opacity: kgOk ? 1 : 0.55 }}
+                  >
+                    {informative && !ordering ? "Sumar a mi lista" : "Agregar a mi pedido"}
+                  </button>
+                </div>
+              ) : variants.length > 0 ? (
                 <div className="mx-sheet-add">
                   <VariantSelector
                     productId={product.id}
@@ -307,11 +455,7 @@ export function MxProductDetail({
           ) : (
             <div className="mx-sheet-fallback">
               <p className="mx-muted" style={{ fontSize: 13 }}>
-                {(product as { mx_combo?: boolean }).mx_combo === true
-                  ? `${product.name} es un combo: pedilo en el local y te lo armamos a gusto.`
-                  : product.unit === "kg"
-                    ? `${product.name} se vende por kilo: pedí la cantidad en el local.`
-                    : `Vista de menú. ${product.name} se puede consultar con el local.`}
+                Vista de menú. {product.name} se puede consultar con el local.
               </p>
               {waHref && (
                 <a className="mx-secondary-action" href={waHref} target="_blank" rel="noopener noreferrer">
@@ -362,6 +506,37 @@ export function MxProductDetail({
           )}
         </div>
       </div>
+
+      {showCombo && isCombo && (
+        <ComboBuilderSheet
+          combo={{
+            id: product.id,
+            name: product.name,
+            description: product.description ?? null,
+            image_url: currentImg,
+            price: Number(product.price ?? 0),
+            promo_price: product.promo_price != null ? Number(product.promo_price) : null,
+            category: product.category ?? null,
+          }}
+          members={comboMembers}
+          variantsBy={comboVariantsBy as Record<string, { id: string; color?: string | null; talle?: string | null; stock?: number | null; price?: number | null; promo?: number | null }[]>}
+          mode="line"
+          vendor={vendor}
+          mods={modifiers}
+          onConfirm={(result) => addCombo(result)}
+          onClose={() => setShowCombo(false)}
+        />
+      )}
+
+      {showKgMods && modifiers.length > 0 && (
+        <ModifierPicker
+          modifiers={modifiers}
+          productName={product.name}
+          basePrice={unitPrice}
+          onCancel={() => setShowKgMods(false)}
+          onConfirm={(selected) => { setShowKgMods(false); addKg(selected); }}
+        />
+      )}
     </div>
   ), document.body);
 }

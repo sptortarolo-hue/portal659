@@ -17,9 +17,8 @@ import {
 } from "@/lib/scale-barcode";
 import {
   isWebSerialSupported,
-  getCachedScalePort,
   setCachedScalePort,
-  requestScalePort,
+  resolveScalePort,
   readScaleFromPort,
   ScaleUnparsedError,
   diagnoseScale,
@@ -203,8 +202,7 @@ export function ScaleConfigSection({ vendor, saveVendor, offers }: Props) {
         setErrMsg("Este navegador no soporta balanza directa. Usá Chrome o Edge en la PC.");
         return;
       }
-      let port = getCachedScalePort();
-      if (!port || forcePicker) port = await requestScalePort();
+      const port = await resolveScalePort({ vendorId: (vendor as any)?.id ?? null, forcePicker });
       setCachedScalePort(port);
       const { kg, baud } = await readScaleFromPort(port, { onBaud: () => {}, vendorId: (vendor as any)?.id ?? null });
       setOkMsg(
@@ -244,8 +242,7 @@ export function ScaleConfigSection({ vendor, saveVendor, offers }: Props) {
         setDiagMsg("Este navegador no soporta balanza directa. Usá Chrome o Edge en la PC.");
         return;
       }
-      let port = getCachedScalePort();
-      if (!port || forcePicker) port = await requestScalePort();
+      const port = await resolveScalePort({ vendorId: (vendor as any)?.id ?? null, forcePicker });
       setCachedScalePort(port);
       const res = await diagnoseScale(port, { onProgress: (l) => setDiagProgress(l), bauds });
       setDiagResults(res.combos);
@@ -307,8 +304,7 @@ export function ScaleConfigSection({ vendor, saveVendor, offers }: Props) {
         setContMsg("Este navegador no soporta balanza directa. Usá Chrome o Edge en la PC.");
         return;
       }
-      let port = getCachedScalePort();
-      if (!port || forcePicker) port = await requestScalePort();
+      const port = await resolveScalePort({ vendorId: (vendor as any)?.id ?? null, forcePicker });
       setCachedScalePort(port);
       const params: PortParams = {
         baudRate: contBaud,
@@ -631,6 +627,14 @@ export function ScaleConfigSection({ vendor, saveVendor, offers }: Props) {
         )}
         {okMsg && <p className="text-green-700 dark:text-green-400">{okMsg}</p>}
         {errMsg && <p className="text-red-600 dark:text-red-400 whitespace-pre-wrap break-all">{errMsg}</p>}
+        <p className="rounded-lg bg-amber-50 border border-amber-200 p-2 text-[11px] text-amber-800 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-200">
+          💡 <strong>Si la balanza deja de funcionar de vez en cuando (y recargar la página la “arregla”)</strong>,
+          en PCs con Windows 7 revisá la energía del USB: plan de energía sin suspender/hibernar,
+          suspensión selectiva de USB desactivada, balanza siempre en el mismo puerto USB directo
+          (sin hub) y una sola ventana abierta a la vez (PWA **o** pestaña de Chrome, no las dos).
+          El portal ahora reintenta solo al abrir el puerto de nuevo y, si hace falta, te ofrece
+          elegir la balanza desde el propio modal de pesaje.
+        </p>
       </div>
 
       {/* Diagnóstico crudo */}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useCallback, useState } from "react";
-import { readScaleFromPort, requestScalePort, getCachedScalePort, isWebSerialSupported, clearCachedScalePort } from "@/lib/scale-reader";
+import { readScaleFromPort, resolveScalePort, isWebSerialSupported, clearCachedScalePort } from "@/lib/scale-reader";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -555,8 +555,7 @@ export default function OrderDetailModal({ order, vendorName, vendorLogoUrl, onC
     setScaleReading(true);
     setScaleError("");
     try {
-      let port = getCachedScalePort();
-      if (!port) port = await requestScalePort();
+      const port = await resolveScalePort({ vendorId: (order as any).vendor_id ?? null });
       try {
         const res = await readScaleFromPort(port, { vendorId: (order as any).vendor_id ?? null });
         setWeightKg(index, String(res.kg));

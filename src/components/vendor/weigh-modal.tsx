@@ -18,10 +18,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import {
-  getCachedScalePort,
   isWebSerialSupported,
   requestScalePort,
+  resolveScalePort,
   watchScale,
+  type ScaleWatchStatus,
   type WatchHandle,
 } from "@/lib/scale-reader";
 import { type WeightRules } from "@/lib/weight-rules";
@@ -79,7 +80,9 @@ export function WeighModal({
   const [kgLive, setKgLive] = useState<number | null>(null);
   const [stableKg, setStableKg] = useState<number | null>(null);
   const [manualKg, setManualKg] = useState("");
-  const [scaleState, setScaleState] = useState<"idle" | "connecting" | "watching" | "error">("idle");
+  const [scaleState, setScaleState] = useState<
+    "idle" | "connecting" | "watching" | "reconnecting" | "needs-picker" | "error"
+  >("idle");
   const [msg, setMsg] = useState<string | null>(null);
   const stableRef = useRef<{ kg: number; since: number } | null>(null);
   const watchRef = useRef<WatchHandle | null>(null);
@@ -138,16 +141,34 @@ export function WeighModal({
     setScaleState("connecting");
     setMsg(null);
     try {
-      let port = getCachedScalePort();
-      if (!port) port = await requestScalePort();
+      // Cacheado en memoria → autorizado por Chrome (sobrevive recargas y
+      // reinicios de la PC) → recién ahí el selector del navegador.
+      const port = await resolveScalePort({ vendorId: vendorId ?? null });
       const handle = await watchScale(port, {
         vendorId: vendorId ?? null,
         // ENQ cada 300 ms (default 800): en balanzas polled la respuesta llega
         // tras cada pedido, así la lectura en vivo se actualiza rápido.
         pollMs: 300,
         onKg: onKgReading,
+        onStatus: (s: ScaleWatchStatus) => {
+          if (s === "connected") {
+            setScaleState("watching");
+            setMsg(null);
+          } else if (s === "reacquiring") {
+            setScaleState("reconnecting");
+            setMsg("Buscando tu balanza guardada…");
+          } else if (s === "redetecting") {
+            setScaleState("reconnecting");
+            setMsg("Detectando el formato de la balanza…");
+          } else if (s === "needs-picker") {
+            setScaleState("needs-picker");
+            setMsg("No encontramos la balanza: tocá Elegir balanza o cargá el peso a mano.");
+          } else {
+            setScaleState("reconnecting");
+          }
+        },
         onError: (text) => {
-          setScaleState("error");
+          setScaleState((prev) => (prev === "needs-picker" ? prev : "error"));
           setMsg(text);
         },
       });
@@ -163,6 +184,32 @@ export function WeighModal({
       setMsg(e?.message || "No se pudo abrir la balanza. Cargá el peso a mano.");
     }
   }, [vendorId, onKgReading]);
+
+  /** Reinicio inmediato de la sesión (atajo manual; el supervisor ya lo hace solo). */
+  const reconnectScale = useCallback(() => {
+    watchRef.current?.reconnectNow();
+  }, []);
+
+  /** Último nivel de recuperación sin salir del modal: elegir el puerto de
+   *  nuevo (nuevo cable/puerto USB, adaptador cambiado). El picker del
+   *  navegador necesita este click real; `requestScalePort` cachea el puerto
+   *  y persiste su huella para las próximas sesiones. */
+  const rechooseScalePort = useCallback(async () => {
+    try {
+      const p = await requestScalePort(vendorId ?? null);
+      setScaleState("connecting");
+      setMsg("Conectando la balanza elegida…");
+      if (watchRef.current) {
+        watchRef.current.setPort(p);
+      } else {
+        void startWatchOnOpen();
+      }
+    } catch (e: any) {
+      if (e?.name !== "NotFoundError") {
+        setMsg(e?.message || "No se pudo elegir la balanza. Cargá el peso a mano.");
+      }
+    }
+  }, [vendorId, startWatchOnOpen]);
 
   // Al abrir: limpiar, enfocar el código y ACTIVAR la balanza (se pesa mientras
   // se digita el código). Dependencias a propósito: solo reacciona a `open`.
@@ -264,15 +311,19 @@ export function WeighModal({
       ? "Quite el producto de la balanza antes de pesar"
       : scaleReady
         ? "Peso estable — Enter para agregar"
-        : scaleState === "connecting"
-          ? "Conectando la balanza…"
-          : scaleState === "error"
-            ? "Balanza con error — cargá el peso a mano"
-            : "Poné el producto en la balanza (esperá 1 s)";
+        : scaleState === "needs-picker"
+          ? "No encontramos la balanza — tocá Elegir balanza o cargá el peso a mano"
+          : scaleState === "reconnecting"
+            ? msg || "Reconectando la balanza…"
+            : scaleState === "connecting"
+              ? "Conectando la balanza…"
+              : scaleState === "error"
+                ? "Balanza con error — cargá el peso a mano"
+                : "Poné el producto en la balanza (esperá 1 s)";
 
   const statusTone =
     (!fromScale && manualInvalid) ||
-    (fromScale && (scaleState === "error" || leftover))
+    (fromScale && (scaleState === "error" || scaleState === "needs-picker" || leftover))
       ? "danger"
       : fromScale && scaleReady
         ? "success"
@@ -361,6 +412,29 @@ export function WeighModal({
           />
           <span className="text-xs text-muted-foreground">{statusText}</span>
         </div>
+
+        {/* Recuperación de la balanza sin salir del modal: reintento inmediato
+            o re-elegir el puerto (nuevo USB/adaptador). El supervisor ya
+            reintenta solo; estos botones son el atajo manual. */}
+        {(scaleState === "reconnecting" || scaleState === "needs-picker" || scaleState === "error") && (
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              className="h-9 flex-1 text-xs"
+              onClick={reconnectScale}
+              disabled={scaleState === "needs-picker"}
+            >
+              ↻ Reconectar ahora
+            </Button>
+            <Button
+              variant="outline"
+              className="h-9 flex-1 text-xs"
+              onClick={() => void rechooseScalePort()}
+            >
+              ⚖️ Elegir balanza
+            </Button>
+          </div>
+        )}
 
         {/* Peso a mano cuando no hay balanza. */}
         <div className="border-t border-border pt-3">

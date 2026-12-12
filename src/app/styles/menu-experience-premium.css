@@ -379,6 +379,7 @@
 
 /* -------- categorías y tarjetas -------- */
 .mx-root .mx-menu-content {
+  width: 100%;
   padding: 0 .85rem;
 }
 
@@ -608,7 +609,12 @@
 }
 
 /* -------- carrusel destacado -------- */
+/* width:100% OBLIGATORIO: estos bloques son ítems de la grilla de `.mx-home`/
+   `.mx-menu-shell`; con `margin:auto` + `max-width` (skins) el auto-margin
+   desactiva el stretch y el ítem toma el ancho del contenido (1180px en
+   móvil): el riel quedaba fuera de pantalla y sin scroll usable. */
 .mx-root .mx-feature-section {
+  width: 100%;
   padding: 1rem .85rem .25rem;
 }
 
@@ -840,6 +846,7 @@
 }
 
 .mx-root .mx-home-cta {
+  width: 100%;
   max-width: 720px;
   margin: 1.5rem auto 0;
   padding: 2rem 1.25rem 2.5rem;

@@ -1,109 +1,126 @@
-import { Logo } from "@/components/brand/logo";
-import { Captura } from "../captura";
 import type { Metadata } from "next";
+import { ManualShell, Section, P, B, List, Li, Captura } from "../shell";
 
 export const metadata: Metadata = {
   title: "Repartidor y entregas | Portal 659",
   description:
-    "Manual detallado: alta del repartidor por el comercio, descarga del APK, permisos, uso (tomar, entregar, punto vivo) y seguimiento.",
+    "Manual detallado: alta del repartidor por el comercio, asignaciÃ³n dirigida desde el panel, descarga del APK, permisos, uso (tomar, entregar, punto vivo automÃ¡tico) y seguimiento en vivo.",
   alternates: { canonical: "/manuales/reparto" },
 };
 
 export default function RepartoPage() {
   return (
-    <main className="container mx-auto px-4 py-12 max-w-3xl">
-      <div className="flex items-center gap-3 mb-2">
-        <Logo markClassName="h-9 w-9 text-primary" />
-        <h1 className="font-display text-2xl font-semibold">Repartidor y entregas 🛵</h1>
-      </div>
-      <p className="text-muted-foreground mb-4 text-sm">
-        El circuito completo: el comercio da de alta a su repartidor, él instala la app, toma los
-        pedidos y comparte su ubicación en vivo. Primero lo básico en el{" "}
-        <a className="text-primary font-medium" href="/manuales/basico">manual básico</a>.
-      </p>
+    <ManualShell
+      title="Repartidor y entregas ðŸ›µ"
+      intro={
+        <>
+          El circuito completo: el comercio da de alta a su repartidor, Ã©l instala la app, el panel
+          puede asignarle pedidos puntuales o Ã©l los toma del pool, y comparte su ubicaciÃ³n en vivo.
+          Primero lo bÃ¡sico en el{" "}
+          <a className="text-primary font-medium" href="/manuales/basico">
+            manual bÃ¡sico
+          </a>
+          .
+        </>
+      }
+      toc={[
+        { id: "alta", label: "1. El comercio da de alta al repartidor" },
+        { id: "vincular", label: "2. Vincularse y entrar" },
+        { id: "app", label: "3. La app Android" },
+        { id: "permisos", label: "4. Permisos: ubicaciÃ³n y baterÃ­a" },
+        { id: "trabajar", label: "5. Trabajar: asignados y disponibles" },
+        { id: "punto-vivo", label: "6. El punto vivo va solo" },
+        { id: "comercio-ve", label: "7. QuÃ© ve el comercio" },
+      ]}
+      nextLinks={[
+        { href: "/manuales/gastronomia", label: "GastronomÃ­a" },
+        { href: "/manuales/comercio", label: "Comercio de barrio" },
+      ]}
+    >
+      <Section id="alta" title="1. El comercio da de alta al repartidor">
+        <P>
+          En <B>ConfiguraciÃ³n â†’ Equipo y usuarios</B> (secciÃ³n Repartidores) agregÃ¡s a cada
+          repartidor con nombre y telÃ©fono. El sistema genera un <B>cÃ³digo Ãºnico</B> que le pasÃ¡s por
+          WhatsApp con el link de vinculaciÃ³n. Si cambia el celu o se va, regenerÃ¡s el cÃ³digo o lo
+          revocÃ¡s. El nombre visible del repartidor (el que ve el comercio) se edita ahÃ­ mismo.
+        </P>
+        <Captura base="reparto-equipo" alt="Repartidores del comercio" />
+      </Section>
 
-      <section className="space-y-8 text-sm leading-relaxed text-foreground">
-        <div>
-          <h2 className="font-display text-lg font-semibold mb-3">1. El comercio da de alta al repartidor</h2>
-          <p className="mb-3">
-            En <span className="font-medium">Configuración → Repartidores</span> agregás a cada
-            repartidor con nombre y teléfono. El sistema genera un{" "}
-            <span className="font-medium">código único</span> que le pasás por WhatsApp con el link
-            de vinculación. Si cambia el celu o se va, regenerás el código o lo revocás.
-          </p>
-          <Captura base="reparto-equipo" alt="Repartidores del comercio" />
-        </div>
+      <Section id="vincular" title="2. Vincularse y entrar">
+        <P>
+          El repartidor abre el link, ve de quÃ© comercio viene, elige su contraseÃ±a y entra. Si ya
+          tiene cuenta, entra directo con telÃ©fono y contraseÃ±a. Puede trabajar para <B>varios
+          comercios</B> con el mismo telÃ©fono, alternando entre sus locales.
+        </P>
+        <Captura base="reparto-vincular" alt="Vincular repartidor" />
+      </Section>
 
-        <div>
-          <h2 className="font-display text-lg font-semibold mb-3">2. Vincularse y entrar</h2>
-          <p className="mb-3">
-            El repartidor abre el link, ve de qué comercio viene, elige su contraseña y entra. Si ya
-            tiene cuenta, entra directo con teléfono y contraseña. Puede trabajar para varios
-            comercios con el mismo teléfono.
-          </p>
-          <Captura base="reparto-vincular" alt="Vincular repartidor" />
-        </div>
+      <Section id="app" title="3. La app Android (Portal Reparto)">
+        <P>
+          Desde su tablero, el repartidor descarga <B>Portal Reparto</B> (APK para Android,
+          permitiendo instalar de origen desconocido). La app sigue compartiendo ubicaciÃ³n con la
+          pantalla apagada; en iPhone se usa la versiÃ³n web/PWA y se comparte por WhatsApp.
+        </P>
+      </Section>
 
-        <div>
-          <h2 className="font-display text-lg font-semibold mb-3">3. Descargar la app (Android)</h2>
-          <p className="mb-3">
-            Desde su tablero, el repartidor descarga <span className="font-medium">Portal Reparto</span>{" "}
-            (APK para Android, permitiendo instalar de origen desconocido). La app sigue compartiendo
-            ubicación con la pantalla apagada; en iPhone se usa la versión web y se comparte por
-            WhatsApp.
-          </p>
-        </div>
+      <Section id="permisos" title="4. Permisos: ubicaciÃ³n y baterÃ­a">
+        <List>
+          <Li>
+            <B>UbicaciÃ³n Â«Permitir siempreÂ»</B>: sin esto el punto vivo no sale con la pantalla
+            apagada.
+          </Li>
+          <Li>
+            <B>BaterÃ­a sin restricciones</B>: si no, el celu mata la app y se pierde la seÃ±al (la app
+            lo pide sola la primera vez).
+          </Li>
+          <Li>
+            <B>Notificaciones</B>: para avisos de pedidos y la pill de Â«en vivoÂ».
+          </Li>
+        </List>
+        <P>Sin permiso, la app muestra la guÃ­a con Reintentar en vez de fallar en silencio.</P>
+      </Section>
 
-        <div>
-          <h2 className="font-display text-lg font-semibold mb-3">4. Permisos: ubicación y batería</h2>
-          <ul className="list-disc list-inside space-y-1 text-muted-foreground mb-3">
-            <li><span className="font-medium">Ubicación “Permitir siempre”</span>: sin esto el punto vivo no sale con la pantalla apagada.</li>
-            <li><span className="font-medium">Batería sin restricciones</span>: si no, el celu mata la app y se pierde la señal (la app lo pide sola la primera vez).</li>
-            <li><span className="font-medium">Notificaciones</span>: para avisos de pedidos y la pill de “en vivo”.</li>
-          </ul>
-          <p className="text-muted-foreground">
-            Sin permiso, la app muestra la guía con Reintentar en vez de fallar en silencio.
-          </p>
-        </div>
+      <Section id="trabajar" title="5. Trabajar: pedidos asignados y disponibles">
+        <P>
+          Hay dos caminos: el <B>dueÃ±o asigna</B> un pedido puntual a un repartidor desde el detalle
+          del pedido (secciÃ³n Repartidor: selector, soltar y mapa en vivo), o el repartidor entra al{" "}
+          <B>pool</B> y toma los pedidos listos sin dueÃ±o.
+        </P>
+        <List>
+          <Li>
+            <B>Disponibles</B>: los pedidos en camino sin asignar. <B>Tomar pedido</B> es atÃ³mico:
+            si otro lo tomÃ³ primero, avisa.
+          </Li>
+          <Li>
+            <B>Mis entregas</B>: los tuyos (asignados o tomados), con WhatsApp del cliente y Mapa
+            para llegar.
+          </Li>
+          <Li>
+            Al entregar, <B>Entregado</B>; si no podÃ©s, lo <B>liberÃ¡s</B> y vuelve al pool.
+          </Li>
+        </List>
+        <Captura base="reparto-tablero" alt="Tablero del repartidor" />
+      </Section>
 
-        <div>
-          <h2 className="font-display text-lg font-semibold mb-3">5. Trabajar: tomar y entregar</h2>
-          <p className="mb-3">
-            En <span className="font-medium">Disponibles</span> están los pedidos listos sin dueño:{" "}
-            <span className="font-medium">Tomar pedido</span> (si otro lo toma primero, avisa). En{" "}
-            <span className="font-medium">Mis entregas</span> están los tuyos, con WhatsApp del
-            cliente y Mapa para llegar. Al entregar, <span className="font-medium">Entregado</span>;
-            si no podés, lo <span className="font-medium">liberás</span> y vuelve al pool.
-          </p>
-          <Captura base="reparto-tablero" alt="Tablero del repartidor" />
-        </div>
+      <Section id="punto-vivo" title="6. El punto vivo va solo">
+        <P>
+          No hay botÃ³n para compartir: cuando el local despacha el pedido (<B>En camino</B>), la
+          ubicaciÃ³n se comparte sola cada ~15 segundos (con la app instalada, incluso con la pantalla
+          apagada) y <B>se apaga sola</B> al entregar o liberar. Si te quedÃ¡s sin seÃ±al, el comercio
+          recibe un aviso para reactivarla.
+        </P>
+      </Section>
 
-        <div>
-          <h2 className="font-display text-lg font-semibold mb-3">6. El punto vivo va solo</h2>
-          <p className="mb-3">
-            No hay botón para compartir: cuando el local despacha el pedido (<span className="font-medium">En camino</span>),
-            la ubicación se comparte sola cada ~15 segundos y <span className="font-medium">se apaga sola</span> al
-            entregar. Si te quedás sin señal, el comercio recibe un aviso para reactivarla.
-          </p>
-        </div>
-
-        <div>
-          <h2 className="font-display text-lg font-semibold mb-3">7. Qué ve el comercio</h2>
-          <p className="mb-3">
-            Desde el detalle del pedido el comercio <span className="font-medium">asigna o suelta</span> repartidor
-            (o espera a que lo tomen del pool) y ve el <span className="font-medium">mapa en vivo</span> con la
-            antigüedad del punto. En el Kanban, cada pedido muestra su pill 🛵.
-          </p>
-          <Captura base="reparto-pedido" alt="Seguimiento del reparto" />
-        </div>
-
-        <div className="border-t border-border pt-6 mt-8">
-          <p className="text-muted-foreground text-sm">
-            Volvé a <a className="text-primary font-medium" href="/manuales/gastronomia">Gastronomía</a> o{" "}
-            <a className="text-primary font-medium" href="/manuales/comercio">Comercio de barrio</a>.
-          </p>
-        </div>
-      </section>
-    </main>
+      <Section id="comercio-ve" title="7. QuÃ© ve el comercio">
+        <P>
+          Desde el detalle del pedido el comercio <B>asigna o suelta</B> repartidor (o espera a que lo
+          tomen del pool) y ve el <B>mapa en vivo</B> con la antigÃ¼edad del punto mientras estÃ¡ En
+          camino. En el Kanban, cada pedido muestra su pill ðŸ›µ con el nombre del repartidor. Al
+          asignar o soltar, el repartidor recibe push y notificaciÃ³n.
+        </P>
+        <Captura base="reparto-pedido" alt="Seguimiento del reparto" />
+      </Section>
+    </ManualShell>
   );
 }

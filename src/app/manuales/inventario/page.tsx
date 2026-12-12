@@ -1,110 +1,136 @@
-import { Logo } from "@/components/brand/logo";
-import { Captura } from "../captura";
 import type { Metadata } from "next";
+import { ManualShell, Section, P, B, List, Li, Captura } from "../shell";
 
 export const metadata: Metadata = {
   title: "Inventario y stock | Portal 659",
   description:
-    "Manual detallado: proveedores, compras, conteos físicos, kardex y reposición sugerida.",
+    "Manual detallado: compras con buscador por sugerencias, proveedores, precios por proveedor aplicados como costo, conteos físicos, kardex, reposición por WhatsApp y vencimientos.",
   alternates: { canonical: "/manuales/inventario" },
 };
 
 export default function InventarioPage() {
   return (
-    <main className="container mx-auto px-4 py-12 max-w-3xl">
-      <div className="flex items-center gap-3 mb-2">
-        <Logo markClassName="h-9 w-9 text-primary" />
-        <h1 className="font-display text-2xl font-semibold">Inventario y stock 📒</h1>
-      </div>
-      <p className="text-muted-foreground mb-4 text-sm">
-        Para gastronomía, comercio y moda con plan Gestión: proveedores, compras, conteos, kardex
-        y reposición. Está en <span className="font-medium">Más → Inventario</span>.
-      </p>
+    <ManualShell
+      title="Inventario y stock 📒"
+      intro={
+        <>
+          Para gastronomía, comercio, moda, estética y taller con plan Gestión: proveedores, compras,
+          conteos, kardex y reposición. Está en la barra lateral, grupo{" "}
+          <span className="font-medium">Catálogo → Inventario</span>.
+        </>
+      }
+      toc={[
+        { id: "compras", label: "1. Compras y proveedores" },
+        { id: "precios-proveedor", label: "2. Precios por proveedor → costo" },
+        { id: "conteos", label: "3. Conteos físicos" },
+        { id: "kardex", label: "4. Kardex" },
+        { id: "reposicion", label: "5. Reposición sugerida" },
+        { id: "vencimientos", label: "6. Vencimientos" },
+        { id: "costo-foodcost", label: "7. Costo de compra vs food-cost" },
+      ]}
+      nextLinks={[
+        { href: "/manuales/catalogo", label: "Catálogo y menú" },
+        { href: "/manuales/preparacion-costos", label: "Preparación y Costo" },
+        { href: "/manuales/pesables", label: "Venta por peso (envasado)" },
+      ]}
+    >
+      <Section id="compras" title="1. Compras y proveedores">
+        <P>
+          En la solapa <B>Compras</B> cargás cada compra a tu proveedor: fecha, comprobante y líneas
+          con costo neto. Al guardar, la mercadería <B>entra a stock</B> y el costo se actualiza al
+          último precio (si el costo cambió y el producto tiene lista de margen, el panel te ofrece
+          recalcularla). Si borrás una compra, los costos y el stock vuelven a los valores
+          anteriores. En <B>Proveedores</B> guardás sus datos y listas de precios para comparar.
+        </P>
+        <P>
+          Para cargar líneas e insumos usás <B>buscadores con sugerencias</B>: escribís y el panel
+          filtra mientras tipeás (sin tildes, primero lo que empieza con tu texto, con flechas y
+          Enter). Con miles de productos no hay que recorrer listas interminables, y el proveedor y
+          la lista de margen del mismo formulario se eligen igual.
+        </P>
+        <Captura base="comercio-inventario-compras" alt="Compras y proveedores" />
+      </Section>
 
-      <section className="space-y-8 text-sm leading-relaxed text-foreground">
-        <div>
-          <h2 className="font-display text-lg font-semibold mb-3">1. Compras y proveedores</h2>
-          <p className="mb-3">
-            En la solapa <span className="font-medium">Compras</span> cargás cada compra a tu
-            proveedor: fecha, comprobante y líneas con costo neto. Al guardar, la mercadería{" "}
-            <span className="font-medium">entra a stock</span> y el costo se actualiza al último
-            precio. Si borrás una compra, los costos vuelven a los valores anteriores. En{" "}
-            <span className="font-medium">Proveedores</span> guardás sus datos y listas de precios
-            para comparar.
-          </p>
-          <Captura base="comercio-inventario-compras" alt="Compras y proveedores" />
-        </div>
+      <Section id="precios-proveedor" title="2. Precios por proveedor: comparar y aplicar como costo">
+        <P>
+          En <B>💲 Precios por proveedor</B> ves el catálogo completo (productos, variantes e
+          insumos) con el <B>mejor precio y proveedor</B> de cada ítem contra tu costo actual. Podés
+          editar precios inline, dar de alta un precio nuevo y aplicar el mejor como costo (uno por
+          uno con «Aplicar como costo» o todos con «⚡ Aplicar todos los mejores precios»). Las
+          variantes no heredan solas: hay un checkbox opcional para copiar a las que no tienen precio
+          propio.
+        </P>
+        <List>
+          <Li>
+            Aplicar <B>solo actualiza el costo</B>: no recalcula listas ni toca precios de venta
+            (el panel te avisa qué listas quedan para recalcular).
+          </Li>
+          <Li>
+            «↩︎ Usar costo como precio de proveedor» copia tu costo actual a la lista del proveedor
+            habitual, para tener un precio de referencia cargado.
+          </Li>
+        </List>
+      </Section>
 
-        <div>
-          <h2 className="font-display text-lg font-semibold mb-3">2. Conteos físicos</h2>
-          <p className="mb-3">
-            En <span className="font-medium">Conteos</span> abrís un conteo de todo el catálogo,
-            cargás lo que contaste en la góndola (<span className="font-medium">físico</span>) al
-            lado de lo que dice el sistema, y al <span className="font-medium">cerrar</span> se
-            aplican las diferencias y se activa el control de stock.
-          </p>
-          <Captura base="comercio-inventario-conteos" alt="Conteos de stock" />
-        </div>
+      <Section id="conteos" title="3. Conteos físicos">
+        <P>
+          En <B>Conteos</B> abrís un conteo de todo el catálogo, cargás lo que contaste en la góndola
+          (<B>físico</B>) al lado de lo que dice el sistema, y al <B>cerrar</B> se aplican las
+          diferencias y se activa el control de stock.
+        </P>
+        <Captura base="comercio-inventario-conteos" alt="Conteos de stock" />
+      </Section>
 
-        <div>
-          <h2 className="font-display text-lg font-semibold mb-3">3. Kardex</h2>
-          <p className="mb-3">
-            El <span className="font-medium">Kardex</span> es el libro de movimientos: cada venta,
-            compra, conteo, merma o devolución queda registrada con fecha y motivo. Filtrá por
-            producto, motivo o fechas para auditar cualquier diferencia.
-          </p>
-          <Captura base="comercio-inventario-kardex" alt="Kardex de movimientos" />
-        </div>
+      <Section id="kardex" title="4. Kardex">
+        <P>
+          El <B>Kardex</B> es el libro de movimientos: cada venta, compra, conteo, merma, devolución
+          o envasado queda registrado con fecha y motivo. Filtrá por producto, motivo o fechas para
+          auditar cualquier diferencia.
+        </P>
+        <Captura base="comercio-inventario-kardex" alt="Kardex de movimientos" />
+      </Section>
 
-        <div>
-          <h2 className="font-display text-lg font-semibold mb-3">4. Reposición sugerida</h2>
-          <p className="mb-3">
-            En <span className="font-medium">Reposición</span> ves qué comprar y cuánto: cruza tu
-            stock y umbral con el promedio de ventas y te sugiere cantidades. La lista se agrupa
-            por <span className="font-medium">proveedor habitual</span>: desde cada grupo podés
-            abrir WhatsApp con el pedido ya armado (cantidades y total estimado). Los productos
-            sin proveedor quedan en un grupo aparte para asignarlo desde su ficha.
-          </p>
-          <Captura base="comercio-inventario-reposicion" alt="Reposición sugerida" />
-        </div>
+      <Section id="reposicion" title="5. Reposición sugerida">
+        <P>
+          En <B>Reposición</B> ves qué comprar y cuánto: cruza tu stock y umbral con el promedio de
+          ventas y te sugiere cantidades. La lista se agrupa por{" "}
+          <B>proveedor habitual</B>: desde cada grupo podés abrir WhatsApp con el pedido ya armado
+          (cantidades y total estimado). Los productos sin proveedor quedan en un grupo aparte para
+          asignarlo desde su ficha.
+        </P>
+        <Captura base="comercio-inventario-reposicion" alt="Reposición sugerida" />
+      </Section>
 
-        <div>
-          <h2 className="font-display text-lg font-semibold mb-3">5. Vencimientos</h2>
-          <p className="mb-3">
-            Cargá la fecha de vencimiento en la ficha del producto o al registrar una compra
-            (la compra actualiza la fecha del producto). En{" "}
-            <span className="font-medium">Inventario → Vencimientos</span> ves los vencidos y los
-            próximos a vencer, con el stock y el proveedor. Configurá cuántos días antes avisar
-            (<span className="font-medium">0 = solo vencidos</span>). El aviso también aparece en{" "}
-            <span className="font-medium">Hoy</span> y como banner en Inventario.
-          </p>
-          <p className="text-muted-foreground">
-            El vencimiento es por producto (no por lote): si cambia la fecha de la última compra,
-            esa pasa a ser la fecha vigente.
-          </p>
-        </div>
+      <Section id="vencimientos" title="6. Vencimientos">
+        <P>
+          Cargá la fecha de vencimiento en la ficha del producto o al registrar una compra (la compra
+          actualiza la fecha del producto). En <B>Inventario → Vencimientos</B> ves los vencidos y los
+          próximos a vencer, con el stock y el proveedor. Configurá cuántos días antes avisar (
+          <B>0 = solo vencidos</B>). El aviso también aparece en <B>Hoy</B> y como banner en
+          Inventario.
+        </P>
+        <P>
+          El vencimiento es por producto (no por lote): si cambia la fecha de la última compra, esa
+          pasa a ser la fecha vigente. Para el envasado desde granel, el vencimiento del lote sale
+          del insumo o de los atajos de fecha de la etiqueta (ver{" "}
+          <a className="text-primary font-medium" href="/manuales/pesables">
+            Venta por peso
+          </a>
+          ).
+        </P>
+      </Section>
 
-        <div>
-          <h2 className="font-display text-lg font-semibold mb-3">6. Costo de compra vs food-cost</h2>
-          <p>
-            No los confundas: el <span className="font-medium">costo de compra</span> es lo que
-            pagaste por cada producto (lo actualiza cada compra); el{" "}
-            <span className="font-medium">food-cost</span> es lo que te cuesta elaborar cada plato
-            según sus insumos, y vive en{" "}
-            <a className="text-primary font-medium" href="/manuales/preparacion-costos">
-              Preparación y Costo
-            </a>{" "}
-            (gastronomía).
-          </p>
-        </div>
-
-        <div className="border-t border-border pt-6 mt-8">
-          <p className="text-muted-foreground text-sm">
-            Para cargar y organizar tus productos, mirá{" "}
-            <a className="text-primary font-medium" href="/manuales/catalogo">Catálogo y menú</a>.
-          </p>
-        </div>
-      </section>
-    </main>
+      <Section id="costo-foodcost" title="7. Costo de compra vs food-cost">
+        <P>
+          No los confundas: el <B>costo de compra</B> es lo que pagaste por cada producto (lo
+          actualiza cada compra y es la base de precios); el <B>food-cost</B> es lo que te cuesta
+          elaborar cada plato según sus insumos, y vive en{" "}
+          <a className="text-primary font-medium" href="/manuales/preparacion-costos">
+            Preparación y Costo
+          </a>{" "}
+          (gastronomía y comercio).
+        </P>
+      </Section>
+    </ManualShell>
   );
 }

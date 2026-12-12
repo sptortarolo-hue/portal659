@@ -27,6 +27,11 @@ import {
   promocionWaLink,
 } from "@/lib/promocion-share";
 import { promoListCardUrl, promoProductCardUrl, sharePromoCard } from "@/lib/promo-social-share";
+import {
+  DifusionModal,
+  PromoDifusionPanel,
+  type DifusionTarget,
+} from "@/components/admin/promo-difusion-panel";
 import { ZONES } from "@/lib/config";
 import {
   AlertTriangle,
@@ -35,6 +40,7 @@ import {
   ChevronUp,
   Flame,
   Instagram,
+  Megaphone,
   Pencil,
   Pin,
   Plus,
@@ -128,6 +134,10 @@ export default function AdminPromocionPage() {
   // nada, y en el fallback hay que avisar que el texto quedó copiado.
   const [shareMsg, setShareMsg] = useState<string | null>(null);
   const [shareBusy, setShareBusy] = useState(false);
+
+  // Difusión (WhatsApp grupos + Instagram): el modal arma los textos con
+  // los mismos helpers que el compartir manual (snapshot editable).
+  const [difusion, setDifusion] = useState<DifusionTarget | null>(null);
 
   // Alta
   const [addOpen, setAddOpen] = useState(false);
@@ -323,6 +333,40 @@ export default function AdminPromocionPage() {
     });
   }
 
+  // Difusión: una tarjeta. El texto arranca con el helper estándar (o el
+  // propio del admin si lo cargó, con el link al final) y se puede editar
+  // en el modal antes de encolar.
+  function openDifusionCard(card: PromoCard) {
+    const custom = card.shareText?.trim();
+    const link = `${siteUrl}${promotedProductHref(card.vendor.slug, card.product.id)}`;
+    setDifusion({
+      kind: card.kind,
+      scope: "item",
+      productId: card.product.id,
+      title: card.product.name,
+      imageUrl: promoProductCardUrl({ productId: card.product.id, siteUrl, formato: "ig" }),
+      waTexto: custom
+        ? `${custom}\n\n${link}\n\nPortal 659 — pedí directo al comercio, 0% comisión.`
+        : promotedItemText({ item: asItem(card), siteUrl, zoneName }),
+      igCaption: promotedItemCaption({ item: asItem(card), siteUrl, zoneName }),
+    });
+  }
+
+  // Difusión: una lista entera (máx. PROMO_CAP productos en la tarjeta).
+  function openDifusionLista(kind: PromoKind) {
+    const list = (lists[kind] ?? []).filter((c) => c.active);
+    if (list.length === 0) return;
+    setDifusion({
+      kind,
+      scope: "lista",
+      productId: null,
+      title: `${KIND_LABELS[kind]} en ${zoneName}`,
+      imageUrl: promoListCardUrl({ kind, zone, items: list, siteUrl, formato: "ig" }),
+      waTexto: promotedRailText({ kind, items: list.map(asItem), siteUrl, zoneName }),
+      igCaption: promotedRailCaption({ kind, items: list.map(asItem), siteUrl, zoneName }),
+    });
+  }
+
   async function runSearch(q: string) {
     setQuery(q);
     if (q.trim().length < 2) {
@@ -487,6 +531,14 @@ export default function AdminPromocionPage() {
                     <Instagram className="h-4 w-4" />
                   </button>
                   <button
+                    onClick={() => openDifusionLista(kind)}
+                    disabled={list.filter((c) => c.active).length === 0}
+                    className="p-2 rounded hover:bg-muted transition-colors disabled:opacity-30"
+                    title="Difundir la lista (grupos de WhatsApp + Instagram)"
+                  >
+                    <Megaphone className="h-4 w-4" />
+                  </button>
+                  <button
                     onClick={() => {
                       setAddKind(kind);
                       setAddOpen(true);
@@ -638,6 +690,13 @@ export default function AdminPromocionPage() {
                           >
                             <Instagram className="h-4 w-4" />
                           </button>
+                          <button
+                            onClick={() => openDifusionCard(card)}
+                            className={`p-2 rounded hover:bg-muted transition-colors ${card.auto ? "" : ""}`}
+                            title="Difundir (grupos de WhatsApp + Instagram)"
+                          >
+                            <Megaphone className="h-4 w-4" />
+                          </button>
                         </div>
                       </div>
                     );
@@ -648,6 +707,16 @@ export default function AdminPromocionPage() {
           );
         })}
       </div>
+
+      {/* Difusión del barrio (grupos de WhatsApp + Instagram) */}
+      <PromoDifusionPanel zone={zone} />
+
+      <DifusionModal
+        open={difusion !== null}
+        onClose={() => setDifusion(null)}
+        target={difusion}
+        zone={zone}
+      />
 
       {/* Modal: agregar producto */}
       <Modal

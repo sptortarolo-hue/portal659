@@ -5,6 +5,8 @@ import { queryMany, queryOne, query } from "@/lib/db";
 import { ACTIVE_ZONES, DEFAULT_ZONE, ZONES } from "@/lib/config";
 import { catalogPublicFor } from "@/lib/plans";
 import { loadPromocionLists } from "@/lib/promocion-server";
+import { getSiteUrl } from "@/lib/site-url";
+import { autoQueueForProduct } from "@/lib/promo-difusion-server";
 import {
   PROMO_CAP,
   PROMO_KINDS,
@@ -336,7 +338,22 @@ export async function POST(request: Request) {
       [kind, zone, productId, row.vendor_id, position, wantedActive, note, shareText, imageUrl, user.id]
     );
     const item = created ? await itemById(created.id) : null;
-    return NextResponse.json({ item, excluded: !wantedActive });
+
+    // Difusión automática (Fase 3): si el switch global está prendido, el
+    // producto recién fijado se encola solo. Best-effort: nunca rompe el
+    // alta si la migración de difusión no está aplicada.
+    let difundido = 0;
+    if (wantedActive) {
+      difundido = await autoQueueForProduct({
+        productId,
+        kind,
+        zone,
+        siteUrl: getSiteUrl(request),
+        zoneName: ZONES.find((z) => z.slug === zone)?.name,
+      }).catch(() => 0);
+    }
+
+    return NextResponse.json({ item, excluded: !wantedActive, difundido });
   } catch (e) {
     const code = (e as { code?: string }).code;
     if (code === "23505") {

@@ -34,6 +34,9 @@ promo-flyer/
 # En produccion viven en el volumen Docker "uploads_data": NO se versionan.
 uploads/
 
+# Scratch local (previews de diseño / pruebas rápidas). No versionar.
+temp/
+
 # Playwright (QA e2e del sitio público): artefactos de corrida y reporte HTML.
 test-results/
 playwright-report/

@@ -11,6 +11,7 @@ import { apiJson, getJson } from "@/components/dashboard/shared";
 import { CategorySelect, type CategoryOption } from "@/components/dashboard/category-select";
 import { ItemPicker, buildItemRows } from "@/components/dashboard/item-picker";
 import { normSearch } from "@/lib/search-match";
+import { postInvoiceExtract, networkErrorMessage } from "@/lib/invoice-extract-client";
 import { Modal } from "@/components/ui/modal";
 import { ProductImage } from "@/components/product-image";
 import type { Ingredient, Supplier } from "@/types/database";
@@ -1393,20 +1394,11 @@ export function PurchasesManager({
     setExtracting(true);
     setExtractMsg("");
     setMsg("");
-    const formData = new FormData();
-    // Varios archivos = las hojas/fotos de UN comprobante: el servidor los
-    // lee (con caché por archivo) y fusiona las líneas en el orden elegido.
-    for (const f of files) formData.append("file", f);
-    formData.append("folder", "purchases");
     try {
-      const res = await fetch("/api/vendor/purchases/extract", { method: "POST", body: formData });
-      const text = await res.text();
-      let data: any = {};
-      try {
-        data = text ? JSON.parse(text) : {};
-      } catch {
-        data = { error: `HTTP ${res.status}: ${text ? text.slice(0, 300) : "(sin body)"}` };
-      }
+      // Varios archivos = las hojas/fotos de UN comprobante: el helper los
+      // comprime, postea con un reintento ante falla de red, y el servidor
+      // fusiona las líneas en el orden elegido.
+      const { res, data } = await postInvoiceExtract(files);
       if (!res.ok) {
         setExtractMsg(data?.error || `Error ${res.status}`);
         return;
@@ -1531,7 +1523,7 @@ export function PurchasesManager({
       setShowForm(true);
     } catch (e: any) {
       console.error("[purchases/extract] fetch failed", e);
-      setExtractMsg(`No se pudo conectar: ${e?.message || e}`);
+      setExtractMsg(networkErrorMessage(e));
     } finally {
       setExtracting(false);
     }

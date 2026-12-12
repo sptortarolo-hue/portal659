@@ -183,6 +183,10 @@ const engine = readFileSync(new URL("../src/lib/invoice-extract.ts", import.meta
 check("PDF solo a Gemini", engine.includes('mimeType === "application/pdf"') && engine.includes('p.kind === "gemini"'));
 check("achicado antes de la IA", engine.includes("prepareImageForVision") && route.includes("prepareImageForVision(args.buffer"));
 check("costo atribuido al vendor", engine.includes("vendorId: opts?.vendorId || null"));
+check("timeout por intento de proveedor (25s)", (engine.match(/AbortSignal\.timeout\(25000\)/g) || []).length >= 2);
+check("salida IA amplia para multipágina", engine.includes("maxOutputTokens: 16384"));
+const extractClient = readFileSync(new URL("../src/lib/invoice-extract-client.ts", import.meta.url), "utf8");
+check("cliente comprime fotos y reintenta una vez ante falla de red", extractClient.includes("compressImageForUpload") && extractClient.includes("createImageBitmap") && extractClient.includes("setTimeout(r, 1500)"));
 const cache = readFileSync(new URL("../src/lib/invoice-cache.ts", import.meta.url), "utf8");
 check("caché versionada y tolerante", cache.includes("INVOICE_EXTRACT_VERSION") && cache.includes("catch"));
 
@@ -196,6 +200,7 @@ check("selector múltiple en Compras", panel.includes("multiple") && panel.inclu
 check("adjuntos múltiples en Compras", panel.includes("data?.urls"));
 const guidePage = readFileSync(new URL("../src/app/vendor/precios/asistente/page.tsx", import.meta.url), "utf8");
 check("selector múltiple en el asistente", guidePage.includes("multiple") && guidePage.includes("handleFile(fs)"));
+check("ambas UI usan el helper con reintento", panel.includes("postInvoiceExtract(files)") && guidePage.includes("postInvoiceExtract(files)"));
 
 console.log(`\n${failures === 0 ? "OK" : `FALLARON ${failures}`} — lectura de facturas sin IA`);
 process.exit(failures === 0 ? 0 : 1);

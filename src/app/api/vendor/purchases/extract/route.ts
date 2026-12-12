@@ -25,7 +25,7 @@ import {
 } from "@/lib/purchase-dedupe";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 180;
 
 const GATE_MSG = "Compras e inventario forman parte del plan Gestión integral";
 const MAX_FILES = 10;

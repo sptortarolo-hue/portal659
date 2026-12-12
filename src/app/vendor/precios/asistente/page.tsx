@@ -9,6 +9,7 @@ import { getJson } from "@/components/dashboard/shared";
 import { CategorySelect, type CategoryOption } from "@/components/dashboard/category-select";
 import { loadDraft, saveDraft } from "@/lib/draft";
 import { getPricingStatus } from "@/lib/pricing-status";
+import { postInvoiceExtract, networkErrorMessage } from "@/lib/invoice-extract-client";
 import {
   ProductPackagingSection,
   type PackagingCatalogItem,
@@ -296,14 +297,8 @@ export default function PricingGuidePage() {
 
   async function handleFile(files: File[]) {
     setBusy(true); setMsg("");
-    const fd = new FormData();
-    for (const f of files) fd.append("file", f);
-    fd.append("folder", "purchases");
     try {
-      const res = await fetch("/api/vendor/purchases/extract", { method: "POST", body: fd });
-      const text = await res.text();
-      let data: any = {};
-      try { data = text ? JSON.parse(text) : {}; } catch { data = { error: text.slice(0, 200) }; }
+      const { res, data } = await postInvoiceExtract(files);
       if (!res.ok) return setMsg(data?.error || "No se pudo leer la factura");
       // Mismo archivo ya cargado como compra: el servidor cortó sin IA.
       if (data?.source === "duplicate" && data?.duplicate?.type === "exact_file") {
@@ -329,8 +324,8 @@ export default function PricingGuidePage() {
         }`
       );
       go(2);
-    } catch {
-      setMsg("No se pudo subir la factura");
+    } catch (e) {
+      setMsg(networkErrorMessage(e));
     } finally { setBusy(false); }
   }
 

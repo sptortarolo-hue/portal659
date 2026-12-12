@@ -291,6 +291,9 @@ async function callGemini(provider: Provider, buffer: Buffer, mimeType: string, 
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      // Timeout por intento: un proveedor colgado salta al siguiente en vez
+      // de quemar el presupuesto total de la lectura (nginx corta a 90s).
+      signal: AbortSignal.timeout(25000),
     }
   );
 
@@ -347,6 +350,7 @@ async function callOpenAI(provider: Provider, buffer: Buffer, mimeType: string, 
     method: "POST",
     headers,
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(25000),
   });
 
   const rawText = await res.text();

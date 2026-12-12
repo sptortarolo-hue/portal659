@@ -57,7 +57,62 @@ export type MxTheme = {
   shadow: string;
 };
 
-export type MxBrand = { logo_url: string | null; cover_url: string | null };
+/**
+ * Skin visual del comercio: preset CSS + copy propio, elegido por configuración
+ * (`brand.skin`), NUNCA por slug. `null` = tema genérico del rubro/plantilla.
+ * La identidad de un comercio con skin se siembra en su fila (tema/hero/brand);
+ * acá sólo vive el registro de presets conocidos.
+ */
+export const MX_SKIN_IDS = ["azahar"] as const;
+export type MxSkinId = (typeof MX_SKIN_IDS)[number];
+
+export function mxSkinIdOf(raw: unknown): MxSkinId | null {
+  return typeof raw === "string" && (MX_SKIN_IDS as readonly string[]).includes(raw)
+    ? (raw as MxSkinId)
+    : null;
+}
+
+/** Clase CSS del preset (scoped; el nombre es histórico del primer skin). */
+export const MX_SKIN_CLASS: Record<MxSkinId, string> = { azahar: "mx-azahar" };
+
+export function mxSkinClass(skin: MxSkinId | null | undefined): string | null {
+  return skin ? MX_SKIN_CLASS[skin] : null;
+}
+
+export type MxSkinCopy = {
+  searchPlaceholder?: string;
+  featuredKicker?: string;
+  catalogKicker?: string;
+  catalogTitle?: string;
+  catalogText?: string;
+};
+
+/** Copy propio de cada skin (el hero va por `hero` config sembrada, no acá). */
+export const MX_SKIN_COPY: Partial<Record<MxSkinId, MxSkinCopy>> = {
+  azahar: {
+    searchPlaceholder: "Buscar café, desayuno, merienda…",
+    featuredKicker: "Selección de la casa",
+    catalogKicker: "Carta completa",
+    catalogTitle: "Elegí tu momento",
+    catalogText: "Café, desayunos, meriendas y especialidades con fotos y precios reales.",
+  },
+};
+
+export function mxSkinCopy(skin: MxSkinId | null | undefined): MxSkinCopy {
+  return (skin && MX_SKIN_COPY[skin]) || {};
+}
+
+/** ¿El preset usa el renderer de imagen propio (MxImage) en vez del compartido? */
+export function mxSkinUsesMxImage(skin: MxSkinId | null | undefined): boolean {
+  return skin === "azahar";
+}
+
+export type MxBrand = {
+  logo_url: string | null;
+  cover_url: string | null;
+  /** Skin visual del comercio (preset CSS/copy); null = genérico. */
+  skin: MxSkinId | null;
+};
 
 /**
  * Sección propia de la carta: agrupamiento de PRESENTACIÓN, armado por el
@@ -354,6 +409,7 @@ export function resolveMxConfig(row: MenuExperienceRow | null | undefined, vendo
     brand: {
       logo_url: safeUrl(brand.logo_url),
       cover_url: safeUrl(brand.cover_url),
+      skin: mxSkinIdOf(brand.skin),
     },
     hoursOverride: typeof r.hours_override === "string" && r.hours_override.trim() ? r.hours_override.trim() : null,
     qr: obj(r.qr),

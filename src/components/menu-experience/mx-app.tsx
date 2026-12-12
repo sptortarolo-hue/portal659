@@ -9,7 +9,7 @@ import { MxBottomNav } from "./mx-bottom-nav";
 import { MxOrderPanel } from "./mx-order-panel";
 import type { MxPublicModel } from "@/lib/menu-experience-server";
 import type { MxProductOverride } from "@/lib/menu-experience";
-import { mesaNameLabel } from "@/lib/menu-experience";
+import { mesaNameLabel, mxSkinIdOf, mxSkinClass } from "@/lib/menu-experience";
 import { MxListProvider } from "@/lib/mx-list";
 import { rubroLabel, verticalDisplayName } from "@/lib/config";
 import type { CartVendor } from "@/lib/cart";
@@ -35,11 +35,12 @@ function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initial
 
   const featuredSet = useMemo(() => new Set(featuredIds), [featuredIds]);
   const featured = useMemo(() => products.filter((p) => featuredSet.has(String(p.id))), [products, featuredSet]);
-  const slug = String(vendor.slug ?? "").toLowerCase();
-  const isAzahar = slug === "azahar";
-  const dbName = String(vendor.store_name ?? vendor.slug ?? "");
-  // Azahar: identidad propia; el resto usa la configuración del comercio.
-  const vendorName = isAzahar ? "Azahar Café ConSentido" : dbName;
+  // Identidad por datos (skin en la configuración del comercio), nunca por slug:
+  // el nombre visible es el del comercio y la paleta viene de `mx.theme`
+  // (sembrada para los comercios con skin, editable en Diseño).
+  const vendorName = String(vendor.store_name ?? vendor.slug ?? "");
+  const skin = mxSkinIdOf(mx.brand?.skin);
+  const skinClass = mxSkinClass(skin);
   const rubro = rubroLabel(vendor.category as string | null) ?? verticalDisplayName(vertical);
   const logoUrl = (vendor.logo_url as string | null) ?? (vendor.image_url as string | null) ?? null;
   const coverUrl = mx.brand.cover_url ?? (vendor.image_url as string | null) ?? null;
@@ -52,20 +53,6 @@ function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initial
   // Carta sola: no hay pedido, pero sí lista informativa para mostrársela al mozo.
   const informative = mx.mode === "menu_only";
   const canAddToOrder = ordering || informative;
-
-  // Azahar: paleta propia (no naranja coral); el resto conserva su tema.
-  const azaharTheme = isAzahar
-    ? {
-        ...mx.theme,
-        mode: "light" as const,
-        primary: "#382820",
-        accent: "#C87559",
-        background: "#F7F3EC",
-        surface: "#FFFEFB",
-        text: "#382820",
-        muted: "#796455",
-      }
-    : mx.theme;
 
   const cartVendor: CartVendor = {
     id: String(vendor.id ?? ""),
@@ -98,11 +85,11 @@ function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initial
 
   return (
     <MxRoot
-      theme={azaharTheme}
+      theme={mx.theme}
       template={mx.template}
       cardStyle={mx.cardStyle}
       density={mx.density}
-      className={isAzahar ? "mx-azahar" : undefined}
+      className={skinClass ?? undefined}
       style={{ minHeight: "100dvh", paddingBottom: "calc(96px + env(safe-area-inset-bottom))" }}
     >
       <div className="mx-app-shell">
@@ -124,7 +111,7 @@ function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initial
             informative={informative}
             onEnterMenu={goToMenu}
             onOpenProduct={openById}
-            azahar={isAzahar}
+            skin={skin}
           />
         ) : (
           <MxExplore
@@ -134,7 +121,7 @@ function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initial
             overrides={overridesTyped}
             modifiersByProduct={model.modifiersByProduct as any}
             vertical={vertical}
-            azahar={isAzahar}
+            skin={skin}
             ordering={effectiveOrdering}
             informative={informative}
             navMode={navMode}
@@ -186,8 +173,8 @@ function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initial
           vendor={canAddToOrder ? cartVendor : null}
           mesaName={hasMesaTable ? table?.name ?? null : null}
           whatsapp={String(vendor.whatsapp ?? "") || cartVendor.whatsapp}
-          azahar={isAzahar}
-          theme={azaharTheme}
+          skin={skin}
+          theme={mx.theme}
           onClose={() => setOpenProduct(null)}
         />
       )}

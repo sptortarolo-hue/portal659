@@ -7,9 +7,9 @@ import { MxApp } from "@/components/menu-experience/mx-app";
 import { MxRoot } from "@/components/menu-experience/mx-root";
 import { ProductImage } from "@/components/product-image";
 import { verticalSeoName } from "@/lib/json-ld";
-import { parseMxContext, mxVerticalName, defaultMxConfig } from "@/lib/menu-experience";
+import { parseMxContext, mxVerticalName, defaultMxConfig, mxSkinIdOf, mxSkinClass } from "@/lib/menu-experience";
 import {
-  loadVendorBySlug, buildMxPublicModel, MxNotFoundError, MxNotPublishedError,
+  loadVendorBySlug, loadMxConfig, buildMxPublicModel, MxNotFoundError, MxNotPublishedError,
   isMxPreviewAuthorized, canViewMxVendor, mxPreviewTokenParam,
 } from "@/lib/menu-experience-server";
 import { getPreviewActor } from "@/lib/preview";
@@ -22,14 +22,17 @@ async function loadVendor(slug: string) {
 }
 
 /** Estado amable cuando la carta no está publicada (borrador o plan vidriera). */
-function MxNotPublishedState({ vendor }: { vendor: Record<string, unknown> }) {
+async function MxNotPublishedState({ vendor }: { vendor: Record<string, unknown> }) {
   const e164 = toE164(typeof vendor.whatsapp === "string" ? vendor.whatsapp : null);
   const waHref = e164
     ? `https://wa.me/${e164.replace(/^\+/, "")}?text=${encodeURIComponent(`Hola, quiero ver el menú de ${String(vendor.store_name ?? "tu comercio")}.`)}`
     : null;
-  const fb = defaultMxConfig(String(vendor.id ?? ""), (vendor.vertical as string | null) ?? null);
+  // Tema/skin desde la configuración guardada (borrador incluido): la pantalla
+  // "todavía no publicó" se ve con la identidad del comercio, nunca por slug.
+  const fb = await loadMxConfig(String(vendor.id ?? ""), (vendor.vertical as string | null) ?? null)
+    .catch(() => defaultMxConfig(String(vendor.id ?? ""), (vendor.vertical as string | null) ?? null));
   return (
-    <MxRoot theme={fb.theme} template={fb.template} cardStyle={fb.cardStyle} density={fb.density} style={{ minHeight: "100dvh", padding: "1.5rem", maxWidth: 640, margin: "0 auto" }}>
+    <MxRoot theme={fb.theme} template={fb.template} cardStyle={fb.cardStyle} density={fb.density} className={mxSkinClass(mxSkinIdOf(fb.brand?.skin)) ?? undefined} style={{ minHeight: "100dvh", padding: "1.5rem", maxWidth: 640, margin: "0 auto" }}>
       <header style={{ display: "flex", alignItems: "center", gap: 12, paddingTop: 16 }}>
         <ProductImage src={(vendor.logo_url as string | null) || (vendor.image_url as string | null)} name={String(vendor.store_name)} alt={String(vendor.store_name)} className="h-14 w-14 rounded-full flex-shrink-0" eager />
         <div>

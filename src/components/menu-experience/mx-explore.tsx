@@ -3,7 +3,8 @@
 import { useLayoutEffect, useMemo, useState, useEffect, useRef, createContext, useContext } from "react";
 import { Search, X, ArrowRight, ArrowLeft, List } from "lucide-react";
 import { ProductImage } from "@/components/product-image";
-import type { MxProductOverride } from "@/lib/menu-experience";
+import type { MxProductOverride, MxSkinId } from "@/lib/menu-experience";
+import { mxSkinCopy, mxSkinUsesMxImage } from "@/lib/menu-experience";
 import type { CartVendor } from "@/lib/cart";
 import { isValidPromo } from "@/lib/promo";
 import { AddToCartButton } from "@/components/offers/add-to-cart-button";
@@ -24,7 +25,7 @@ const CardCtx = createContext<{
   featuredIds: Set<string>;
   overrides: Record<string, MxProductOverride>;
   modifiersByProduct: Record<string, unknown[]>;
-  azahar: boolean;
+  skin: MxSkinId | null;
   vertical?: string | null;
   ordering: boolean;
   informative: boolean;
@@ -45,7 +46,8 @@ type Props = {
   overrides: Record<string, MxProductOverride>;
   modifiersByProduct: Record<string, unknown[]>;
   vertical?: string | null;
-  azahar?: boolean;
+  /** Skin visual configurado del comercio (preset CSS/copy); null = genérico. */
+  skin?: MxSkinId | null;
   ordering?: boolean;
   /** Carta sola: se puede armar la lista informativa (no es un pedido). */
   informative?: boolean;
@@ -66,7 +68,7 @@ export function MxExplore({
   overrides,
   modifiersByProduct,
   vertical,
-  azahar = false,
+  skin = null,
   ordering = false,
   informative = false,
   navMode = "lista",
@@ -209,7 +211,7 @@ function scrollToSection(name: string | null) {
       : `${totalResults} productos en todo el menú`;
 
   return (
-    <CardCtx.Provider value={{ featuredIds, overrides, modifiersByProduct, azahar, vertical, ordering, informative, vendor, onOpenProduct }}>
+    <CardCtx.Provider value={{ featuredIds, overrides, modifiersByProduct, skin, vertical, ordering, informative, vendor, onOpenProduct }}>
     <div className="mx-menu-shell">
       {/* Buscador */}
       <div className="mx-search-wrap">
@@ -218,7 +220,7 @@ function scrollToSection(name: string | null) {
           <input
             value={query}
             onChange={(e) => { setQuery(e.target.value); setFilterCat(null); setActiveCat(null); }}
-            placeholder={azahar ? "Buscar café, desayuno, merienda…" : "Buscar en el menú…"}
+            placeholder={mxSkinCopy(skin).searchPlaceholder ?? "Buscar en el menú…"}
             aria-label="Buscar en el menú"
           />
           {query && (
@@ -293,7 +295,7 @@ function scrollToSection(name: string | null) {
                   >
                     <span className="mx-cat-tile-media" aria-hidden="true">
                       {photo
-                        ? (azahar ? <MxImage src={photo} name={spotlightName} alt="" category={name} className="w-full h-full" /> : <ProductImage src={photo} name={spotlightName} category={name} vertical={vertical} alt="" className="w-full h-full" />)
+                        ? (mxSkinUsesMxImage(skin) ? <MxImage src={photo} name={spotlightName} alt="" category={name} className="w-full h-full" /> : <ProductImage src={photo} name={spotlightName} category={name} vertical={vertical} alt="" className="w-full h-full" />)
                         : <MxNoPhoto name={name} category={name} />}
                     </span>
                     <span className="mx-cat-tile-name">{name}</span>
@@ -388,9 +390,10 @@ function scrollToSection(name: string | null) {
 /** Tarjeta de producto. Reutilizada por la vista lista y por la vista carta. */
 function ProductCard({ p }: { p: any }) {
   const {
-    featuredIds, overrides, modifiersByProduct, azahar, vertical,
+    featuredIds, overrides, modifiersByProduct, skin, vertical,
     ordering, informative, vendor, onOpenProduct,
   } = useCardContext();
+  const useMxImage = mxSkinUsesMxImage(skin);
   const ov = overrides[String(p.id)] || null;
   // "Recomendado" (badge) es sólo `ov.recommended`; estar en el rail de
   // destacados no lo convierte en recomendado.
@@ -427,7 +430,7 @@ function ProductCard({ p }: { p: any }) {
     >
       <div className="mx-card-img mx-product-media">
         {photo ? (
-          azahar
+          useMxImage
             ? <MxImage src={photo} name={p.name} alt={p.name} category={p.category} className="w-full h-full" />
             : <ProductImage src={photo} name={p.name} category={p.category} vertical={vertical} alt={p.name} className="w-full h-full" />
         ) : (

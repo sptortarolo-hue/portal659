@@ -9,7 +9,8 @@ export default async function MenuExperienceLayout({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const isAzahar = String(slug ?? "").toLowerCase() === "azahar";
+  // La clase del skin (si el comercio tiene uno configurado) la pone la raíz de
+  // la carta (MxApp/MxRoot), que ya cargó la configuración: acá nunca por slug.
   return (
     <>
       <style
@@ -20,7 +21,7 @@ main[data-portal-main] { padding-bottom: 0 !important; }
 `,
         }}
       />
-      <div className={`mx-root${isAzahar ? " mx-azahar" : ""}`} data-mx-layout="1" data-mx-store={slug}>
+      <div className="mx-root" data-mx-layout="1" data-mx-store={slug}>
         {children}
       </div>
     </>

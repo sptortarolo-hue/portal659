@@ -5,8 +5,8 @@ import { createPortal } from "react-dom";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
 import { ProductImage } from "@/components/product-image";
 import type { ProductModifier, ProductVariant } from "@/types/database";
-import type { MxProductOverride, MxTheme } from "@/lib/menu-experience";
-import { mesaNameLabel } from "@/lib/menu-experience";
+import type { MxProductOverride, MxSkinId, MxTheme } from "@/lib/menu-experience";
+import { mesaNameLabel, mxSkinClass, mxSkinUsesMxImage } from "@/lib/menu-experience";
 import { mxRootStyle } from "./mx-theme-engine";
 import { activeOptions, isTotalMode, effectiveOptionPrice, selectionHasPromo } from "@/lib/modifier-select";
 import { dimSuffix } from "@/lib/variant-utils";
@@ -54,7 +54,8 @@ type Props = {
   mesaName?: string | null;
   onAdd?: () => void;
   onClose: () => void;
-  azahar?: boolean;
+  /** Skin visual configurado del comercio (preset CSS); null = genérico. */
+  skin?: MxSkinId | null;
   whatsapp?: string | null;
   theme: MxTheme;
 };
@@ -75,7 +76,7 @@ export function MxProductDetail({
   mesaName = null,
   onAdd,
   onClose,
-  azahar = false,
+  skin = null,
   whatsapp,
   theme,
 }: Props) {
@@ -234,7 +235,7 @@ export function MxProductDetail({
   if (!mounted) return null;
   return createPortal((
     <div
-      className={`mx-root mx-product-modal${azahar ? " mx-azahar" : ""}`}
+      className={`mx-root mx-product-modal${mxSkinClass(skin) ? ` ${mxSkinClass(skin)}` : ""}`}
       style={{
         ...mxRootStyle(theme, "immersive-hybrid", "stacked"),
         position: "fixed", inset: 0, zIndex: 10000, background: "rgba(0,0,0,0.55)",
@@ -253,7 +254,7 @@ export function MxProductDetail({
 
         <div className="mx-sheet-media">
           {currentImg ? (
-            azahar ? <MxImage src={currentImg} name={product.name} alt={product.name} category={product.category ?? null} className="w-full h-full" eager /> : <ProductImage src={currentImg} name={product.name} category={product.category ?? null} vertical={vertical} alt={product.name} className="w-full h-full" eager />
+            mxSkinUsesMxImage(skin) ? <MxImage src={currentImg} name={product.name} alt={product.name} category={product.category ?? null} className="w-full h-full" eager /> : <ProductImage src={currentImg} name={product.name} category={product.category ?? null} vertical={vertical} alt={product.name} className="w-full h-full" eager />
           ) : (
             <MxNoPhoto name={product.name} category={product.category ?? null} />
           )}
@@ -279,7 +280,7 @@ export function MxProductDetail({
                 aria-label={`Foto ${i + 1}`}
                 className={i === imgIdx ? "is-active" : ""}
               >
-                {azahar ? <MxImage src={g.image_url} name={product.name} alt="" className="w-full h-full" /> : <ProductImage src={g.image_url} name={product.name} alt="" className="w-full h-full" />}
+                {mxSkinUsesMxImage(skin) ? <MxImage src={g.image_url} name={product.name} alt="" className="w-full h-full" /> : <ProductImage src={g.image_url} name={product.name} alt="" className="w-full h-full" />}
               </button>
             ))}
           </div>

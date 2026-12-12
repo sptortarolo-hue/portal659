@@ -14,7 +14,7 @@ import { isStoreOpen } from "@/lib/open-hours";
 import { canPreviewVendor, isPreviewTokenValid, type PreviewActor, type PreviewVendor } from "@/lib/preview";
 import {
   resolveMxConfig, defaultMxConfig, mxOrderedCategories, mxFeaturedIds,
-  sanitizeMxSections, MX_SECTION_OTHERS, MX_NAV_DEFAULT, sanitizePublicProduct,
+  sanitizeMxSections, MX_SECTION_OTHERS, MX_NAV_DEFAULT, sanitizePublicProduct, mxSkinIdOf,
   type MenuExperienceConfig, type MxProductOverride, type MxProduct, type MxContext, type MxNavMode,
 } from "@/lib/menu-experience";
 
@@ -483,6 +483,11 @@ export async function upsertMxConfig(vendorId: string, input: MxWriteInput, vert
     ...input,
     ...(input.sections !== undefined ? { sections: sanitizeMxSections(input.sections) } : {}),
     ...(input.navMode !== undefined ? { navMode: safeNavMode(input.navMode) } : {}),
+    // La marca se mezcla con la guardada (un cliente sin el campo no la borra)
+    // y el skin se valida contra el registro de presets.
+    ...(input.brand !== undefined
+      ? { brand: { ...current.brand, ...input.brand, skin: mxSkinIdOf(input.brand.skin) ?? current.brand.skin } }
+      : {}),
   };
   const merged: MenuExperienceConfig = { ...current, ...safeInput, vendorId };
   // `nav_mode` es de una migración posterior: si la columna no existe todavía,

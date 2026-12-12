@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Clock3 } from "lucide-react";
 import { ProductImage } from "@/components/product-image";
-import type { MenuExperienceConfig, MxProductOverride } from "@/lib/menu-experience";
+import type { MenuExperienceConfig, MxProductOverride, MxSkinId } from "@/lib/menu-experience";
+import { mxSkinCopy, mxSkinUsesMxImage } from "@/lib/menu-experience";
 import { isValidPromo } from "@/lib/promo";
 import { MxPrice } from "./mx-price";
 import { MxNoPhoto } from "./mx-no-photo";
@@ -29,7 +30,8 @@ type Props = {
   ordering?: boolean;
   /** Carta sola: la lista es informativa (para mostrársela al mozo). */
   informative?: boolean;
-  azahar?: boolean;
+  /** Skin visual configurado del comercio (preset CSS/copy); null = genérico. */
+  skin?: MxSkinId | null;
 };
 
 function useReducedMotion() {
@@ -90,8 +92,10 @@ export function MxHome({
   onOpenProduct,
   ordering,
   informative = false,
-  azahar = false,
+  skin = null,
 }: Props) {
+  const skinCopy = mxSkinCopy(skin);
+  const useMxImage = mxSkinUsesMxImage(skin);
   const reduced = useReducedMotion();
   const saveData = useSaveData();
   const heroRef = useRef<HTMLDivElement | null>(null);
@@ -143,11 +147,12 @@ export function MxHome({
     return withPhoto.slice(0, 10);
   }, [featured, promos, overrides]);
 
-  // Copy de portada: Azahar tiene identidad propia; el resto usa el copy del comercio.
-  const heroTitle = azahar ? "Café de especialidad & momentos para disfrutar" : (hero.title ?? `Bienvenido a ${vendorName}`);
-  const heroSubtitle = azahar ? "Desayunos, meriendas y mucho más" : (hero.subtitle ?? null);
-  const heroCta = azahar ? "Explorar menú" : (hero.cta ?? (ordering ? "Ver el menú" : "Explorar menú"));
-  const storeName = vendorName || (azahar ? "Azahar Café ConSentido" : "");
+  // Copy de portada: sale de la configuración del comercio (`hero`, editable en
+  // Diseño). Los comercios con skin propia lo tienen sembrado en su fila.
+  const heroTitle = hero.title ?? `Bienvenido a ${vendorName}`;
+  const heroSubtitle = hero.subtitle ?? null;
+  const heroCta = hero.cta ?? (ordering ? "Ver el menú" : "Explorar menú");
+  const storeName = vendorName;
 
   return (
     <div className="mx-home">
@@ -204,7 +209,7 @@ export function MxHome({
           <div className="mx-hero-brand" style={hero.align === "center" ? { justifyContent: "center" } : undefined}>
             {logo ? (
               <span className="mx-hero-logo">
-                {azahar ? <MxImage src={logo} name={storeName} alt={storeName} className="w-full h-full" eager /> : <ProductImage src={logo} name={storeName} alt={storeName} className="w-full h-full" eager />}
+                {useMxImage ? <MxImage src={logo} name={storeName} alt={storeName} className="w-full h-full" eager /> : <ProductImage src={logo} name={storeName} alt={storeName} className="w-full h-full" eager />}
               </span>
             ) : (
               <span className="mx-hero-logo mx-hero-logo-text" aria-hidden="true">
@@ -250,7 +255,7 @@ export function MxHome({
         <section className="mx-feature-section" aria-label="Productos destacados">
           <div className="mx-section-heading">
             <div>
-              <p className="mx-section-kicker">{azahar ? "Selección de la casa" : "Recomendados"}</p>
+              <p className="mx-section-kicker">{skinCopy.featuredKicker ?? "Recomendados"}</p>
               <h2>Destacados</h2>
             </div>
             <button className="mx-text-action" onClick={onEnterMenu}>
@@ -275,7 +280,7 @@ export function MxHome({
                 >
                   <div className="mx-feature-img">
                     {photo ? (
-                      azahar ? <MxImage src={photo} name={p.name} alt={p.name} category={p.category} className="w-full h-full" /> : <ProductImage src={photo} name={p.name} category={p.category} vertical={vertical} alt={p.name} className="w-full h-full" />
+                      useMxImage ? <MxImage src={photo} name={p.name} alt={p.name} category={p.category} className="w-full h-full" /> : <ProductImage src={photo} name={p.name} category={p.category} vertical={vertical} alt={p.name} className="w-full h-full" />
                     ) : (
                       <MxNoPhoto name={p.name} category={p.category} />
                     )}
@@ -307,9 +312,9 @@ export function MxHome({
 
       {/* Acceso al menú completo */}
       <div className="mx-home-cta">
-        <p className="mx-section-kicker">{azahar ? "Carta completa" : "Catálogo"}</p>
-        <h2>{azahar ? "Elegí tu momento" : "Ver el menú"}</h2>
-        <p>{azahar ? "Café, desayunos, meriendas y especialidades con fotos y precios reales." : "Consultá todos los productos disponibles."}</p>
+        <p className="mx-section-kicker">{skinCopy.catalogKicker ?? "Catálogo"}</p>
+        <h2>{skinCopy.catalogTitle ?? "Ver el menú"}</h2>
+        <p>{skinCopy.catalogText ?? "Consultá todos los productos disponibles."}</p>
         <button onClick={onEnterMenu} className="mx-secondary-action">
           Ver el menú completo <ArrowRight size={18} aria-hidden="true" />
         </button>

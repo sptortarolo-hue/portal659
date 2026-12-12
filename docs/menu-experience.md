@@ -34,6 +34,8 @@ La carta completa sólo se sirve si `enabled && published`. En borrador/pausada,
 
 **Catálogo (panel)**: “Ocultar sin stock” (bulk) tiene su contrapartida **“Mostrar todo (N)”** (`POST /api/vendor/menu-experience/show-all-hidden`): devuelve a la carta todo lo oculto con `hidden_in_mx`; no reactiva `available=false` ni `online_available=false` (ejes del catálogo, se manejan por producto).
 
+**Skin por datos (nunca por slug)**: un comercio puede tener identidad visual propia con `brand.skin` (hoy único preset: `azahar`, clase CSS `mx-azahar` + copy de preset en `MX_SKIN_COPY`). La paleta y el hero viven sembrados en su fila (`theme`/`hero`, editables en Diseño como cualquier comercio); el nombre visible es siempre `store_name`. Semilla de Azahar: `supabase/self-host/seed-menu-experience-azahar-skin.sql` (idempotente; aplicar una vez en el VPS). Sin skin, la carta usa tema/copy genéricos del comercio. El guardado mezcla la marca con la guardada y valida el skin contra el registro (`mxSkinIdOf`): un cliente sin el campo no lo borra.
+
 ## Datos
 
 Reusa `vendors`, `products`, `vendor_categories`, `product_variants`, `product_images`, `product_modifiers`/`modifier_groups`, `combo_items` (componentes para armar en la ficha), `orders`, `tables`. Nuevo `menu_experience*` sólo presentación; `products.ingredients`/`products.allergens` nullable. **Nunca** `cost_*`, `mp_*`, `fiscal_*`, `preview_token`, `print_token`, supplier ni márgenes en el payload público.

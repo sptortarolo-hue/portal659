@@ -20,6 +20,7 @@ import { Section } from "@/components/public/section";
 import { OfferCard } from "@/components/offers/offer-card";
 import type { Metadata } from "next";
 import type { Vendor, Plan, Product } from "@/types/database";
+import { logArrival } from "@/lib/cookieless-metrics";
 
 // Datos del comercio que trae el JOIN de ofertas/servicios destacados. Incluye
 // los campos de plan (y `visible`, de forma tolerante) para poder aplicar el
@@ -114,6 +115,7 @@ export async function generateMetadata({
 }
 
 export default async function HomePage() {
+  await logArrival({ entry: "home" });
   const zone = await getZone();
   const vendors = await queryMany<Vendor>(
     `SELECT * FROM vendors WHERE visibility = 'public' AND neighborhood = ANY($1) ORDER BY created_at DESC`,

@@ -40,6 +40,12 @@ export async function GET(request: Request) {
     if (!(await isAdmin(request))) {
       return NextResponse.json({ error: "No autorizado" }, { status: 403 });
     }
+    // Ventana del panel (?days=7|30|90, default 30). Los campos *_30d conservan
+    // el nombre histórico pero significan "en la ventana elegida".
+    const daysRaw = Number(new URL(request.url).searchParams.get("days") ?? 30);
+    const days = daysRaw === 7 || daysRaw === 90 ? daysRaw : 30;
+    const SINCE = `${AR_DAY_SQL} - ${days - 1}`;
+    const WIN = `interval '1 day' * ${days}`;
 
     // Solo comercios activos en la app (visibles en el portal): las pruebas
     // y borradores ocultos no entran en ninguna métrica.
@@ -52,41 +58,81 @@ export async function GET(request: Request) {
     // de tráfico, pero cruzada con los pedidos por comercio — la métrica de
     // "lo contactan aunque no compre" (tolerante a migración pendiente).
     const useEvents = await hasTable("portal_events");
-    const eventsJoin = useEvents
+    const useCookieless = await hasTable("portal_arrivals_daily");
+    const NO_VENDOR = "00000000-0000-0000-0000-000000000000";
+    const eventsJoin = useCookieless
       ? `LEFT JOIN (
-           SELECT vendor_id,
-                  count(*) FILTER (WHERE kind = 'wa_click') AS wa_30d,
-                  count(*) FILTER (WHERE kind = 'store_open') AS opens_30d
-             FROM portal_events
-            WHERE day >= ${AR_DAY_SQL} - 29
+           SELECT vendor_id, COALESCE(SUM(n),0) AS wa_30d
+             FROM portal_wa_daily
+            WHERE day >= ${SINCE} AND placement NOT IN ('share','portal') AND vendor_id <> '${NO_VENDOR}'
             GROUP BY vendor_id
-         ) e ON e.vendor_id = v.id`
-      : "";
-    const eventsSelect = useEvents
+         ) e ON e.vendor_id = v.id
+         LEFT JOIN (
+           SELECT vendor_id, COALESCE(SUM(n),0) AS opens_30d
+             FROM portal_arrivals_daily
+            WHERE day >= ${SINCE} AND entry_kind = 'tienda' AND vendor_id <> '${NO_VENDOR}'
+            GROUP BY vendor_id
+         ) op ON op.vendor_id = v.id`
+      : useEvents
+        ? `LEFT JOIN (
+             SELECT vendor_id,
+                    count(*) FILTER (WHERE kind = 'wa_click') AS wa_30d,
+                    count(*) FILTER (WHERE kind = 'store_open') AS opens_30d
+               FROM portal_events
+              WHERE day >= ${SINCE}
+              GROUP BY vendor_id
+           ) e ON e.vendor_id = v.id`
+        : "";
+    const eventsSelect = useCookieless
       ? `COALESCE(e.wa_30d, 0) AS wa_30d,
-         COALESCE(e.opens_30d, 0) AS opens_30d,`
-      : `0 AS wa_30d,
-         0 AS opens_30d,`;
+         COALESCE(op.opens_30d, 0) AS opens_30d,`
+      : useEvents
+        ? `COALESCE(e.wa_30d, 0) AS wa_30d,
+           COALESCE(e.opens_30d, 0) AS opens_30d,`
+        : `0 AS wa_30d,
+           0 AS opens_30d,`;
     // Consultas/tupera de servicios: tolerante a migración SIN aplicar (sin
     // tabla → vacías; con tabla → filtrarlas como los pedidos para que las
     // pruebas no cuenten). `quotes.is_preview` llegó en migrate-service-preview.
     const useQuotes = await hasTable("quotes");
     const quotePreviewFilter = useQuotes && (await hasColumn("quotes", "is_preview")) ? "is_preview = false" : "true";
-    const visitsJoin = useVisits
+    // Visitas por comercio: con la Capa B son llegadas cookieless (tienda/
+    // carta/menu) y únicos = suma de únicos del día (el hash diario no
+    // vincula entre días, así que NO es "personas únicas del período").
+    // Sin migración se cae a store_visits legacy si existe.
+    const visitsJoin = useCookieless
       ? `LEFT JOIN (
-           SELECT vendor_id,
-                  count(*) AS visits_30d,
-                  count(DISTINCT device_id) AS visitors_30d
-           FROM store_visits
-           WHERE created_at >= now() - interval '30 days'
-           GROUP BY vendor_id
-         ) s ON s.vendor_id = v.id`
-      : "";
-    const visitsSelect = useVisits
+           SELECT vendor_id, COALESCE(SUM(n),0) AS visits_30d
+             FROM portal_arrivals_daily
+            WHERE day >= ${SINCE} AND entry_kind IN ('tienda','carta','menu') AND vendor_id <> '${NO_VENDOR}'
+            GROUP BY vendor_id
+         ) s ON s.vendor_id = v.id
+         LEFT JOIN (
+           SELECT vendor_id, COALESCE(SUM(uniq),0) AS visitors_30d
+             FROM (SELECT vendor_id, day, COUNT(DISTINCT day_hash) AS uniq
+                     FROM portal_daily_visitors
+                    WHERE day >= ${SINCE} AND vendor_id <> '${NO_VENDOR}'
+                    GROUP BY vendor_id, day) per_day
+            GROUP BY vendor_id
+         ) su ON su.vendor_id = v.id`
+      : useVisits
+        ? `LEFT JOIN (
+             SELECT vendor_id,
+                    count(*) AS visits_30d,
+                    count(DISTINCT device_id) AS visitors_30d
+             FROM store_visits
+             WHERE created_at >= now() - ${WIN}
+             GROUP BY vendor_id
+           ) s ON s.vendor_id = v.id`
+        : "";
+    const visitsSelect = useCookieless
       ? `COALESCE(s.visits_30d, 0) AS visits_30d,
-         COALESCE(s.visitors_30d, 0) AS visitors_30d`
-      : `0 AS visits_30d,
-         0 AS visitors_30d`;
+         COALESCE(su.visitors_30d, 0) AS visitors_30d`
+      : useVisits
+        ? `COALESCE(s.visits_30d, 0) AS visits_30d,
+           COALESCE(s.visitors_30d, 0) AS visitors_30d`
+        : `0 AS visits_30d,
+           0 AS visitors_30d`;
 
     const [perVendorRaw, perVerticalRaw, byPaymentRaw, byChannelRaw, plansAgg, plansList, totals] =
       await Promise.all([
@@ -106,11 +152,11 @@ export async function GET(request: Request) {
            FROM vendors v
            LEFT JOIN (
              SELECT vendor_id,
-                    count(*) FILTER (WHERE is_preview = false AND created_at >= now() - interval '30 days') AS orders_30d,
+                    count(*) FILTER (WHERE is_preview = false AND created_at >= now() - ${WIN}) AS orders_30d,
                     count(*) FILTER (WHERE is_preview = false) AS orders_total,
                     count(*) FILTER (WHERE is_preview = false AND status = 'completed') AS completed_total,
-                    count(*) FILTER (WHERE is_preview = false AND status = 'completed' AND created_at >= now() - interval '30 days') AS completed_30d,
-                    count(*) FILTER (WHERE is_preview = false AND status = 'completed' AND channel = 'app' AND created_at >= now() - interval '30 days') AS app_completed_30d,
+                    count(*) FILTER (WHERE is_preview = false AND status = 'completed' AND created_at >= now() - ${WIN}) AS completed_30d,
+                    count(*) FILTER (WHERE is_preview = false AND status = 'completed' AND channel = 'app' AND created_at >= now() - ${WIN}) AS app_completed_30d,
                     COALESCE(sum(total) FILTER (WHERE is_preview = false AND status = 'completed'), 0) AS revenue_total
              FROM orders
              GROUP BY vendor_id
@@ -177,10 +223,10 @@ export async function GET(request: Request) {
           `SELECT
               count(*) FILTER (WHERE o.is_preview = false) AS total,
               count(*) FILTER (WHERE o.is_preview = false AND o.created_at >= now() - interval '7 days') AS last7,
-              count(*) FILTER (WHERE o.is_preview = false AND o.created_at >= now() - interval '30 days') AS last30,
-              count(*) FILTER (WHERE o.is_preview = false AND o.channel = 'app' AND o.created_at >= now() - interval '30 days') AS app30,
-              count(*) FILTER (WHERE o.is_preview = false AND o.status = 'completed' AND o.created_at >= now() - interval '30 days') AS completed30,
-              count(*) FILTER (WHERE o.is_preview = false AND o.status = 'completed' AND o.channel = 'app' AND o.created_at >= now() - interval '30 days') AS app_completed30
+              count(*) FILTER (WHERE o.is_preview = false AND o.created_at >= now() - ${WIN}) AS last30,
+              count(*) FILTER (WHERE o.is_preview = false AND o.channel = 'app' AND o.created_at >= now() - ${WIN}) AS app30,
+              count(*) FILTER (WHERE o.is_preview = false AND o.status = 'completed' AND o.created_at >= now() - ${WIN}) AS completed30,
+              count(*) FILTER (WHERE o.is_preview = false AND o.status = 'completed' AND o.channel = 'app' AND o.created_at >= now() - ${WIN}) AS app_completed30
             FROM orders o JOIN vendors w ON w.id = o.vendor_id
             WHERE ${activeW}`
         ),
@@ -270,6 +316,8 @@ export async function GET(request: Request) {
 
     return NextResponse.json({
       summary: {
+        days,
+        cookielessReady: useCookieless,
         totalOrders,
         last7: num(t.last7),
         last30,
@@ -288,6 +336,8 @@ export async function GET(request: Request) {
         visitors30d,
         orderRate,
         funnelRate,
+        appOrdersWindow: last30App,
+        appCompletedWindow: completed30App,
       },
       perVendor,
       perVertical,

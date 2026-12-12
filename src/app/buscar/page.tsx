@@ -12,6 +12,7 @@ import { VendorCard } from "@/components/store/vendor-card";
 import { VerticalIcon } from "@/components/home/vertical-icon";
 import { ArrowDown, ArrowUp, SearchX, ShoppingBag, Store } from "lucide-react";
 import type { Plan, Vendor } from "@/types/database";
+import { logArrival, logSearchDaily } from "@/lib/cookieless-metrics";
 import type { Metadata } from "next";
 import { Card, CardContent } from "@/components/ui/card";
 import { ProductImage } from "@/components/product-image";
@@ -114,6 +115,13 @@ export default async function BuscarPage({
   // Relevancia (sin sort) es el orden actual; cualquier otro valor se aplica
   // solo en memoria sobre los resultados ya filtrados.
   const sortSel = sort && ["name", "recent", "price_asc", "price_desc"].includes(sort) ? sort : null;
+  const spAny = searchParams as unknown as Promise<Record<string, string | undefined>>;
+  const spRaw = (await spAny) || {};
+  await logArrival({
+    entry: "buscar",
+    src: typeof spRaw.src === "string" ? spRaw.src : null,
+    utmSource: typeof spRaw.utm_source === "string" ? spRaw.utm_source : null,
+  });
 
   // Best-effort: sin planes (query fallida) catalogPublicFor cae al gratuito.
   let plans: Plan[] = [];
@@ -190,6 +198,7 @@ export default async function BuscarPage({
     for (const v of allVendors) {
       if (v.vertical) countByVert[v.vertical] = (countByVert[v.vertical] || 0) + 1;
     }
+    await logSearchDaily({ term: "", vertical: vertical || "", resultsCount: list.length });
     return (
       <main className="pv2 container mx-auto px-4 py-10 sm:py-12 max-w-6xl">
         <div className="mb-6 max-w-2xl">
@@ -463,6 +472,7 @@ export default async function BuscarPage({
 
   const totalResults = vendors.length + products.length;
 
+  await logSearchDaily({ term: query, vertical: vertical || "", resultsCount: totalResults });
   return (
     <main className="pv2 container mx-auto px-4 py-10 sm:py-12 max-w-6xl">
       <div className="mb-6 max-w-2xl">

@@ -54,7 +54,7 @@ import { StoreHeader } from "@/components/store/store-header";
 import { StickyStoreBar } from "@/components/store/sticky-store-bar";
 import { VendorShareButton } from "@/components/store/vendor-share-button";
 import { PreviewBanner } from "@/components/store/preview-banner";
-import { VisitBeacon } from "@/components/store/visit-beacon";
+import { logArrival } from "@/lib/cookieless-metrics";
 import { PreviewSessionSync } from "@/components/store/preview-session-sync";
 import { canPreviewVendor, getPreviewActor, isServingPreview } from "@/lib/preview";
 import { discountOf } from "@/lib/promo";
@@ -229,6 +229,18 @@ export default async function TiendaPage({
   const previewParam = typeof sp?.preview === "string" ? sp.preview : null;
   const { vendor, preview } = await loadVendorForRequest(slug, previewParam);
   if (!vendor) notFound();
+  // Capa B (cookieless): la visita la registra el server, sin beacon cliente
+  // ni cookie de dispositivo. En preview no cuenta.
+  if (!preview) {
+    const spAny = sp as unknown as Record<string, string | undefined>;
+    await logArrival({
+      entry: "tienda",
+      vendorId: vendor.id,
+      vendorUserId: (vendor as any).user_id ?? null,
+      src: typeof spAny?.src === "string" ? spAny.src : null,
+      utmSource: typeof spAny?.utm_source === "string" ? spAny.utm_source : null,
+    });
+  }
   // En preview con token compartible se propaga a sessionStorage para el checkout.
   const previewToken = preview && previewParam && previewParam !== "1" ? previewParam : null;
 
@@ -278,8 +290,7 @@ export default async function TiendaPage({
     return (
       <main className="pv2 pb-28 overflow-x-clip" data-vendor-id={vendor.id}>
         {preview && <PreviewBanner menuQrOnly={false} catalog={false} />}
-        {!preview && <VisitBeacon vendorId={vendor.id} />}
-        {preview && <PreviewSessionSync vendorId={vendor.id} token={previewToken} />}
+          {preview && <PreviewSessionSync vendorId={vendor.id} token={previewToken} />}
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
@@ -941,7 +952,6 @@ export default async function TiendaPage({
   return (
     <main className="pv2 pb-28 overflow-x-clip" data-vendor-id={vendor.id}>
       {preview && <PreviewBanner menuQrOnly={cartaQrOnly} catalog={isCatalog} />}
-      {!preview && <VisitBeacon vendorId={vendor.id} />}
       {preview && <PreviewSessionSync vendorId={vendor.id} token={previewToken} />}
       <ScrollToMenu />
       <ScrollToProduct />

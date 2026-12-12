@@ -90,7 +90,7 @@ check("upsert atómico sobre (day, kind)", /ON CONFLICT \(day, kind\) DO UPDATE 
 
 // --- 7. día en huso AR ---
 check("la escritura pasa el día AR explícito", api.includes("AR_DAY_SQL"));
-check("la lectura del admin usa la misma conversión", trafficApi.includes("${AR_DAY_SQL} - 29"));
+check("la lectura del admin usa la misma conversión", trafficApi.includes("${AR_DAY_SQL} - ${days - 1}") && trafficApi.includes("generate_series(${since}"));
 
 // --- 8. tolerancia a migración sin aplicar ---
 check("42P01 → ok + skipped", api.includes('e?.code === "42P01"'));

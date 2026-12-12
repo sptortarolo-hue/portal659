@@ -96,15 +96,15 @@ check("un valor inválido cae al automático", cartelTarget("servicio", "cualqui
 check("isCartelServiceVertical", isCartelServiceVertical("taller") && !isCartelServiceVertical("gastronomia"));
 check(
   "URL de la carta de mesa",
-  cartelTargetUrl("pepita", "carta", "https://www.portal659.com.ar/") === "https://www.portal659.com.ar/carta/pepita"
+  cartelTargetUrl("pepita", "carta", "https://www.portal659.com.ar/") === "https://www.portal659.com.ar/carta/pepita?src=qr-carta"
 );
 check(
   "URL del micrositio",
-  cartelTargetUrl("pepita", "tienda", "https://www.portal659.com.ar") === "https://www.portal659.com.ar/tienda/pepita"
+  cartelTargetUrl("pepita", "tienda", "https://www.portal659.com.ar") === "https://www.portal659.com.ar/tienda/pepita?src=qr-tienda"
 );
 check(
   "URL del menú interactivo",
-  cartelTargetUrl("pepita", "menu", "https://www.portal659.com.ar") === "https://www.portal659.com.ar/menu/pepita"
+  cartelTargetUrl("pepita", "menu", "https://www.portal659.com.ar") === "https://www.portal659.com.ar/menu/pepita?src=qr-menu"
 );
 check("gastronomía puede fijar menú interactivo", cartelTarget("gastronomia", "menu") === "menu");
 check("no gastronomía ignora menú interactivo", cartelTarget("comercio", "menu") === "carta");

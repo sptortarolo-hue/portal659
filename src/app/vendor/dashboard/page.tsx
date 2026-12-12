@@ -1278,8 +1278,8 @@ function VendorDashboardInner() {
     try {
       const { default: QRCode } = await import("qrcode");
       const url = shareTarget === "tienda"
-        ? `${window.location.origin}/tienda/${vendor.slug}`
-        : `${window.location.origin}/carta/${vendor.slug}`;
+        ? `${window.location.origin}/tienda/${vendor.slug}?src=qr-tienda`
+        : `${window.location.origin}/carta/${vendor.slug}?src=qr-carta`;
       setQrDataUrl(await QRCode.toDataURL(url, { width: 480, margin: 2, errorCorrectionLevel: "H" }));
     } catch { /* noop */ }
   }, [vendor?.slug, shareTarget]);
@@ -1292,8 +1292,8 @@ function VendorDashboardInner() {
       try {
         const { default: QRCode } = await import("qrcode");
         const url = shareTarget === "tienda"
-          ? `${window.location.origin}/tienda/${vendor.slug}`
-          : `${window.location.origin}/carta/${vendor.slug}`;
+          ? `${window.location.origin}/tienda/${vendor.slug}?src=qr-tienda`
+          : `${window.location.origin}/carta/${vendor.slug}?src=qr-carta`;
         const data = await QRCode.toDataURL(url, { width: 480, margin: 2, errorCorrectionLevel: "H" });
         if (!cancelled) setQrDataUrl(data);
       } catch { /* noop */ }

@@ -39,11 +39,16 @@ export function cartelTarget(
   return isCartelServiceVertical(vertical) ? "tienda" : "carta";
 }
 
-/** URL a la que apunta el QR del cartel. */
+/**
+ * URL a la que apunta el QR del cartel. Lleva `src=qr-*` SOLO para atribuir
+ * la llegada en Métricas (cookieless, sin cookie): canal "qr" en
+ * `src/lib/cookieless-metrics.ts`. Los QR ya impresos sin parámetro cuentan
+ * como llegada directa (sin breaking change).
+ */
 export function cartelTargetUrl(slug: string, target: CartelTarget, siteUrl: string): string {
   const base = (siteUrl || "").replace(/\/$/, "");
-  if (target === "menu") return `${base}/menu/${slug}`;
-  return target === "tienda" ? `${base}/tienda/${slug}` : `${base}/carta/${slug}`;
+  if (target === "menu") return `${base}/menu/${slug}?src=qr-menu`;
+  return target === "tienda" ? `${base}/tienda/${slug}?src=qr-tienda` : `${base}/carta/${slug}?src=qr-carta`;
 }
 
 /* ------------------------------------------------------------------ */

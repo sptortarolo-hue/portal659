@@ -4,8 +4,12 @@ import { queryOne, query } from "@/lib/db";
 import { DEVICE_COOKIE, deviceCookieOptions, getDeviceId, newDeviceId } from "@/lib/device";
 
 /**
- * Beacon público de visitas a micrositios (una llamada por sesión y comercio
- * desde `VisitBeacon`). Registra (vendor, dispositivo, día), idempotente por
+ * LEGACY: beacon público de visitas a micrositios del viejo `VisitBeacon`
+ * (retirado en el rediseño de Métricas: la visita a tienda hoy la registra
+ * el server en la Capa B cookieless, ver `src/lib/cookieless-metrics.ts`).
+ * Este endpoint queda solo como histórico de `store_visits` (fallback de
+ * lectura en `/api/admin/metrics` si falta la migración cookieless).
+ * Registra (vendor, dispositivo, día), idempotente por
  * constraint UNIQUE + ON CONFLICT DO NOTHING.
  *
  * No rompe nunca la página: siempre 200. No cuenta vistas del dueño ni del

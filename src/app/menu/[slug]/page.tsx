@@ -14,6 +14,7 @@ import {
 } from "@/lib/menu-experience-server";
 import { getPreviewActor } from "@/lib/preview";
 import { toE164 } from "@/lib/phone";
+import { logArrival } from "@/lib/cookieless-metrics";
 
 export const dynamic = "force-dynamic";
 
@@ -124,6 +125,20 @@ export default async function MenuExperiencePage({
     throw e;
   }
 
+  if (!previewAuthorized) {
+    await logArrival({
+      entry: "menu",
+      vendorId: String(vendor.id ?? ""),
+      vendorUserId: (vendor as any).user_id ?? null,
+      src: typeof sp?.src === "string" ? sp.src : null,
+      utmSource: typeof sp?.utm_source === "string" ? sp.utm_source : null,
+    });
+  }
+
   // F6 MODALIDAD BOTH: `ordering` = mx.mode!=='menu_only' && vendorSellsOnline. Server re-valida.
-  return <MxApp model={model} initialProductId={context.product ?? null} />;
+  return (
+    <div data-vendor-id={String(vendor.id ?? "")}>
+      <MxApp model={model} initialProductId={context.product ?? null} />
+    </div>
+  );
 }

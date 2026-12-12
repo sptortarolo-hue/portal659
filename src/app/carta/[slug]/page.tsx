@@ -16,6 +16,7 @@ import { neighborhoodLabel, verticalSeoName } from "@/lib/json-ld";
 import { servicePriceLabel } from "@/lib/service-price";
 import { Clock } from "lucide-react";
 import type { Metadata } from "next";
+import { logArrival } from "@/lib/cookieless-metrics";
 
 export const dynamic = "force-dynamic";
 
@@ -57,10 +58,24 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   };
 }
 
-export default async function CartaPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function CartaPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { slug } = await params;
   const vendor = await loadVendor(slug);
   if (!vendor) notFound();
+  const spCarta = searchParams ? await searchParams.catch(() => undefined) : undefined;
+  await logArrival({
+    entry: "carta",
+    vendorId: String(vendor.id ?? ""),
+    vendorUserId: (vendor as any).user_id ?? null,
+    src: typeof spCarta?.src === "string" ? spCarta.src : null,
+    utmSource: typeof spCarta?.utm_source === "string" ? spCarta.utm_source : null,
+  });
   const v = vendor as any;
   const isPublicCarta = v.carta_visibility === "public";
 
@@ -90,7 +105,7 @@ export default async function CartaPage({ params }: { params: Promise<{ slug: st
   // Sin catálogo público (gratuito/vencido): solo la ficha + aviso de contacto.
   if (!catalogPublic) {
     return (
-      <main className="pv2 min-h-screen bg-background pb-16">
+      <main className="pv2 min-h-screen bg-background pb-16" data-vendor-id={v.id}>
         <div className="max-w-2xl mx-auto px-4">
           <header className="flex items-center gap-3 pt-6 pb-4 border-b border-border">
             <ProductImage
@@ -193,7 +208,7 @@ export default async function CartaPage({ params }: { params: Promise<{ slug: st
   const useCards = isModa || (wantVidriera && !hasComplexCatalog);
 
   return (
-    <main className="pv2 min-h-screen bg-background pb-16">
+    <main className="pv2 min-h-screen bg-background pb-16" data-vendor-id={v.id}>
       <div className="max-w-2xl mx-auto px-4">
         {/* Encabezado mínimo: logo + nombre + estado + WhatsApp */}
         <header className="flex items-center gap-3 pt-6 pb-4 border-b border-border">

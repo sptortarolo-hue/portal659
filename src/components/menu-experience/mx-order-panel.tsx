@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { X, Minus, Plus, ShoppingBag, Trash2, Eye } from "lucide-react";
+import { ArrowLeft, Minus, Plus, Trash2 } from "lucide-react";
 import { useCart, type CartItem, type CartModifier } from "@/lib/cart";
 import { cartLineTotal } from "@/lib/order-line";
 import { toE164 } from "@/lib/phone";
@@ -126,23 +126,55 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering, 
     return () => window.removeEventListener("portal659:open-mx-order", openOrder);
   }, []);
 
-  // Foco al abrir el panel (al botón Cerrar) + Escape cierra + restaurar foco.
+  // Pantalla completa: al abrir empuja estado en el historial para que el
+  // botón ATRÁS del navegador Android cierre acá (y no salga del menú), como
+  // la ficha de producto. Desde la vista del mozo, atrás vuelve al panel.
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const pushedRef = useRef(false);
+  const showWaiterRef = useRef(false);
+  showWaiterRef.current = showWaiterList;
+
+  function closePanel() {
+    const state = window.history.state as { mxOrder?: boolean } | null;
+    if (pushedRef.current && state?.mxOrder) window.history.back();
+    else setOpen(false);
+  }
+
   useEffect(() => {
     if (!open) return;
     const prevFocus = document.activeElement as HTMLElement | null;
+    if (!pushedRef.current) {
+      try { window.history.pushState({ mxOrder: true }, ""); pushedRef.current = true; } catch { /* modo privado */ }
+    }
     closeBtnRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || showWaiterRef.current) return; // en el mozo, Escape lo maneja esa vista
+      closePanel();
+    };
+    const onPop = () => {
+      if (showWaiterRef.current) {
+        // Volvemos al panel: la entrada de historial se consumió, la repongo
+        // para que el próximo atrás cierre el panel (y no salga del menú).
+        setShowWaiterList(false);
+        try { window.history.pushState({ mxOrder: true }, ""); } catch { /* modo privado */ }
+        pushedRef.current = true;
+      } else {
+        pushedRef.current = false;
+        setOpen(false);
+      }
+    };
     window.addEventListener("keydown", onKey);
+    window.addEventListener("popstate", onPop);
     return () => {
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("popstate", onPop);
       prevFocus?.focus?.();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const lines = useMemo(() => source.items, [source.items]);
   const subtotal = source.subtotal;
-  const itemsCount = source.count;
   function keyOf(i: Line) {
     return JSON.stringify([
       i.modifiers || [],
@@ -232,29 +264,26 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering, 
     return <MxConfirmation vendor={vendor} order={confirmed} onClose={() => setConfirmed(null)} mesaName={mesaName ?? null} />;
   }
 
-  return (
-    <>
-      {itemsCount > 0 && !open && (
-        <button onClick={() => setOpen(true)} className="mx-bg-primary mx-add-pop mx-order-trigger"
-          style={{ position: "fixed", left: 12, right: 12, bottom: 84, zIndex: 45, padding: "0.8rem 1rem", borderRadius: 14, fontWeight: 700, border: 0, display: "flex", justifyContent: "space-between", alignItems: "center", maxWidth: 640, marginInline: "auto", cursor: "pointer" }}>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-            {informative ? <Eye size={18} /> : <ShoppingBag size={18} />}
-            {informative ? `Ver tu lista (${itemsCount})` : `Ver pedido (${itemsCount})`}
-          </span>
-          <span>{money(subtotal)}</span>
-        </button>
-      )}
+  // Sin ítems y cerrado no hay nada que mostrar (el acceso vive en la barra
+  // inferior de MxApp, que sólo aparece con ítems cargados).
+  if (!open) return null;
 
-      {open && (
-        <div className="mx-root mx-order-modal" style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(0,0,0,.5)", display: "flex", alignItems: "flex-end", justifyContent: "center" }} role="dialog" aria-modal="true" aria-label={informative ? "Lista para el mozo" : "Pedido de mesa"}>
-          <div style={{ position: "absolute", inset: 0 }} onClick={() => setOpen(false)} aria-hidden="true" />
-          <div className="mx-order-sheet" style={{ position: "relative", background: "var(--mx-background)", color: "var(--mx-text)", borderRadius: "20px 20px 0 0", maxWidth: 640, width: "100%", maxHeight: "92vh", overflowY: "auto", padding: "1rem 1.1rem 1.4rem" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-              <h2 style={{ fontWeight: 800, fontSize: 18, fontFamily: "var(--mx-font-display)" }}>
-                {informative ? "Tu lista para mostrárselo al mozo" : "Tu pedido"}{!informative && mesaName ? ` · ${mesaNameLabel(mesaName)}` : ""}
+  return (
+        <div className="mx-root mx-order-modal" style={{ position: "fixed", inset: 0, zIndex: 60, height: "100dvh", background: "var(--mx-background)", color: "var(--mx-text)", display: "flex", flexDirection: "column" }} role="dialog" aria-modal="true" aria-label={informative ? "Lista para el mozo" : "Pedido de mesa"}>
+          <div style={{ flexShrink: 0, display: "flex", alignItems: "center", gap: 10, padding: "calc(0.7rem + env(safe-area-inset-top)) 1rem 0.7rem", borderBottom: "1px solid color-mix(in srgb, var(--mx-text) 10%, transparent)" }}>
+            <button ref={closeBtnRef} onClick={closePanel} aria-label="Volver" style={{ borderRadius: 999, width: 44, height: 44, background: "var(--mx-surface)", border: 0, display: "grid", placeItems: "center", color: "var(--mx-text)", cursor: "pointer", flexShrink: 0 }}><ArrowLeft size={20} /></button>
+            <div style={{ minWidth: 0 }}>
+              <h2 style={{ fontWeight: 800, fontSize: 19, fontFamily: "var(--mx-font-display)", margin: 0 }}>
+                {informative ? "Tu lista para el mozo" : "Tu pedido"}
               </h2>
-              <button ref={closeBtnRef} onClick={() => setOpen(false)} aria-label="Cerrar" style={{ borderRadius: 999, width: 44, height: 44, background: "var(--mx-surface)", border: 0 }}><X size={18} /></button>
+              <p className="mx-muted" style={{ fontSize: 12, marginTop: 1 }}>
+                {vendor.storeName}{mesaName ? ` · ${mesaNameLabel(mesaName)}` : ""}
+              </p>
             </div>
+          </div>
+
+          <div className="mx-order-sheet" style={{ flex: 1, overflowY: "auto", minHeight: 0 }}>
+            <div style={{ maxWidth: 720, width: "100%", margin: "0 auto", padding: "1rem 1.1rem 1.4rem" }}>
 
             <p className="mx-muted" style={{ fontSize: 12, marginBottom: 8 }}>
               {informative
@@ -283,8 +312,6 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering, 
               </div>
             ))}
 
-            <div style={{ display: "flex", justifyContent: "space-between", margin: "10px 0", fontWeight: 800, fontSize: 17 }}><span>{informative ? "Total estimado" : "Total"}</span><span>{money(subtotal)}</span></div>
-
             {informative ? (
               <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
                 <textarea
@@ -309,15 +336,21 @@ export function MxOrderPanel({ vendor, mesaName, tableId, tableToken, ordering, 
               </div>
             )}
 
-            {error && <p style={{ color: "#e11d48", fontSize: 13, marginTop: 8 }} role="alert">{error}</p>}
+            </div>
+          </div>
 
-            <button onClick={submit} disabled={sending || source.items.length === 0} className="mx-bg-primary mx-order-trigger" style={{ marginTop: 12, width: "100%", padding: "0.9rem", borderRadius: 14, fontWeight: 700, border: 0, cursor: sending ? "wait" : "pointer", opacity: sending || source.items.length === 0 ? 0.6 : 1 }}>
-              {sending ? "Enviando…" : informative ? "Mostrarle mi lista al mozo" : "Confirmar pedido a la mesa"}
-            </button>
-{}
+          <div style={{ flexShrink: 0, borderTop: "1px solid color-mix(in srgb, var(--mx-text) 10%, transparent)", background: "var(--mx-surface)", padding: "0.8rem 1rem calc(0.9rem + env(safe-area-inset-bottom))" }}>
+            <div style={{ maxWidth: 720, margin: "0 auto", display: "grid", gap: 10 }}>
+              {error && <p style={{ color: "#e11d48", fontSize: 13, margin: 0 }} role="alert">{error}</p>}
+              <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800, fontSize: 18 }}>
+                <span>{informative ? "Total estimado" : "Total"}</span>
+                <span>{money(subtotal)}</span>
+              </div>
+              <button onClick={submit} disabled={sending || source.items.length === 0} className="mx-bg-primary mx-order-trigger" style={{ width: "100%", minHeight: 52, padding: "0.9rem", borderRadius: 14, fontWeight: 700, border: 0, cursor: sending ? "wait" : "pointer", opacity: sending || source.items.length === 0 ? 0.6 : 1 }}>
+                {sending ? "Enviando…" : informative ? "Mostrarle mi lista al mozo" : "Confirmar pedido a la mesa"}
+              </button>
+            </div>
           </div>
         </div>
-      )}
-    </>
   );
 }

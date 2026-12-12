@@ -1176,6 +1176,29 @@
   color: var(--mx-accent);
 }
 
+/* Badge de cantidad sobre el ícono del tab Pedido/Lista + línea de total. */
+.mx-root .mx-bottom-order-badge {
+  position: absolute;
+  top: -6px;
+  right: -11px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.mx-root .mx-bottom-order-total {
+  font-size: .68rem;
+  font-weight: 650;
+  line-height: 1.1;
+  opacity: .78;
+}
+
 /* ============================================================
    Plantillas: 4 estructuras distintas con el mismo motor.
    ============================================================ */

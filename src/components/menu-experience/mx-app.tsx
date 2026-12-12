@@ -10,7 +10,8 @@ import { MxOrderPanel } from "./mx-order-panel";
 import type { MxPublicModel } from "@/lib/menu-experience-server";
 import type { MxProductOverride } from "@/lib/menu-experience";
 import { mesaNameLabel, mxSkinIdOf, mxSkinClass } from "@/lib/menu-experience";
-import { MxListProvider } from "@/lib/mx-list";
+import { MxListProvider, useMxList } from "@/lib/mx-list";
+import { useCart } from "@/lib/cart";
 import { rubroLabel, verticalDisplayName } from "@/lib/config";
 import type { CartVendor } from "@/lib/cart";
 
@@ -55,6 +56,14 @@ function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initial
   const effectiveOrdering = ordering && hasMesaTable;
   const informative = !effectiveOrdering;
   const canAddToOrder = effectiveOrdering || informative;
+
+  // El acceso al pedido/lista vive en la barra inferior (sin flotante): la app
+  // lee la fuente activa (carrito o lista MX) para el badge con cantidad/total.
+  const cart = useCart();
+  const mxList = useMxList();
+  const navOrder = informative
+    ? { count: mxList.count, totalLabel: `$${mxList.total.toLocaleString("es-AR")}`, informative: true }
+    : { count: cart.count, totalLabel: `$${cart.total.toLocaleString("es-AR")}`, informative: false };
 
   const cartVendor: CartVendor = {
     id: String(vendor.id ?? ""),
@@ -150,7 +159,12 @@ function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initial
           </div>
         ) : null}
 
-        <MxBottomNav view={view} onNavigate={setView} />
+        <MxBottomNav
+          view={view}
+          onNavigate={setView}
+          order={(effectiveOrdering || informative) && navOrder.count > 0 ? navOrder : null}
+          onOrder={() => window.dispatchEvent(new Event("portal659:open-mx-order"))}
+        />
       </div>
 
       {(effectiveOrdering || informative) && (

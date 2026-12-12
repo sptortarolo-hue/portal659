@@ -491,6 +491,8 @@ export function MxSetup() {
               </div>
               <p className="ts-body mt-3 text-muted-foreground">
                 La Carta QR es para las mesas del salón: el mostrador se sigue cobrando desde el POS, como siempre.
+                Y si el cliente abre la carta sin el QR de su mesa (link general o QR que no identificó la mesa),
+                igual puede armar la lista para mostrarle al mozo: nunca queda sólo mirando.
               </p>
             </Card>
           ) : null}

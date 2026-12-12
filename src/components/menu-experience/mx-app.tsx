@@ -46,13 +46,15 @@ function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initial
   const coverUrl = mx.brand.cover_url ?? (vendor.image_url as string | null) ?? null;
   const overridesTyped = overrides as Record<string, MxProductOverride>;
   const activeMethods = methods ?? { pickup: true, delivery: true, mesa: false, mostrador: true };
-  // La Carta QR es sólo para mesas del salón: sin QR de mesa no hay pedido
-  // (a lo sumo, la lista informativa en modo menu_only). El servidor revalida.
+  // La Carta QR es sólo para mesas del salón: el pedido directo exige QR de
+  // mesa válido (el servidor revalida todo). Pero SIN pedido directo disponible
+  // (link general, QR sin mesa, carta sola, local cerrado) la carta NUNCA queda
+  // en un callejón de sólo mirar: siempre se puede armar la lista informativa
+  // para mostrársela al mozo (almacenamiento propio, jamás crea pedidos).
   const hasMesaTable = activeMethods.mesa && !!table;
   const effectiveOrdering = ordering && hasMesaTable;
-  // Carta sola: no hay pedido, pero sí lista informativa para mostrársela al mozo.
-  const informative = mx.mode === "menu_only";
-  const canAddToOrder = ordering || informative;
+  const informative = !effectiveOrdering;
+  const canAddToOrder = effectiveOrdering || informative;
 
   const cartVendor: CartVendor = {
     id: String(vendor.id ?? ""),
@@ -136,10 +138,15 @@ function MxAppInner({ model, initialProductId }: { model: MxPublicModel; initial
           </div>
         )}
 
-        {/* QR de mesa que no identificó la mesa: avisar, nunca degradar en silencio. */}
-        {!table && model.context?.table ? (
+        {/* Sin pedido directo: decirlo y ofrecer la lista para el mozo, nunca
+            degradar en silencio a un menú de sólo mirar. */}
+        {!hasMesaTable ? (
           <div className="mx-table-alert" role="status">
-            Este QR no identificó tu mesa. Pedíle al mozo o escaneá el QR que está en tu mesa.
+            {model.context?.table
+              ? "Este QR no identificó tu mesa. Armá tu lista y mostrásela al mozo, o escaneá el QR que está en tu mesa para pedir directo a la cocina."
+              : mx.mode === "menu_only"
+                ? "Estás en la carta para mirar: armá tu lista, mostrásela al mozo y él toma tu pedido."
+                : "Para pedir directo a la cocina, escaneá el QR de tu mesa. Mientras tanto, armá tu lista y mostrásela al mozo."}
           </div>
         ) : null}
 

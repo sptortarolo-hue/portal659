@@ -67,7 +67,7 @@ type Provider = {
 };
 type ExtractResult = { extracted: ExtractedInvoice; raw: string; usage?: any };
 
-function buildProviders(): Provider[] {
+function buildProviders(mimeType?: string): Provider[] {
   const out: Provider[] = [];
   const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "";
   if (geminiKey) {
@@ -76,7 +76,10 @@ function buildProviders(): Provider[] {
       kind: "gemini",
       baseUrl: "https://generativelanguage.googleapis.com/v1beta",
       apiKey: geminiKey,
-      model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
+      // GEMINI_VISION_MODEL permite un bucket distinto al del bot (GEMINI_MODEL):
+      // sin esto, si el VPS setea GEMINI_MODEL, facturas y bot comparten el
+      // mismo RPD del modelo.
+      model: process.env.GEMINI_VISION_MODEL || process.env.GEMINI_MODEL || "gemini-2.5-flash",
     });
   }
   const groqKey = process.env.GROQ_API_KEY || "";
@@ -118,7 +121,35 @@ function buildProviders(): Provider[] {
       model: process.env.LLM_VISION_MODEL,
     });
   }
+  // Un PDF solo lo lee Gemini en esta cadena: Groq/OpenRouter reciben la
+  // imagen como `image_url` y un `application/pdf` ahí falla quemando
+  // intentos (y requests contra la cuota).
+  if (mimeType === "application/pdf") return out.filter((p) => p.kind === "gemini");
   return out;
+}
+
+/**
+ * Achica una foto al mismo tamaño que el upload guarda (1200px, JPEG q80)
+ * antes de mandarla a la IA: una foto de celular sin achicar consume
+ * 2–3× más tokens de imagen y no lee mejor. PDFs y fallos de sharp quedan
+ * como están.
+ */
+export async function prepareImageForVision(
+  buffer: Buffer,
+  mimeType: string
+): Promise<{ buffer: Buffer; mimeType: string }> {
+  if (!mimeType.startsWith("image/")) return { buffer, mimeType };
+  try {
+    const sharp = (await import("sharp")).default;
+    const out = await sharp(buffer)
+      .rotate()
+      .resize({ width: 1200, withoutEnlargement: true })
+      .jpeg({ quality: 80 })
+      .toBuffer();
+    return { buffer: out, mimeType: "image/jpeg" };
+  } catch {
+    return { buffer, mimeType };
+  }
 }
 
 function normalizeUnit(u: string): string {
@@ -248,7 +279,9 @@ async function callGemini(provider: Provider, buffer: Buffer, mimeType: string, 
     generationConfig: {
       responseMimeType: "application/json",
       temperature: 0.1,
-      maxOutputTokens: 4096,
+      // 16384: un comprobante multipágina (50+ ítems) no entra en 4096
+      // tokens de JSON y la respuesta se truncaba perdiendo líneas del final.
+      maxOutputTokens: 16384,
     },
   };
 
@@ -282,11 +315,12 @@ async function callGemini(provider: Provider, buffer: Buffer, mimeType: string, 
   return { ...normalizeParsed(parsed, candidateText), usage: json };
 }
 
-async function callOpenAI(provider: Provider, buffer: Buffer, mimeType: string, prompt: string = PROMPT): Promise<ExtractResult> {
+async function callOpenAI(provider: Provider, buffer: Buffer, mimeType: string, prompt: string = PROMPT, maxTokens?: number): Promise<ExtractResult> {
   const dataUrl = `data:${mimeType};base64,${buffer.toString("base64")}`;
   const body = {
     model: provider.model,
     temperature: 0.1,
+    ...(maxTokens ? { max_tokens: maxTokens } : {}),
     response_format: { type: "json_object" },
     messages: [
       { role: "system", content: "Devolvé SOLO un JSON válido, sin texto adicional." },
@@ -336,9 +370,10 @@ async function callOpenAI(provider: Provider, buffer: Buffer, mimeType: string, 
 
 export async function extractInvoice(
   buffer: Buffer,
-  mimeType: string
+  mimeType: string,
+  opts?: { vendorId?: string | null }
 ): Promise<{ extracted: ExtractedInvoice; raw: string; usedProvider: string }> {
-  const providers = buildProviders();
+  const providers = buildProviders(mimeType);
   const started = Date.now();
   if (providers.length === 0) {
     throw new Error("No hay proveedor de IA configurado (GEMINI_API_KEY/GROQ_API_KEY/OPENROUTER_API_KEY/LLM_API_KEY+LLM_VISION_MODEL)");
@@ -350,10 +385,11 @@ export async function extractInvoice(
       const result =
         provider.kind === "gemini"
           ? await callGemini(provider, buffer, mimeType)
-          : await callOpenAI(provider, buffer, mimeType);
+          : await callOpenAI(provider, buffer, mimeType, PROMPT, 16384);
       const u = parseLlmUsage(result.usage, provider.name, provider.model);
       recordLlmUsage({
         source: "facturas", provider: provider.name, model: provider.model,
+        vendorId: opts?.vendorId || null,
         ...u, success: true, latencyMs: Date.now() - started,
       });
       console.log("[extract:provider] ok", {
@@ -376,7 +412,7 @@ export async function extractInvoice(
 
   recordLlmUsage({
     source: "facturas", provider: providers.at(-1)?.name || "desconocido",
-    model: providers.at(-1)?.model || "desconocido", success: false,
+    model: providers.at(-1)?.model || "desconocido", vendorId: opts?.vendorId || null, success: false,
     latencyMs: Date.now() - started,
   });
   throw lastError || new Error("No se pudo leer el comprobante");

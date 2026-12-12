@@ -1389,12 +1389,14 @@ export function PurchasesManager({
   // Fila resaltada puntualmente (llegada desde "Ver origen" en Gastos).
   const [highlighted, setHighlighted] = useState<string | null>(null);
 
-  async function handleExtractInvoice(file: File) {
+  async function handleExtractInvoice(files: File[]) {
     setExtracting(true);
     setExtractMsg("");
     setMsg("");
     const formData = new FormData();
-    formData.append("file", file);
+    // Varios archivos = las hojas/fotos de UN comprobante: el servidor los
+    // lee (con caché por archivo) y fusiona las líneas en el orden elegido.
+    for (const f of files) formData.append("file", f);
     formData.append("folder", "purchases");
     try {
       const res = await fetch("/api/vendor/purchases/extract", { method: "POST", body: formData });
@@ -1407,6 +1409,15 @@ export function PurchasesManager({
       }
       if (!res.ok) {
         setExtractMsg(data?.error || `Error ${res.status}`);
+        return;
+      }
+      // Mismo archivo que ya es una compra cargada: el servidor cortó antes
+      // de la IA (sin extracción ni subida). No abrimos el formulario vacío.
+      if (data?.source === "duplicate" && data?.duplicate?.type === "exact_file") {
+        setDuplicate(data.duplicate);
+        setExtractMsg(
+          `Esta factura ya está cargada${data.duplicate.receipt_number ? ` (comprobante ${data.duplicate.receipt_number})` : ""}. No se volvió a leer.`
+        );
         return;
       }
       const ex = data?.extracted || {};
@@ -1478,14 +1489,26 @@ export function PurchasesManager({
       const low = extractedItems.filter(
         (it: any) => !it?.bestMatch || (it?.confidence != null && Number(it.confidence) < 0.7)
       );
-      const providerSuffix = data?.usedProvider ? ` (IA: ${data.usedProvider})` : "";
+      const providerSuffix =
+        data?.source === "cache"
+          ? " (leída antes, sin IA)"
+          : data?.source === "pdf-text"
+            ? " (texto del PDF, sin IA)"
+            : data?.usedProvider
+              ? ` (IA: ${data.usedProvider})`
+              : "";
+      const partialNote =
+        data?.partial && Array.isArray(data?.errors) && data.errors.length
+          ? `${data.errors.join(" ")} Cargá esas líneas a mano. `
+          : "";
       const msg =
         extractedItems.length > 0
-          ? `Se leyeron ${extractedItems.length} línea(s). ` +
+          ? partialNote +
+            `Se leyeron ${extractedItems.length} línea(s). ` +
             (low.length > 0 ? `${low.length} requieren revisión (sin match o baja confianza). ` : "") +
             "Revisá y guardá." +
             providerSuffix
-          : "No se detectaron líneas. Cargá manualmente." + providerSuffix;
+          : partialNote + "No se detectaron líneas. Cargá manualmente." + providerSuffix;
 
       setFormInitial({
         supplierId: supplierId,
@@ -1495,7 +1518,7 @@ export function PurchasesManager({
         receiptNumber: ex.receipt_number ? String(ex.receipt_number) : "",
         lines: rekeyed,
         keySeq: rekeyed.length + 1,
-        attachments: data?.url ? [data.url] : [],
+        attachments: Array.isArray(data?.urls) && data.urls.length ? data.urls : data?.url ? [data.url] : [],
         extractMsg: msg,
         sourceHash: data?.fileHash || null,
         allowDuplicate: false,
@@ -1637,6 +1660,7 @@ export function PurchasesManager({
           size="sm"
           variant="outline"
           disabled={extracting}
+          title="Podés elegir varias fotos del mismo comprobante: se leen todas juntas"
           onClick={() => document.getElementById("extract-invoice-input")?.click()}
         >
           {extracting ? "Leyendo…" : "📸 Leer factura"}
@@ -1645,10 +1669,11 @@ export function PurchasesManager({
           id="extract-invoice-input"
           type="file"
           accept="image/*,application/pdf"
+          multiple
           className="hidden"
           onChange={async (e) => {
-            const file = e.target.files?.[0];
-            if (file) await handleExtractInvoice(file);
+            const files = Array.from(e.target.files || []);
+            if (files.length) await handleExtractInvoice(files);
             e.target.value = "";
           }}
         />

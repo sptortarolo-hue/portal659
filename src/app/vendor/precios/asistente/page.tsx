@@ -58,6 +58,7 @@ type GuideDraft = {
   step: number;
   extracted: Extracted | null;
   url: string | null;
+  urls?: string[];
   fileHash: string | null;
   lineIndex: number;
   createdLines: CreatedLine[];
@@ -135,6 +136,7 @@ export default function PricingGuidePage() {
   const [step, setStep] = useState(1);
   const [extracted, setExtracted] = useState<Extracted | null>(null);
   const [url, setUrl] = useState<string | null>(null);
+  const [urls, setUrls] = useState<string[]>([]);
   const [fileHash, setFileHash] = useState<string | null>(null);
   const [lineIndex, setLineIndex] = useState(0);
   const [createdLines, setCreatedLines] = useState<CreatedLine[]>([]);
@@ -190,6 +192,7 @@ export default function PricingGuidePage() {
         setStep(draft.step || 1);
         setExtracted(draft.extracted || null);
         setUrl(draft.url || null);
+        setUrls(Array.isArray(draft.urls) && draft.urls.length ? draft.urls : draft.url ? [draft.url] : []);
         setFileHash(draft.fileHash || null);
         setLineIndex(draft.lineIndex || 0);
         setCreatedLines(draft.createdLines || []);
@@ -215,13 +218,13 @@ export default function PricingGuidePage() {
   useEffect(() => {
     if (vendorId) {
       const draft: GuideDraft = {
-        step, extracted, url, fileHash, lineIndex, createdLines, savedPurchaseId,
+        step, extracted, url, urls, fileHash, lineIndex, createdLines, savedPurchaseId,
         ivaRecuperable, duplicateOverride, selectedCostId, selectedListId, selectedPriceId,
         packEnabled, packMode, packLines,
       };
       saveDraft(vendorId, "pricing-guide", draft);
     }
-  }, [vendorId, step, extracted, url, fileHash, lineIndex, createdLines, savedPurchaseId, ivaRecuperable, duplicateOverride, selectedCostId, selectedListId, selectedPriceId, packEnabled, packMode, packLines]);
+  }, [vendorId, step, extracted, url, urls, fileHash, lineIndex, createdLines, savedPurchaseId, ivaRecuperable, duplicateOverride, selectedCostId, selectedListId, selectedPriceId, packEnabled, packMode, packLines]);
 
   const missingCost = useMemo(
     () => products.filter((p) => relevant(p) && p.cost_last == null),
@@ -291,10 +294,10 @@ export default function PricingGuidePage() {
     return Math.round((ivaRecuperable ? net : total) * 10000) / 10000;
   }
 
-  async function handleFile(file: File) {
+  async function handleFile(files: File[]) {
     setBusy(true); setMsg("");
     const fd = new FormData();
-    fd.append("file", file);
+    for (const f of files) fd.append("file", f);
     fd.append("folder", "purchases");
     try {
       const res = await fetch("/api/vendor/purchases/extract", { method: "POST", body: fd });
@@ -302,15 +305,29 @@ export default function PricingGuidePage() {
       let data: any = {};
       try { data = text ? JSON.parse(text) : {}; } catch { data = { error: text.slice(0, 200) }; }
       if (!res.ok) return setMsg(data?.error || "No se pudo leer la factura");
+      // Mismo archivo ya cargado como compra: el servidor cortó sin IA.
+      if (data?.source === "duplicate" && data?.duplicate?.type === "exact_file") {
+        setDuplicateInfo(data.duplicate);
+        return setMsg("Esta factura ya está cargada como compra. No se volvió a leer.");
+      }
       setExtracted(data.extracted || null);
       setUrl(data.url || null);
+      setUrls(Array.isArray(data.urls) && data.urls.length ? data.urls : data.url ? [data.url] : []);
       setFileHash(data.fileHash || null);
       setLineIndex(0);
       setCreatedLines([]);
       setSavedPurchaseId(null);
       setDuplicateInfo(data.duplicate || null);
       setDuplicateOverride(false);
-      setMsg(`Factura leída: ${data.extracted?.items?.length || 0} líneas.`);
+      setMsg(
+        `${data?.partial && Array.isArray(data?.errors) && data.errors.length ? `${data.errors.join(" ")} ` : ""}Factura leída: ${data.extracted?.items?.length || 0} líneas.${
+          data?.source === "cache"
+            ? " (leída antes, sin IA)"
+            : data?.source === "pdf-text"
+              ? " (texto del PDF, sin IA)"
+              : ""
+        }`
+      );
       go(2);
     } catch {
       setMsg("No se pudo subir la factura");
@@ -375,7 +392,7 @@ export default function PricingGuidePage() {
           purchased_at: extracted?.purchased_at || undefined,
           receipt_type: extracted?.receipt_type || "ninguno",
           receipt_number: extracted?.receipt_number || null,
-          attachment_urls: url ? [url] : undefined,
+          attachment_urls: urls.length ? urls : url ? [url] : undefined,
           source_hash: fileHash || undefined,
           iva_recuperable: ivaRecuperable,
           allow_duplicate: duplicateOverride,
@@ -505,7 +522,7 @@ export default function PricingGuidePage() {
   }
 
   function startOver() {
-    setExtracted(null); setUrl(null); setFileHash(null); setLineIndex(0);
+    setExtracted(null); setUrl(null); setUrls([]); setFileHash(null); setLineIndex(0);
     setCreatedLines([]); setSavedPurchaseId(null); setDuplicateInfo(null);
     setSelectedCostId(null); setSelectedListId(null); setSelectedPriceId(null);
     go(1);
@@ -581,13 +598,14 @@ export default function PricingGuidePage() {
         {step === 1 && (
           <div className="space-y-4">
             <p className="text-sm">
-              Elegí la foto o el PDF de la factura. Lo leo y te muestro los artículos que encuentro.
+              Elegí la foto o el PDF de la factura. Si son varias hojas, elegí todas las fotos juntas en orden: las leo como una sola factura.
             </p>
             <input
               type="file"
               accept="image/*,application/pdf"
+              multiple
               disabled={busy}
-              onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value = ""; }}
+              onChange={(e) => { const fs = Array.from(e.target.files || []); if (fs.length) handleFile(fs); e.target.value = ""; }}
               className="w-full text-base file:mr-3 file:rounded-lg file:border-0 file:bg-primary file:text-primary-foreground file:px-4 file:py-3 file:text-sm file:font-medium"
             />
             {busy && <p className="text-sm text-muted-foreground">Leyendo factura…</p>}

@@ -67,6 +67,56 @@ async function fetchCandidateLines(purchaseId: string): Promise<DedupeLine[]> {
     .filter((l) => l.key.length > 0);
 }
 
+export type PurchaseByHash = DuplicateInfo & { attachment_url: string | null };
+
+/** Primera URL adjunta de una compra (attachment_urls jsonb o texto JSON). */
+function firstAttachmentUrl(value: unknown): string | null {
+  if (!value) return null;
+  if (Array.isArray(value)) {
+    const first = value.find((v) => typeof v === "string" && v.trim());
+    return first ? String(first) : null;
+  }
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      return firstAttachmentUrl(parsed);
+    } catch {
+      return value.trim() || null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Compra ya registrada con el MISMO archivo (source_hash). Es la señal dura
+ * del dedupe y se consulta ANTES de leer el comprobante: si el archivo ya es
+ * una compra, la extracción no se paga de nuevo. Null si la migración de
+ * dedupe no está aplicada o el hash no existe.
+ */
+export async function findPurchaseByFileHash(
+  vendorId: string,
+  fileHash: string
+): Promise<PurchaseByHash | null> {
+  if (!fileHash || !(await hasColumn("source_hash"))) return null;
+  const hasAttachments = await hasColumn("attachment_urls");
+  const row = await queryOne<Record<string, unknown>>(
+    `SELECT id, purchased_at, receipt_number, total${hasAttachments ? ", attachment_urls" : ""}
+       FROM purchases WHERE vendor_id=$1 AND source_hash=$2
+      ORDER BY created_at DESC LIMIT 1`,
+    [vendorId, fileHash]
+  ).catch(() => null);
+  if (!row) return null;
+  return {
+    type: "exact_file",
+    reason: EXACT_FILE_REASON,
+    purchase_id: String(row.id),
+    purchased_at: row.purchased_at ? String(row.purchased_at).slice(0, 10) : null,
+    receipt_number: row.receipt_number ? String(row.receipt_number) : null,
+    total: Number(row.total) || 0,
+    attachment_url: hasAttachments ? firstAttachmentUrl(row.attachment_urls) : null,
+  };
+}
+
 /**
  * Busca compras ya registradas que puedan ser la misma factura.
  *
